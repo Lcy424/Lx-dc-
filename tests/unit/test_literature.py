@@ -51,6 +51,16 @@ def test_extraction_preserves_chinese_text():
     assert all(p["evidence"][0]["quote"] == quote for p in items)
 
 
+@pytest.mark.parametrize(
+    "value", ["1-10", "0.5–1.0", "-0.2 to 2.1", "1,000", "1.20 ± 0.15", "1e-3", "−12", "1 至 3"]
+)
+def test_measurement_is_not_reduced_to_its_last_number(value):
+    quote = f"读数为 {value} mV。"
+    items = extract_candidates("P", [quote])
+    assert [p["value_text"] for p in items] == [value]
+    assert items[0]["evidence"][0]["quote"] == quote
+
+
 @pytest.mark.parametrize("encrypt", ["secret", ""])
 def test_missing_text_or_protected_document(encrypt):
     buf = BytesIO()

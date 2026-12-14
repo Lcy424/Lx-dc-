@@ -89,8 +89,10 @@ _UNITS = {
     "illuminance": ("照度", r"lx"),
 }
 _UNIT_PATTERN = "|".join(f"(?P<{key}>{pattern})" for key, (_, pattern) in _UNITS.items())
+_NUMBER = r"[+−-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?"
+_RANGE = rf"(?:[ \t]*(?:[-−–—~～至到±]|to)[ \t]*{_NUMBER})?"
 _MEASUREMENT = re.compile(
-    r"(?<![A-Za-z0-9_.])(?P<number>[+−-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
+    rf"(?<![A-Za-z0-9_.])(?<!\d,)(?P<number>{_NUMBER}{_RANGE})"
     rf"[ \t]*(?:{_UNIT_PATTERN})(?![A-Za-z0-9/])"
 )
 _FIGURE = re.compile(r"^(?:fig(?:ure)?\.?\s*\d|图\s*\d)", re.IGNORECASE)
