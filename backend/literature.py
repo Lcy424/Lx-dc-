@@ -10,6 +10,10 @@ from uuid import uuid4
 
 import pypdfium2 as pdf
 
+from .pdf_text import page_text
+from .tables import MAX_LINE, Reading, selected_cell, table_readings
+from .units import MEASUREMENT, UNIT_END, UNITS
+
 MAX_PDF_BYTES = 12 * 1024**2
 MAX_PAGES = 100
 MAX_CHARS = 1_000_000
@@ -40,8 +44,7 @@ def parse_pdf(data: bytes, filename: str, *, is_demo: bool = False) -> tuple[dic
                     total += textpage.count_chars()
                     if total > MAX_CHARS:
                         raise ValueError("文档文字过多，请按章节拆分后再导入。")
-                    text = textpage.get_text_bounded().replace("\r\n", "\n").strip()
-                    pages.append(text)
+                    pages.append(page_text(textpage))
     except pdf.PdfiumError as exc:
         raise ValueError("无法解析 PDF，请检查文件是否加密或损坏。") from exc
     if not any(pages):
@@ -77,25 +80,12 @@ def page_png(data: bytes, page_number: int) -> bytes:
             return output.getvalue()
 
 
-# Groups indicate quantities, not a guess at their experimental role.
-_UNITS = {
-    "temperature": ("温度", r"°\s?C|℃|K"),
-    "time": ("时间", r"ms|min|s|h|小时|分钟|秒"),
-    "length": ("长度", r"nm|[μµu]m|mm|cm|m"),
-    "concentration": ("浓度", r"(?:mg|g|mol|mmol)/L"),
-    "mass": ("质量", r"mg|kg|g"),
-    "volume": ("体积", r"[μµu]L|mL|L"),
-    "voltage": ("电压", r"mV|V"),
-    "illuminance": ("照度", r"lx"),
-}
-_UNIT_PATTERN = "|".join(f"(?P<{key}>{pattern})" for key, (_, pattern) in _UNITS.items())
-_NUMBER = r"[+−-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?"
-_RANGE = rf"(?:[ \t]*(?:[-−–—~～至到±]|to)[ \t]*{_NUMBER})?"
-_MEASUREMENT = re.compile(
-    rf"(?<![A-Za-z0-9_.])(?<!\d,)(?P<number>{_NUMBER}{_RANGE})"
-    rf"[ \t]*(?:{_UNIT_PATTERN})(?![A-Za-z0-9/])"
-)
 _FIGURE = re.compile(r"^(?:fig(?:ure)?\.?\s*\d|图\s*\d)", re.IGNORECASE)
+
+
+_AUTHOR_ENTRY = re.compile(
+    r"^\d+\s+(?:[A-Z]\.\s+)+[A-Z][a-zA-Z'’-]+(?:,\s+[A-Z]\.| et al\.| and [A-Z]\.|$)"
+)
 
 
 def parameter(name, label, value, unit, evidence, notes="") -> dict:
@@ -113,34 +103,47 @@ def parameter(name, label, value, unit, evidence, notes="") -> dict:
     }
 
 
+def _readings(text: str):
+    for raw in text.splitlines():
+        quote = raw.strip()
+        if len(quote) > MAX_LINE:
+            continue
+        location = "图注" if _FIGURE.match(quote) else "页面文本"
+        # A tab can separate two columns. Do not pair a number with the next cell.
+        for field in quote.split("\t"):
+            for match in MEASUREMENT.finditer(field):
+                name = match.lastgroup
+                unit = match[name]
+                # Bibliography entries can start with a number and an author's initial.
+                if not match.start() and len(unit) == 1 and _AUTHOR_ENTRY.match(field):
+                    continue
+                yield Reading(name, match["number"], unit, quote, location)
+    yield from table_readings(text)
+
+
 def extract_candidates(paper_id: str, pages: list[str]) -> list[dict]:
     """Keep the source line for each match. Never synthesize a quote."""
     found = {}
     for page, text in enumerate(pages, 1):
-        for raw in text.splitlines():
-            quote = raw.strip()
-            if len(quote) > 600:
+        for reading in _readings(text):
+            key = (reading.name, reading.value, reading.unit)
+            if key not in found and len(found) >= MAX_CANDIDATES:
                 continue
-            for match in _MEASUREMENT.finditer(quote):
-                name = match.lastgroup
-                key = (name, match["number"], match[name])
-                if key not in found and len(found) >= MAX_CANDIDATES:
-                    continue
-                evidence = found.setdefault(key, [])
-                item = {
-                    "paper_id": paper_id,
-                    "page": page,
-                    "location": "图注" if _FIGURE.match(quote) else "页面文本",
-                    "quote": quote,
-                }
-                if len(evidence) < 10 and item not in evidence:
-                    evidence.append(item)
+            evidence = found.setdefault(key, [])
+            item = {
+                "paper_id": paper_id,
+                "page": page,
+                "location": reading.location,
+                "quote": reading.quote,
+            }
+            if len(evidence) < 10 and item not in evidence:
+                evidence.append(item)
 
     candidates = []
     for (name, value, unit), evidence in found.items():
         differs = any(n == name and u == unit and v != value for n, v, u in found)
         note = "同类量有不同数值，可能对应不同条件，请核对原文。" if differs else ""
-        candidates.append(parameter(name, _UNITS[name][0], value, unit, evidence, note))
+        candidates.append(parameter(name, UNITS[name][0], value, unit, evidence, note))
     return candidates
 
 
@@ -164,7 +167,11 @@ def manual_candidate(
         value_pattern += r"(?!\d|\.\d)"
     if not re.search(value_pattern, quote):
         raise ValueError("参数值必须出现在引文中。")
-    if unit and not re.search(value_pattern + r"\s*" + re.escape(unit) + r"(?![a-zA-Z/])", quote):
-        raise ValueError("请核对引文中的数值与单位。")
-    evidence = [{"paper_id": paper_id, "page": page, "location": "人工摘录", "quote": quote}]
+    location = "人工摘录"
+    if unit and not re.search(value_pattern + r"[^\S\t\r\n]*" + re.escape(unit) + UNIT_END, quote):
+        cell = selected_cell(pages[page - 1], quote, value_text, unit)
+        if cell is None:
+            raise ValueError("请核对引文中的数值与单位。")
+        location = cell.location
+    evidence = [{"paper_id": paper_id, "page": page, "location": location, "quote": quote}]
     return parameter("manual", display_name, value_text, unit, evidence, "人工补录，待核验。")

@@ -235,3 +235,53 @@ def test_reject_invalid_input_without_changes(client):
     )
     assert client.post("/api/papers", headers={"origin": "https://example.org"}).status_code == 403
     assert len(client.get("/api/papers").json()) == 1
+
+
+def test_pdf_table_positions_survive_import_and_restart(database):
+    buf = BytesIO()
+    c = Canvas(buf, invariant=1)
+    c.drawString(50, 710, "Table 2. Sensor comparison")
+    c.drawString(50, 690, "Group")
+    c.drawString(213, 700, "Signal")
+    c.drawString(216, 688, "(mV)")
+    c.drawString(321, 700, "Delay")
+    c.drawString(323, 688, "(ms)")
+    for y, label, voltage, delay in [(666, "A (rev 3)", "32", "16"), (650, "B", "48", "12")]:
+        c.drawString(50, y, label)
+        c.drawString(220, y, voltage)
+        c.drawString(330, y, delay)
+    c.save()
+    data = buf.getvalue()
+    with TestClient(create_app(database), base_url=BASE_URL) as session:
+        response = session.post("/api/papers", files={"file": ("grid.pdf", data)})
+        assert response.status_code == 200, response.text
+        url = "/api/papers/" + response.json()["paper_id"]
+
+    with TestClient(create_app(database), base_url=BASE_URL) as session:
+        detail = session.get(url).json()
+        assert session.get(detail["paper"]["storage_ref"]).content == data
+        text = detail["pages"][0]["text"]
+        assert "Group\tSignal (mV)\tDelay (ms)" in text
+        items = detail["parameters"]
+        assert sorted((i["value_text"], i["unit"]) for i in items) == [
+            ("12", "ms"),
+            ("16", "ms"),
+            ("32", "mV"),
+            ("48", "mV"),
+        ]
+        assert all(i["verification_status"] == "pending_review" for i in items)
+        assert all(i["evidence"][0]["quote"] in text for i in items)
+        row = next(p for p in items if p["value_text"] == "16")["evidence"][0]
+        assert row["quote"] == "A (rev 3)\t32\t16"
+        assert "表 2" in row["location"] and "Delay" in row["location"]
+        body = {
+            "page": 1,
+            "quote": row["quote"],
+            "display_name": "Delay",
+            "value_text": "16",
+            "unit": "ms",
+        }
+        assert session.post(url + "/parameters", json={**body, "unit": "mV"}).status_code == 422
+        manual = session.post(url + "/parameters", json=body)
+        assert manual.status_code == 200
+        assert manual.json()["evidence"] == [row]
