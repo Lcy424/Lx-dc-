@@ -201,6 +201,20 @@ def test_two_concurrent_files_cannot_replace_each_other(client):
     assert len(demo(client)["plots"]) == 1
 
 
+def test_newest_first_history_keeps_files_and_plots_scoped_to_run(client):
+    first = create_run(client)
+    a = plot(client, first, b"t,y\n0,3", "t", "y").json()
+    second = create_run(client)
+    detail = demo(client)
+    assert [run["experiment_id"] for run in detail["runs"]] == [second, first]
+    assert detail["runs"][0]["data_ref"] is None
+    assert [p["experiment_id"] for p in detail["plots"]] == [first]
+    b = plot(client, second, b"t,y\n0,8", "t", "y").json()
+    assert demo(client)["plots"] == [b, a]
+    assert client.get(a["data_ref"]).content == b"t,y\n0,3"
+    assert client.get(b["data_ref"]).content == b"t,y\n0,8"
+
+
 def test_reject_invalid_input_without_changes(client):
     for data in (b"bad", b"%PDF-1.4\nbroken"):
         response = client.post("/api/papers", files={"file": ("bad.pdf", data)})

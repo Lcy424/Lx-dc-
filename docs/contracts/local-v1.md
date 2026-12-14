@@ -50,7 +50,7 @@
 
 UTF-8 CSV 最多 2 MiB、10,000 行数据、128 列，列名唯一且非空。两轴必须为不同列，各行必须为有限数值。文件若带 `data_origin` 列，逐行核对实验记录中的来源。预览不写库。首次成功绘图与绑定文件在同一事务内完成，后续只接受原文件。数据点按行顺序保存。
 
-`data_ref` 指向原始 CSV，`csv_url` 指向选列导出。通过 `experiment_id` 定位实验记录，再用 `paper_id`、`source_page` 和 `parameters` 查找原页与核验证据。请勿解析展示字段 `source_figure_ref` 获取 ID。
+`data_ref` 指向原始 CSV，`csv_url` 指向选列导出。文献详情里的 `runs`、`plots` 均按创建顺序从新到旧返回。展示图表前应按当前 `experiment_id` 筛选，当前记录没有图时显示空状态。再用 `paper_id`、`source_page` 和 `parameters` 查找原页与核验证据。请勿解析展示字段 `source_figure_ref` 获取 ID。
 
 ## 错误处理
 
