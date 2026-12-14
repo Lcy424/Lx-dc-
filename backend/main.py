@@ -1,0 +1,210 @@
+"""Single-user, same-origin Paper2Lab API."""
+
+import json
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, Form, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import store
+from .demo import DEMO_CSV
+from .literature import MAX_PDF_BYTES, page_png
+from .measurements import MAX_CSV_BYTES, export_csv, parse_csv
+
+ROOT = Path(__file__).resolve().parents[1]
+Name = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+
+
+class ManualEvidence(Input):
+    display_name: Name
+    value_text: Name
+    unit: str = Field(default="", max_length=50)
+    page: int
+    quote: str = Field(min_length=1, max_length=2000)
+
+
+class Review(Input):
+    verification_status: Literal["verified", "pending_review", "rejected"]
+
+
+class Experiment(Input):
+    paper_id: Name
+    target_figure: Name
+    source_page: int
+    parameters: list[Name] = Field(min_length=1, max_length=200)
+    changes_from_paper: list[Annotated[str, Field(max_length=1000)]] = Field(
+        default_factory=list, max_length=100
+    )
+    notes: str = Field(default="", max_length=4000)
+    data_origin: Literal["simulated", "public", "real"]
+
+
+def read_file(file: UploadFile, limit: int) -> bytes:
+    data = file.file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(413, f"文件超过 {limit // 1024**2} MiB 限制。")
+    return data
+
+
+def download(data: bytes, filename: str) -> Response:
+    return Response(
+        data,
+        media_type="application/pdf" if filename.endswith(".pdf") else "text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def create_app(database: Path | None = None) -> FastAPI:
+    path = database or Path(os.environ.get("PAPER2LAB_DB", ROOT / "storage/paper2lab.sqlite3"))
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        store.initialize(path)
+        yield
+
+    app = FastAPI(
+        title="Paper2Lab", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None
+    )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        if request.method not in ("GET", "HEAD"):
+            origin = request.headers.get("origin")
+            if origin and origin != str(request.base_url).rstrip("/"):
+                return JSONResponse({"detail": "仅允许同源操作。"}, 403)
+            length = request.headers.get("content-length")
+            # Allow room for the multipart envelope. Also check each file when reading it.
+            limit = MAX_PDF_BYTES if request.url.path == "/api/papers" else MAX_CSV_BYTES
+            if length and int(length) > limit + 65536:
+                return JSONResponse({"detail": "请求内容过大。"}, 413)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        )
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_, exc):
+        field = exc.errors()[0]["loc"][-1]
+        return JSONResponse({"detail": f"请检查必填项、类型和取值范围（{field}）。"}, 422)
+
+    @app.exception_handler(store.NotFound)
+    @app.exception_handler(store.Conflict)
+    @app.exception_handler(ValueError)
+    async def domain_error(_, exc):
+        code = (
+            404
+            if isinstance(exc, store.NotFound)
+            else 409
+            if isinstance(exc, store.Conflict)
+            else 422
+        )
+        return JSONResponse({"detail": str(exc)}, code)
+
+    @app.get("/api/papers")
+    def list_papers():
+        with store.transaction(path) as db:
+            return [
+                json.loads(row[0])
+                for row in db.execute("SELECT paper FROM papers ORDER BY rowid DESC")
+            ]
+
+    @app.post("/api/papers")
+    def import_paper(file: UploadFile):
+        name = Path((file.filename or "").replace("\\", "/")).stem
+        return store.import_paper(path, read_file(file, MAX_PDF_BYTES), name)
+
+    @app.get("/api/papers/{paper_id}")
+    def detail(paper_id: str):
+        with store.transaction(path) as db:
+            return store.paper_detail(db, paper_id)
+
+    def get_pdf(paper_id: str) -> bytes:
+        with store.transaction(path) as db:
+            return store.one(db, "SELECT pdf FROM papers WHERE id=?", paper_id)
+
+    @app.get("/api/papers/{paper_id}/pdf")
+    def paper_file(paper_id: str):
+        return download(get_pdf(paper_id), f"{paper_id}.pdf")
+
+    @app.get("/api/papers/{paper_id}/pages/{number}.png")
+    def page_image(paper_id: str, number: int):
+        return Response(page_png(get_pdf(paper_id), number), media_type="image/png")
+
+    @app.post("/api/papers/{paper_id}/parameters")
+    def add_evidence(paper_id: str, body: ManualEvidence):
+        with store.transaction(path, write=True) as db:
+            return store.add_parameter(db, paper_id, body.model_dump())
+
+    @app.patch("/api/parameters/{parameter_id}")
+    def review(parameter_id: str, body: Review):
+        with store.transaction(path, write=True) as db:
+            return store.review(db, parameter_id, body.verification_status)
+
+    @app.post("/api/runs")
+    def create_run(body: Experiment):
+        with store.transaction(path, write=True) as db:
+            return store.create_run(db, body.model_dump())
+
+    @app.get("/api/runs/{run_id}")
+    def get_run(run_id: str):
+        with store.transaction(path) as db:
+            return json.loads(store.one(db, "SELECT detail FROM runs WHERE id=?", run_id))
+
+    @app.get("/api/demo.csv")
+    def demo_csv():
+        return download(DEMO_CSV.read_bytes(), DEMO_CSV.name)
+
+    @app.post("/api/csv/preview")
+    def preview(file: UploadFile):
+        return parse_csv(read_file(file, MAX_CSV_BYTES)).preview()
+
+    @app.post("/api/runs/{run_id}/plots")
+    def plot(run_id: str, file: UploadFile, x: Annotated[str, Form()], y: Annotated[str, Form()]):
+        raw = read_file(file, MAX_CSV_BYTES)
+        table = parse_csv(raw)
+        with store.transaction(path, write=True) as db:
+            return store.create_plot(db, run_id, raw, table, x, y)
+
+    @app.get("/api/runs/{run_id}/data.csv")
+    def raw_data(run_id: str):
+        with store.transaction(path) as db:
+            data = store.one(db, "SELECT csv FROM runs WHERE id=?", run_id)
+            if data is None:
+                raise store.NotFound("记录尚未绑定 CSV。")
+            origin = json.loads(store.one(db, "SELECT detail FROM runs WHERE id=?", run_id))[
+                "data_origin"
+            ]
+            return download(data, f"{run_id}-{origin}.csv")
+
+    @app.get("/api/plots/{plot_id}")
+    def get_plot(plot_id: str):
+        with store.transaction(path) as db:
+            return json.loads(store.one(db, "SELECT detail FROM plots WHERE id=?", plot_id))
+
+    @app.get("/api/plots/{plot_id}/export.csv")
+    def export(plot_id: str):
+        item = get_plot(plot_id)
+        return download(export_csv(item), f"{plot_id}-{item['data_origin']}.csv")
+
+    app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")
+    return app
+
+
+app = create_app()
