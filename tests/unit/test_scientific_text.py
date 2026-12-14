@@ -194,6 +194,63 @@ def test_pdf_glyph_check_distinguishes_upper_and_lowercase(face):
             assert pdf_text._capital_m(text, 1, "M")
 
 
+@pytest.mark.parametrize("face", ["Helvetica", "Times-Roman", "Courier"])
+def test_legacy_micro_prefix_does_not_change_true_milli_units(monkeypatch, face):
+    stream = BytesIO()
+    canvas = Canvas(stream, invariant=1)
+    canvas.setFont(face, 11)
+    canvas.drawString(50, 700, "4 mM, 4 mm, 4 mg, 4 mL, 4 ms, 4 mA, 4 mmol/L")
+    canvas.drawString(50, 675, "5 mM, 5 mm, 5 mg, 5 mL, 5 ms, 5 mA, 5 mmol/L")
+    canvas.drawString(50, 650, "Table 2")
+    canvas.drawString(50, 630, "ID")
+    canvas.drawString(120, 630, "Reading (mM)")
+    canvas.drawString(260, 630, "Control (mM)")
+    canvas.drawString(50, 610, "A")
+    canvas.drawString(120, 610, "6")
+    canvas.drawString(260, 610, "6")
+    canvas.save()
+
+    # Simulate a bad character map with real outlines in the same font. The
+    # second line and the right column keep their unmodified printed m.
+    original = pdf_text._glyph_points
+
+    def legacy(page, i, char):
+        raw = page.get_text_range()
+        if raw[:i].endswith(("4 ", "Reading (")):
+            char = "µ"
+        return original(page, i, char)
+
+    monkeypatch.setattr(pdf_text, "_glyph_points", legacy)
+    _, pages = parse_pdf(stream.getvalue(), "units.pdf")
+    pairs = {(v, u) for _, v, u in readings(pages[0])}
+    for suffix in ("M", "m", "g", "L", "s", "A", "mol/L"):
+        assert ("4", "μ" + suffix) in pairs
+        assert ("5", "m" + suffix) in pairs
+    assert {u for v, u in pairs if v == "6"} == {"μM", "mM"}
+
+
+def test_unit_only_heading_can_be_a_separate_table_cell():
+    stream = BytesIO()
+    canvas = Canvas(stream, invariant=1)
+    canvas.setFont("Courier", 11)
+    canvas.drawString(40, 720, "Table 3")
+    rows = [(700, ("ID", "Control", "(mM)")), (680, ("A", "42", "7")), (660, ("B", "26", "9"))]
+    for y, row in rows:
+        for x, label in zip((40, 110, 180), row, strict=True):
+            canvas.drawString(x, y, label)
+    canvas.save()
+    _, pages = parse_pdf(stream.getvalue(), "columns.pdf")
+    assert readings(pages[0]) == [("concentration", "7", "mM"), ("concentration", "9", "mM")]
+
+
+def test_unknown_and_ambiguous_glyphs_do_not_change_the_prefix():
+    assert not pdf_text._micro_prefix([])
+    assert not pdf_text._micro_prefix([(0, 0, 0)] * 3)
+    # A tail under the right stroke or both strokes is insufficient.
+    for tail in [[(4, -2, 0)], [(0, -2, 0), (4, -2, 0)]]:
+        assert not pdf_text._micro_prefix([(0, 5, 0), (4, 5, 0), *tail])
+
+
 def test_font_subsets_do_not_share_control_character_meanings(monkeypatch):
     class Text:
         def __init__(self):
