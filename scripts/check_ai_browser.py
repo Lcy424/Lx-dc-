@@ -106,10 +106,13 @@ def exercise(page, url, path):
             entered.set()
             assert release.wait(timeout=8)
         item = {"page": 2, "line": 1, "label": "speed", "value": "1430", "unit": "rpm"}
+        power = dict(item, line=2, label="power", value="12", unit="mW")
+        if name == "again":
+            return {"items": [power, item]}
         return {
             "items": [
+                power,  # Already known. Moving it must not change which item is saved.
                 item,
-                dict(item, line=2, label="power", value="12", unit="mW"),
                 dict(item, line=3, label="scale factor", value="0.72", unit=""),
                 dict(item, value="1999"),
                 dict(item, page=1),
@@ -164,7 +167,16 @@ def exercise(page, url, path):
         expect(loc(".ai-item-card")).to_have_count(0)
         send("chosen-model")
         expect(loc(".ai-item-card")).to_have_count(3)
-        expect(loc(".ai-item-card.is-existing input")).to_be_disabled()
+        old = loc(".ai-item-card.is-existing")
+        group = loc("#ai-results-list details").filter(has=old)
+        expect(old.locator("input")).to_be_disabled()
+        expect(old).to_be_hidden()
+        expect(loc(".ai-item-card").first).to_contain_text("1430")
+        summary = group.locator(":scope > summary")
+        expect(summary).to_contain_text("1")
+        summary.focus()
+        page.keyboard.press("Enter")
+        expect(old).to_be_visible()
         expect(loc("#ai-results-notices")).to_contain_text("2")
         expect(loc("#ai-results-list")).not_to_contain_text("1999")
         expect(loc("#ai-results-list input:checked")).to_have_count(0)
@@ -172,7 +184,15 @@ def exercise(page, url, path):
         expect(loc("#ai-results-list input:checked")).to_have_count(2)
         loc("#ai-clear-all-new").click()
         expect(loc("#ai-save-btn")).to_be_disabled()
+        expect(old).to_be_visible()
         loc("#ai-results-list input").first.check()
+        old.locator("button").click()
+        expect(loc("mark").first).to_contain_text("12 mW")
+        loc("#ai-minimized-bar button").first.click()
+        expect(old).to_be_visible()
+        expect(loc("#ai-results-list input:checked")).to_have_count(1)
+        summary.click()
+        expect(old).to_be_hidden()
         check(page, path, "results")
         loc("#ai-results-list button").first.click()
         expect(loc("#ai-minimized-bar")).to_be_visible()
@@ -197,6 +217,14 @@ def exercise(page, url, path):
         loc("#ai-provider").select_option("gemini")
         loc("#ai-end-page").fill("2")
         loc("#ai-start-page").fill("2")
+        send("again")
+        expect(old).to_have_count(2)
+        expect(summary).to_contain_text("2")
+        expect(old.first).to_be_hidden()
+        expect(loc("#ai-results-list input:checked")).to_have_count(0)
+        expect(loc("#ai-save-btn:visible:enabled")).to_have_count(0)
+        summary.click()
+        expect(old.first).to_be_visible()
         try:
             send("delayed")
             assert entered.wait(timeout=4)
@@ -207,7 +235,7 @@ def exercise(page, url, path):
         expect(loc("#ai-dialog")).not_to_be_visible()
         expect(loc("#count-param-pending")).to_have_text("2")
         verify_export(page, key)
-        assert calls == ["fail", "empty", "chosen-model", "delayed"]
+        assert calls == ["fail", "empty", "chosen-model", "again", "delayed"]
         assert not errors, errors
 
 

@@ -209,15 +209,17 @@
   gap: 6px;
 }
 
-/* Collapsible Selected Text Preview */
-.ai-text-preview {
+/* Collapsible selected text and already known results */
+.ai-text-preview,
+.ai-existing-group {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
   overflow: hidden;
 }
 
-.ai-text-preview summary {
+.ai-text-preview > summary,
+.ai-existing-group > summary {
   padding: 7px 11px;
   cursor: pointer;
   font-size: 0.82rem;
@@ -231,18 +233,21 @@
   gap: 8px;
 }
 
-.ai-text-preview summary::-webkit-details-marker {
+.ai-text-preview > summary::-webkit-details-marker,
+.ai-existing-group > summary::-webkit-details-marker {
   display: none;
 }
 
-.ai-text-preview summary::after {
+.ai-text-preview > summary::after,
+.ai-existing-group > summary::after {
   content: "展开";
   font-size: 0.78rem;
   font-weight: 500;
   color: var(--ink-muted);
 }
 
-.ai-text-preview[open] summary::after {
+.ai-text-preview[open] > summary::after,
+.ai-existing-group[open] > summary::after {
   content: "收起";
 }
 
@@ -362,10 +367,22 @@
   color: #6f3f06;
 }
 
-.ai-results-list {
+.ai-results-list,
+.ai-existing-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.ai-existing-group > summary:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.ai-existing-list {
+  padding: 8px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .ai-item-card {

@@ -619,9 +619,22 @@
     els.submitBtn.textContent = state.isParsing ? '解析中…' : '发送所选页并解析';
   }
 
+  function syncCheckboxesFromState() {
+    if (!els.resultsList) return;
+    var checkboxes = els.resultsList.querySelectorAll('.ai-item-checkbox[data-item-index]');
+    for (var i = 0; i < checkboxes.length; i++) {
+      var cb = checkboxes[i];
+      if (cb.disabled) continue;
+      var idx = Number(cb.getAttribute('data-item-index'));
+      cb.checked = state.selectedIndices.has(idx);
+    }
+    updateSaveControls();
+  }
+
   function renderResultsSection() {
     var res = state.parseResult;
     if (!res) {
+      clearEl(els.resultsList);
       els.resultsSection.hidden = true;
       els.saveBtn.hidden = true;
       els.footerSummary.textContent = '';
@@ -631,19 +644,26 @@
 
     els.resultsSection.hidden = false;
     var items = res.items || [];
-    var newCount = 0;
-    var existingCount = 0;
-    for (var i = 0; i < items.length; i++) {
-      if (items[i].existing) existingCount++;
-      else newCount++;
-    }
+    var newCards = document.createDocumentFragment();
+    var existingList = createEl('div', { className: 'ai-existing-list' });
+    // Keep the model's original index for selection and save, even after grouping.
+    items.forEach(function (item, idx) {
+      var target = item.existing ? existingList : newCards;
+      target.appendChild(buildCandidateCard(item, idx));
+    });
+    var newCount = newCards.childElementCount;
+    var existingCount = existingList.childElementCount;
+    var wasOpen = Boolean(els.resultsList.querySelector('.ai-existing-group[open]'));
 
     var rangeText = formatRangeLabel(res.startPage, res.endPage);
     if (items.length === 0) {
       els.resultsSummary.textContent = rangeText + ' · 未提取到候选参数';
+    } else if (newCount === 0) {
+      els.resultsSummary.textContent = rangeText + ' · 无新增候选';
+    } else if (existingCount === 0) {
+      els.resultsSummary.textContent = rangeText + ' · 可新增 ' + newCount + ' 项';
     } else {
-      els.resultsSummary.textContent = rangeText + ' · 共 ' + items.length + ' 项（可新增 ' + newCount + ' 项' +
-        (existingCount > 0 ? '，已有 ' + existingCount + ' 项' : '') + '）';
+      els.resultsSummary.textContent = rangeText + ' · 可新增 ' + newCount + ' 项，已有 ' + existingCount + ' 项';
     }
 
     els.selectActions.hidden = newCount <= 1;
@@ -670,13 +690,16 @@
         text: '所选页未提取到新的候选参数，可调整页码范围或使用人工补录。'
       }));
     } else {
-      var frag = document.createDocumentFragment();
-      for (var idx = 0; idx < items.length; idx++) {
-        frag.appendChild(buildCandidateCard(items[idx], idx));
+      els.resultsList.appendChild(newCards);
+      if (existingCount) {
+        var group = createEl('details', { className: 'ai-existing-group' }, [
+          createEl('summary', { text: '查看已有 ' + existingCount + ' 项' }),
+          existingList
+        ]);
+        group.open = wasOpen;
+        els.resultsList.appendChild(group);
       }
-      els.resultsList.appendChild(frag);
     }
-
     updateSaveControls();
   }
 
@@ -691,7 +714,8 @@
       className: 'ai-item-checkbox',
       disabled: isExisting || state.isSaving,
       attrs: {
-        'aria-label': '勾选参数：' + String(item.display_name || '未命名参数')
+        'aria-label': '勾选参数：' + String(item.display_name || '未命名参数'),
+        'data-item-index': idx
       }
     });
     cb.checked = !isExisting && state.selectedIndices.has(idx);
@@ -772,15 +796,13 @@
     }
 
     var selectedCount = state.selectedIndices.size;
-    els.saveBtn.hidden = false;
-    els.saveBtn.disabled = state.isSaving || state.isParsing || selectedCount === 0;
+    els.saveBtn.hidden = newCount === 0;
+    els.saveBtn.disabled = state.isSaving || state.isParsing || newCount === 0 || selectedCount === 0;
     els.saveBtn.textContent = state.isSaving
       ? '加入中…'
       : (selectedCount > 0 ? ('加入待核验（' + selectedCount + '）') : '加入待核验');
 
-    if (newCount === 0 && res.items.length > 0) {
-      els.footerSummary.textContent = '提取项均已存在，无需重复添加';
-    } else if (selectedCount > 0) {
+    if (selectedCount > 0) {
       els.footerSummary.textContent = '已选 ' + selectedCount + ' 项';
     } else if (newCount > 0) {
       els.footerSummary.textContent = '请勾选需要加入待核验的参数';
@@ -926,6 +948,7 @@
     setInlineError(els.saveError, '');
     els.textPreviewDetails.open = false;
     clearEl(els.textPreviewBody);
+    clearEl(els.resultsList);
     renderMinimizedBar();
     closeDialogModal(els.dialog);
 
@@ -1339,13 +1362,13 @@
       for (var i = 0; i < items.length; i++) {
         if (!items[i].existing) state.selectedIndices.add(i);
       }
-      renderResultsSection();
+      syncCheckboxesFromState();
     });
 
     els.btnClearAllNew.addEventListener('click', function () {
       if (!state.parseResult || state.isSaving) return;
       state.selectedIndices = new Set();
-      renderResultsSection();
+      syncCheckboxesFromState();
     });
 
     // Clear API key on page refresh / unload / bfcache restore
