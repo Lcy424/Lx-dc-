@@ -1,0 +1,118 @@
+"""Local UI extension. A preview never mutates the paper or verifies a parameter."""
+
+import json
+import re
+from pathlib import Path
+from threading import Lock
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import ai_client, store
+from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
+
+
+class LocalRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+    paper_id: str = Field(pattern=r"^PAPER-[0-9a-f]{24}$")
+
+
+class Parse(LocalRequest):
+    provider: str = Field(min_length=1, max_length=32)
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
+    start_page: int
+    end_page: int
+    consent: bool
+
+
+class Save(LocalRequest):
+    items: list[Selection] = Field(min_length=1, max_length=ai_client.MAX_ITEMS)
+
+
+def _local_write(request: Request):
+    expected = str(request.base_url).rstrip("/")
+    if request.headers.getlist("origin") != [expected]:
+        raise HTTPException(403, "请从本机工作台发起操作。")
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "请使用 JSON 请求。")
+
+
+def _read_paper(db, paper_id):
+    pages = json.loads(store.one(db, "SELECT pages FROM papers WHERE id=?", paper_id))
+    rows = db.execute("SELECT detail FROM parameters WHERE paper_id=?", (paper_id,))
+    return pages, [json.loads(row[0]) for row in rows]
+
+
+def router(path: Path) -> APIRouter:
+    routes = APIRouter(prefix="/_ai", include_in_schema=False)
+    running = Lock()
+
+    @routes.get("/config")
+    def config():
+        return {
+            "providers": [
+                {"id": key, "name": spec.name, "host": spec.host, "model": spec.model}
+                for key, spec in ai_client.PROVIDERS.items()
+            ],
+            "max_chars": ai_client.MAX_CHARS,
+            "max_items": ai_client.MAX_ITEMS,
+        }
+
+    @routes.post("/parse")
+    def parse(body: Parse, request: Request):
+        _local_write(request)
+        if not body.consent:
+            raise HTTPException(403, "请先确认所选页和接收方。")
+        if body.provider not in ai_client.PROVIDERS:
+            raise ValueError("请选择已支持的服务商。")
+        credentials = request.headers.getlist("authorization")
+        match = (
+            re.fullmatch(r"Bearer ([!-~]{8,2048})", credentials[0])
+            if len(credentials) == 1
+            else None
+        )
+        if not match or match[1] in body.model:
+            raise ValueError("请检查 API 密钥和模型名称。")
+
+        with store.transaction(path) as db:
+            pages, parameters = _read_paper(db, body.paper_id)
+        lines = source_lines(pages, body.start_page, body.end_page)
+        if not running.acquire(blocking=False):
+            raise HTTPException(409, "已有解析任务正在进行，请稍后再试。")
+        try:
+            result = ai_client.extract(
+                body.provider,
+                body.model,
+                match[1],
+                [[p, n, text] for (p, n), text in lines.items()],
+            )
+        except ai_client.InferenceError as exc:
+            raise HTTPException(502, str(exc)) from None
+        finally:
+            running.release()
+        return {
+            "paper_id": body.paper_id,
+            "start_page": body.start_page,
+            "end_page": body.end_page,
+            **preview(body.paper_id, pages, lines, parameters, result),
+        }
+
+    @routes.post("/save")
+    def save(body: Save, request: Request):
+        _local_write(request)
+        if "authorization" in request.headers:
+            raise ValueError("加入待核验时不需要密钥。")
+        added = 0
+        with store.transaction(path, write=True) as db:
+            pages, parameters = _read_paper(db, body.paper_id)
+            known = existing_keys(parameters)
+            for item in body.items:
+                data = validated(body.paper_id, pages, item)
+                key = (item.page, item.quote, item.value_text, item.unit)
+                if key not in known:
+                    store.save_parameter(db, body.paper_id, data)
+                    known.add(key)
+                    added += 1
+        return {"paper_id": body.paper_id, "added": added, "skipped": len(body.items) - added}
+
+    return routes

@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import store
+from . import ai_local, store
 from .demo import DEMO_CSV
 from .literature import MAX_PDF_BYTES, page_png
 from .measurements import MAX_CSV_BYTES, export_csv, parse_csv
@@ -95,12 +95,14 @@ def create_app(database: Path | None = None) -> FastAPI:
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
-        if request.url.path.startswith("/api/"):
+        if request.url.path.startswith(("/api/", "/_ai/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.exception_handler(RequestValidationError)
-    async def invalid_request(_, exc):
+    async def invalid_request(request, exc):
+        if request.url.path.startswith("/_ai/"):
+            return JSONResponse({"detail": "请检查模型、页码和参数格式。"}, 422)
         field = exc.errors()[0]["loc"][-1]
         return JSONResponse({"detail": f"请检查必填项、类型和取值范围（{field}）。"}, 422)
 
@@ -203,6 +205,7 @@ def create_app(database: Path | None = None) -> FastAPI:
         item = get_plot(plot_id)
         return download(export_csv(item), f"{plot_id}-{item['data_origin']}.csv")
 
+    app.include_router(ai_local.router(path))
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")
     return app
 
