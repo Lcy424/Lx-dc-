@@ -207,7 +207,7 @@
   function getOriginStampStyle(originCode) {
     if (originCode === 'simulated') {
       return {
-        text: '模拟数据 · 仅作演示',
+        text: '模拟数据',
         fill: '#fdf3df',
         stroke: '#d6a246',
         color: '#8a4b04',
@@ -225,7 +225,7 @@
     }
     if (originCode === 'real') {
       return {
-        text: '真实实验数据',
+        text: '真实数据',
         fill: '#e7f4ee',
         stroke: '#75b899',
         color: '#16583e',
@@ -269,9 +269,11 @@
     svg.appendChild(createSvgEl(
       'desc',
       null,
-      '实验记录 ' + String((plot && plot.experiment_id) || '') +
-      '，参照 ' + String((plot && plot.source_figure_ref) || '') +
-      '，有效数据点数 ' + validPoints.length
+      '图表编号：' + String((plot && plot.plot_id) || '') +
+      '；实验记录：' + String((plot && plot.experiment_id) || '') +
+      '；数据来源：' + stampStyle.text + (originCode ? (' (' + originCode + ')') : '') +
+      '；参照：' + String((plot && plot.source_figure_ref) || '') +
+      '；有效点数：' + validPoints.length
     ));
 
     // Crisp paper-white canvas background for standalone export
@@ -305,7 +307,7 @@
     }, chartHeading));
 
     // Embedded Data Origin Stamp (top-right, preserved in exported SVG/PNG)
-    var badgeW = Math.min(186, Math.max(92, stampStyle.text.length * 12.5 + 24));
+    var badgeW = Math.min(160, Math.max(84, stampStyle.text.length * 13 + 24));
     var badgeX = VIEW_W - 18 - badgeW;
     svg.appendChild(createSvgEl('rect', {
       x: badgeX,
@@ -597,14 +599,13 @@
       }, '点数 ' + mapped.length + ' > 450，已优化折线渲染（悬停仍可精确检视全部点）'));
     }
 
-    // Embedded Provenance Footer (kept in SVG/PNG exports!)
+    // Embedded Provenance Footer (kept in SVG/PNG exports; full IDs kept in <desc>)
     var footerParts = [];
-    if (opts.figureLabel) footerParts.push('参照：' + opts.figureLabel);
-    else if (plot && plot.source_figure_ref) footerParts.push('参照：' + plot.source_figure_ref);
-    footerParts.push('来源：' + stampStyle.text);
-    footerParts.push('共 ' + mapped.length + ' 点');
-    if (plot && plot.plot_id) footerParts.push('图表 ' + truncateLabel(plot.plot_id, 18));
-    var footerText = truncateLabel(footerParts.join('  ·  '), 68);
+    if (opts.figureLabel) footerParts.push(opts.figureLabel);
+    else if (plot && plot.source_figure_ref) footerParts.push(plot.source_figure_ref);
+    footerParts.push(stampStyle.text);
+    footerParts.push(mapped.length + ' 点');
+    var footerText = truncateLabel(footerParts.join(' · '), 64);
 
     svg.appendChild(createSvgEl('line', {
       x1: 18,

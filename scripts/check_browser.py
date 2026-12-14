@@ -76,6 +76,8 @@ def exercise_upload(page):
     expect(loc("#plot-y-select")).to_have_value("signal")
     loc("#btn-create-plot").click()
     expect(loc("#svg-plot-mount svg")).to_be_visible()
+    loc("#nav-step-trace").click()
+    expect(loc("#trace-detail-panel")).to_be_visible()
     expect(loc("#trace-detail-panel")).to_contain_text("8.5")
     expect(loc("#trace-detail-panel")).to_contain_text("Figure 2")
 
@@ -138,6 +140,34 @@ def exercise_record_switch(page, url):
     expect(loc("#csv-source-status")).not_to_contain_text("delayed.csv")
 
 
+def check_step(page, step, target):
+    """Check the user's landing position before Playwright can auto-scroll to a control."""
+    expect(page.locator("nav [aria-current=page]")).to_have_id(f"nav-step-{step}")
+    expect(page.locator(target)).to_be_in_viewport()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), step
+
+
+def exercise_citations(page):
+    """The demo's 50 ms setting has independent evidence on two different pages."""
+    loc = page.locator
+    card = loc(".param-card").filter(has_text="50 ms")
+    expect(card.locator("blockquote:visible")).to_have_count(1)
+    more = card.locator("details")
+    more.locator("summary").click()
+    expect(card.locator("blockquote:visible")).to_have_count(2)
+    quote = more.locator("blockquote").inner_text()
+    more.get_by_role("button").click()
+    expect(loc("#page-select")).to_have_value("1")
+    mark = loc("#page-text-content mark")
+    expect(mark).to_have_text(quote)
+    expect(mark).to_be_in_viewport()
+    loc("#btn-clear-quote-highlight").click()
+    expect(mark).to_have_count(0)
+    loc("#btn-collapse-text").click()
+    expect(loc("#page-text-section")).to_be_hidden()
+    loc("#btn-next-page").click()
+
+
 def exercise(page, url, capture):
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
@@ -152,30 +182,49 @@ def exercise(page, url, capture):
     expect(loc("#page-select")).to_have_value("2")
     expect(loc(".param-card")).to_have_count(4)
     assert loc("#page-image-el").evaluate("e=>e.naturalWidth>0")
+    check_step(page, "evidence", "#page-image-el")
+    expect(loc("#active-paper-badges")).to_contain_text("模拟")
+    expect(loc("#active-paper-badges")).to_contain_text("本地规则")
+    for step in ("evidence", "run", "compare", "trace"):
+        expect(loc(f"#nav-step-{step}")).to_be_in_viewport(ratio=1)
     capture("evidence")
+    exercise_citations(page)
     loc("#btn-prev-page").click()
     expect(loc("#page-select")).to_have_value("1")
     loc("#btn-next-page").click()
     loc("#filter-current-page-only").check()
     expect(loc(".param-card")).to_have_count(2)
     target = loc(".param-card").filter(has_text="25 °C")
+    quote = target.locator("blockquote").first
+    expect(quote).to_contain_text("25 °C")
+    assert target.inner_text().count(quote.inner_text()) == 1
     target.locator(".btn-verified").click()
     expect(loc("#count-param-verified")).to_have_text("1")
     loc("#nav-step-run").click()
+    check_step(page, "run", "#run-target-figure")
+    capture("run")
     expect(loc("#run-target-figure")).to_have_value("Figure 1")
     expect(loc("#run-source-page")).to_have_value("2")
     loc("#btn-select-all-verified").click()
     loc("#run-change-input").fill("模拟测试 · 调整采样间隔")
     loc("#run-notes").fill("浏览器集成验证")
     loc("#btn-run-submit").click()
+    check_step(page, "compare", "#btn-use-demo-csv")
+    expect(loc("#comparison-section")).to_be_hidden()
+    expect(loc("#traceability-section")).to_be_hidden()
     loc("#btn-use-demo-csv").click()
     expect(loc("#plot-x-select")).to_have_value("illuminance_lx")
     expect(loc("#plot-y-select")).to_have_value("voltage_mV")
+    expect(loc("#btn-create-plot")).to_be_in_viewport(ratio=1)
     loc("#btn-create-plot").click()
     expect(loc("#svg-plot-mount svg")).to_be_visible()
     page.wait_for_function("document.querySelector('#compare-page-img').naturalWidth>0")
+    expect(loc("#svg-plot-mount svg")).to_be_in_viewport(ratio=0.5)
+    expect(loc("#plot-origin-banner")).to_be_visible()
     expect(loc("#plot-origin-banner")).to_contain_text("模拟")
-    loc("#comparison-section").evaluate("el=>el.scrollIntoView({behavior:'instant'})")
+    plot_id = loc("#plot-history-select").input_value()
+    run_id = loc("#plot-run-select").input_value()
+    assert plot_id and run_id
     capture("comparison")
     for selector, extension in [
         ("#export-plot-csv-link", "csv"),
@@ -196,12 +245,20 @@ def exercise(page, url, capture):
             assert "simulated" in content or "模拟" in content, selector
             if extension == "json":
                 assert json.loads(content) and "Figure 1" in content and "25 °C" in content
+            if extension == "svg":
+                assert plot_id in content and run_id in content
     page.reload(wait_until="networkidle")
     loc("#nav-step-trace").click()
+    check_step(page, "trace", "#trace-runs-list")
+    expect(loc("#plot-builder-section")).to_be_hidden()
+    expect(loc("#comparison-section")).to_be_hidden()
     expect(loc("#trace-detail-panel")).to_contain_text("Figure 1")
     expect(loc("#trace-detail-panel")).to_contain_text("模拟测试")
     expect(loc("#trace-detail-panel")).to_contain_text("25 °C")
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    loc("#trace-detail-panel button").filter(has_text="voltage_mV").click()
+    check_step(page, "compare", "#comparison-section")
+    expect(loc("#plot-history-select")).to_have_value(plot_id)
+    expect(loc("#svg-plot-mount svg")).to_be_visible()
     # The negative case deliberately requests an invalid CSV. Isolate its expected 422.
     other = page.context.new_page()
     other.set_default_timeout(6000)

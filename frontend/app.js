@@ -16,46 +16,45 @@
     isLoadingPapers: false,
     isLoadingDetail: false,
 
-    // View & Navigation
-    viewMode: 'evidence', // 'evidence' | 'compare'
-    rightTab: 'params',   // 'params' | 'run' | 'history'
+    // Navigation (Single 4-step workflow: params / run / plot / trace)
+    viewMode: 'evidence',   // 'evidence' | 'compare'
+    evidencePanel: 'params', // 'params' | 'run'
     compareSection: 'plot', // 'plot' | 'trace'
 
-    // Original Page Viewer
+    // Original Page Viewer (image-first so page & Figure 1 lead on first screen)
     activePage: 1,
-    pageDisplay: 'both',  // 'both' | 'image' | 'text'
+    pageDisplay: 'image', // 'image' | 'both' | 'text'
     pageZoom: 100,
     highlightedQuote: '',
     highlightedQuotePage: null,
     selectedPageText: '',
 
-    // Parameters Filter & Manual Supplement
+    // Parameters Filter & Supplement
     paramFilter: 'all', // 'all' | 'pending_review' | 'verified' | 'rejected'
     paramCurrentPageOnly: false,
     manualDrawerOpen: false,
 
-    // Experiment Run Form
+    // Run Creation Form
     runSelectedParamIds: new Set(),
     runParamsTouched: false,
     runChanges: [],
     runOrigin: '',
 
-    // Compare / Plotting / Traceability
+    // Compare / Plotting / Traceability (Strictly scoped per paper + run)
     selectedRunId: null,
     selectedPlotId: null,
     stagedCsv: null, // { paperId, runId, file, filename, size, source: 'local'|'demo'|'bound', boundRunId, preview }
     csvLoadingMode: null, // null | 'local' | 'demo' | 'bound'
     isCreatingPlot: false,
-    chartMode: 'line-scatter', // 'line-scatter' | 'scatter' | 'line'
+    chartMode: 'line-scatter',
     chartShowGrid: true,
     chartHandle: null,
-    lastPlotStats: null,
 
     // Lightbox
     lightboxZoom: 100,
     lightboxTriggerEl: null,
 
-    // Request sequence guards against race conditions
+    // Async race sequence guards
     detailReqSeq: 0,
     csvPreviewReqSeq: 0
   };
@@ -63,7 +62,7 @@
   var dom = {};
 
   // =========================================================================
-  // Safe DOM Helpers (Zero innerHTML with untrusted data)
+  // Safe DOM Helpers (All untrusted text via textContent / createTextNode)
   // =========================================================================
 
   function $(id) {
@@ -110,25 +109,27 @@
     return node;
   }
 
-  function createBadge(text, badgeClass) {
-    return createEl('span', { className: 'badge ' + (badgeClass || 'badge-muted'), text: text });
+  function createBadge(text, badgeClass, titleText) {
+    return createEl('span', {
+      className: 'badge ' + (badgeClass || 'badge-muted'),
+      text: text,
+      title: titleText || ''
+    });
   }
 
   function createSafeLink(label, url, options) {
     var opts = options || {};
     if (!API.isSafeUrl(url)) {
       return createEl('span', {
-        className: (opts.className || 'btn btn-secondary btn-xs'),
-        text: label + '（链接不可用）',
+        className: opts.className || 'btn btn-secondary btn-xs',
+        text: label,
         attrs: { 'aria-disabled': 'true' }
       });
     }
     var a = createEl('a', {
       className: opts.className || 'btn btn-secondary btn-xs',
       text: label,
-      attrs: {
-        href: url.trim()
-      }
+      attrs: { href: url.trim() }
     });
     if (opts.download !== undefined) {
       a.setAttribute('download', opts.download === true ? '' : String(opts.download));
@@ -140,17 +141,9 @@
     return a;
   }
 
-  function shortId(id, maxLen) {
-    var s = String(id || '');
-    var limit = maxLen || 14;
-    if (s.length <= limit) return s;
-    return s.slice(0, limit - 1) + '…';
-  }
-
   function sanitizeFilename(raw, fallback) {
     var s = String(raw || fallback || 'export').replace(/[\\/:*?"<>|\u0000-\u001F]+/g, '_').trim();
-    if (!s) return fallback || 'export';
-    return s.slice(0, 80);
+    return s ? s.slice(0, 80) : (fallback || 'export');
   }
 
   function showToast(message, type) {
@@ -159,14 +152,12 @@
     var existing = dom.toastRegion.querySelectorAll('.toast');
 
     if (kind !== 'error') {
-      // Replace any previous non-error toast so rapid actions never stack up
       for (var i = 0; i < existing.length; i++) {
         if (!existing[i].classList.contains('toast-error') && existing[i].parentNode) {
           existing[i].parentNode.removeChild(existing[i]);
         }
       }
     } else {
-      // Deduplicate identical error messages and cap visible error toasts at 2
       var errorToasts = [];
       for (var j = 0; j < existing.length; j++) {
         if (existing[j].classList.contains('toast-error')) {
@@ -185,50 +176,43 @@
 
     var toast = createEl('div', {
       className: 'toast toast-' + kind,
-      attrs: {
-        role: kind === 'error' ? 'alert' : 'status',
-        'data-msg': String(message)
-      }
-    });
-    var msgSpan = createEl('span', { className: 'toast-text', text: message });
-    var closeBtn = createEl('button', {
-      className: 'toast-close',
-      type: 'button',
-      text: '×',
-      attrs: { 'aria-label': '关闭提示' },
-      onClick: function () {
-        if (toast.parentNode) toast.parentNode.removeChild(toast);
-      }
-    });
-    toast.appendChild(msgSpan);
-    toast.appendChild(closeBtn);
+      attrs: { role: kind === 'error' ? 'alert' : 'status', 'data-msg': String(message) }
+    }, [
+      createEl('span', { className: 'toast-text', text: message }),
+      createEl('button', {
+        className: 'toast-close',
+        type: 'button',
+        text: '×',
+        attrs: { 'aria-label': '关闭提示' },
+        onClick: function () {
+          if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }
+      })
+    ]);
     dom.toastRegion.appendChild(toast);
 
-    var ttl = kind === 'error' ? 7500 : 2800;
     setTimeout(function () {
       if (toast.parentNode) toast.parentNode.removeChild(toast);
-    }, ttl);
+    }, kind === 'error' ? 7500 : 2600);
   }
 
   function scrollElementBelowTopbar(el) {
-    if (!el) return;
+    if (!el || el.hidden) return;
     var doScroll = function () {
+      if (el.hidden) return;
       try {
         var topbar = document.querySelector('.topbar');
-        var topbarHeight = topbar ? topbar.getBoundingClientRect().height : 64;
+        var topbarHeight = topbar ? topbar.getBoundingClientRect().height : 58;
         var rect = el.getBoundingClientRect();
-        var targetTop = Math.max(0, rect.top + (global.scrollY || global.pageYOffset || 0) - topbarHeight - 12);
-        global.scrollTo({ top: targetTop, behavior: 'smooth' });
+        var targetTop = Math.max(0, rect.top + (global.scrollY || global.pageYOffset || 0) - topbarHeight - 10);
+        global.scrollTo(0, targetTop);
       } catch (_) {
-        try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (__) {}
+        try { el.scrollIntoView({ block: 'start' }); } catch (__) {}
       }
     };
+    doScroll();
     if (typeof global.requestAnimationFrame === 'function') {
-      global.requestAnimationFrame(function () {
-        global.requestAnimationFrame(doScroll);
-      });
-    } else {
-      setTimeout(doScroll, 40);
+      global.requestAnimationFrame(doScroll);
     }
   }
 
@@ -237,7 +221,7 @@
       dom.globalErrorBanner.hidden = true;
       return;
     }
-    dom.globalErrorTitle.textContent = title || '服务通信异常';
+    dom.globalErrorTitle.textContent = title || '连接异常';
     dom.globalErrorMessage.textContent = message;
     dom.globalErrorBanner.hidden = false;
   }
@@ -254,18 +238,19 @@
   }
 
   // =========================================================================
-  // URL Hash Persistence (Survives Browser Refresh on Same-Origin /)
+  // URL Hash Persistence
   // =========================================================================
 
   function parseHashState() {
     var raw = (global.location && global.location.hash) ? global.location.hash.replace(/^#/, '') : '';
     var params = new URLSearchParams(raw);
     var pageNum = parseInt(params.get('page') || '', 10);
+    var tabVal = params.get('tab');
     return {
       paper: params.get('paper') || null,
       page: isFinite(pageNum) && pageNum >= 1 ? pageNum : null,
       view: params.get('view') === 'compare' ? 'compare' : 'evidence',
-      tab: ['params', 'run', 'history'].indexOf(params.get('tab') || '') !== -1 ? params.get('tab') : 'params',
+      panel: tabVal === 'run' ? 'run' : 'params',
       section: params.get('section') === 'trace' ? 'trace' : 'plot',
       run: params.get('run') || null,
       plot: params.get('plot') || null
@@ -278,7 +263,7 @@
     if (state.activePaperId) params.set('paper', state.activePaperId);
     if (state.activePage) params.set('page', String(state.activePage));
     if (state.viewMode) params.set('view', state.viewMode);
-    if (state.rightTab) params.set('tab', state.rightTab);
+    if (state.viewMode === 'evidence' && state.evidencePanel) params.set('tab', state.evidencePanel);
     if (state.viewMode === 'compare' && state.compareSection) params.set('section', state.compareSection);
     if (state.selectedRunId) params.set('run', state.selectedRunId);
     if (state.selectedPlotId) params.set('plot', state.selectedPlotId);
@@ -286,14 +271,12 @@
     if (global.location.hash !== nextHash) {
       try {
         global.history.replaceState(null, '', nextHash);
-      } catch (_) {
-        // ignore history error in restricted environments
-      }
+      } catch (_) {}
     }
   }
 
   // =========================================================================
-  // Data Derivation Helpers
+  // Data Derivation & Context Helpers
   // =========================================================================
 
   function getCurrentPaper() {
@@ -329,9 +312,7 @@
     var runs = getRuns();
     for (var i = 0; i < runs.length; i++) {
       var list = runs[i] && Array.isArray(runs[i].parameters) ? runs[i].parameters : [];
-      for (var j = 0; j < list.length; j++) {
-        used.add(String(list[j]));
-      }
+      for (var j = 0; j < list.length; j++) used.add(String(list[j]));
     }
     return used;
   }
@@ -387,10 +368,7 @@
 
   function getDefaultPageForPaper(paper) {
     var count = paper && Number(paper.page_count) > 0 ? Number(paper.page_count) : Math.max(1, getPages().length);
-    if (paper && paper.is_demo && count >= 2) {
-      return 2;
-    }
-    return 1;
+    return (paper && paper.is_demo && count >= 2) ? 2 : 1;
   }
 
   function detectFigureLabelsInText(pageText) {
@@ -420,8 +398,7 @@
       var raw = rows[r] && rows[r][colIdx] !== undefined ? String(rows[r][colIdx]).trim() : '';
       if (raw === '') continue;
       sawValue = true;
-      var num = Number(raw);
-      if (!isFinite(num)) return false;
+      if (!isFinite(Number(raw))) return false;
     }
     return sawValue;
   }
@@ -445,6 +422,55 @@
       }
     }
     return { hasColumn: true, values: values };
+  }
+
+  function deduplicateEvidence(evidenceList, preferredPage) {
+    var raw = Array.isArray(evidenceList) ? evidenceList : [];
+    var seen = Object.create(null);
+    var unique = [];
+    for (var i = 0; i < raw.length; i++) {
+      var ev = raw[i] || {};
+      var key = String(ev.page || '') + '||' + String(ev.quote || '').trim();
+      if (!seen[key]) {
+        seen[key] = true;
+        unique.push(ev);
+      }
+    }
+    // Prefer an evidence item on the currently viewed page first
+    if (preferredPage && unique.length > 1) {
+      var idxOnPage = -1;
+      for (var j = 0; j < unique.length; j++) {
+        if (Number(unique[j].page) === Number(preferredPage)) {
+          idxOnPage = j;
+          break;
+        }
+      }
+      if (idxOnPage > 0) {
+        var picked = unique.splice(idxOnPage, 1)[0];
+        unique.unshift(picked);
+      }
+    }
+    return unique;
+  }
+
+  function formatEvidenceLocation(ev) {
+    var pageLabel = '第 ' + String(ev.page || '?') + ' 页';
+    var loc = typeof ev.location === 'string' ? ev.location.trim() : '';
+    if (!loc || loc === '页面文本' || loc === '正文') return pageLabel;
+    return pageLabel + ' · ' + loc;
+  }
+
+  function shouldShowConditionContext(contextText, evidenceList) {
+    var ctx = typeof contextText === 'string' ? contextText.trim() : '';
+    if (!ctx) return false;
+    var normCtx = ctx.replace(/\s+/g, ' ');
+    for (var i = 0; i < evidenceList.length; i++) {
+      var q = String((evidenceList[i] && evidenceList[i].quote) || '').trim().replace(/\s+/g, ' ');
+      if (q && (q === normCtx || q.indexOf(normCtx) !== -1 || normCtx.indexOf(q) !== -1)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // =========================================================================
@@ -489,15 +515,14 @@
         }
       }
       if (!targetPaperId) {
-        // Default to demo paper if present, otherwise first paper
         var demo = state.papers.find(function (p) { return Boolean(p.is_demo); });
         targetPaperId = demo ? demo.paper_id : state.papers[0].paper_id;
       }
 
       if (hashState) {
         state.viewMode = hashState.view;
-        state.rightTab = hashState.tab;
-        state.compareSection = hashState.section || 'plot';
+        state.evidencePanel = hashState.panel;
+        state.compareSection = hashState.section;
       }
 
       await selectPaper(targetPaperId, {
@@ -507,7 +532,7 @@
     } catch (err) {
       state.isLoadingPapers = false;
       renderPaperList();
-      setGlobalError('无法连接本地后端接口', err.message || '请确认同源后端已启动。');
+      setGlobalError('无法连接本地服务', err.message || '请确认同源后端已启动。');
       renderWorkspaceVisibility();
     }
   }
@@ -516,7 +541,6 @@
     var opts = options || {};
     var isSamePaper = state.activePaperId !== null && String(state.activePaperId) === String(paperId);
     if (!isSamePaper) {
-      // Immediately invalidate any pending CSV preview / download from the previous paper
       clearStagedCsv(true);
     }
     state.activePaperId = String(paperId);
@@ -526,7 +550,7 @@
 
     try {
       var detail = await API.getPaperDetail(paperId);
-      if (seq !== state.detailReqSeq) return; // stale response
+      if (seq !== state.detailReqSeq) return;
 
       state.detail = {
         paper: detail.paper,
@@ -542,7 +566,6 @@
       var maxPage = Math.max(1, Number(paper.page_count) || state.detail.pages.length || 1);
 
       if (!isSamePaper || !opts.preserveSelection) {
-        // Switching paper or initial load: reset paper-scoped transient states & invalidate pending CSV requests
         state.highlightedQuote = '';
         state.highlightedQuotePage = null;
         state.selectedPageText = '';
@@ -551,6 +574,7 @@
         state.manualDrawerOpen = false;
         state.runChanges = [];
         state.runParamsTouched = false;
+        state.pageDisplay = 'image';
         clearStagedCsv(true);
         dom.filterCurrentPageOnly.checked = false;
         dom.manualParamDrawer.hidden = true;
@@ -560,19 +584,16 @@
         setInlineError(dom.csvErrorBanner, '');
         setInlineError(dom.plotFormError, '');
 
-        // Determine active page (hash -> demo page 2 -> page 1)
         var initialPage = getDefaultPageForPaper(paper);
         if (opts.initialHash && opts.initialHash.paper === String(paperId) && opts.initialHash.page) {
           initialPage = Math.max(1, Math.min(maxPage, opts.initialHash.page));
         }
         state.activePage = initialPage;
 
-        // Pre-populate run form defaults per contract & prompt
         applyRunFormDefaultsForPaper(paper);
         initVerifiedSelectionDefault();
 
         // Backend returns runs & plots newest-first ([0] is latest).
-        // Resolve run and a matching plot belonging to that run (never mismatched!).
         var hashRun = (opts.initialHash && opts.initialHash.run) ? findRunById(opts.initialHash.run) : null;
         var hashPlot = (opts.initialHash && opts.initialHash.plot) ? findPlotById(opts.initialHash.plot) : null;
 
@@ -583,8 +604,8 @@
           if (hashPlot && String(hashPlot.experiment_id) === chosenRunId) {
             chosenPlotId = String(hashPlot.plot_id);
           } else {
-            var hashRunPlots = getPlotsForRun(chosenRunId);
-            chosenPlotId = hashRunPlots.length ? String(hashRunPlots[0].plot_id) : null;
+            var hrPlots = getPlotsForRun(chosenRunId);
+            chosenPlotId = hrPlots.length ? String(hrPlots[0].plot_id) : null;
           }
         } else if (hashPlot && findRunById(hashPlot.experiment_id)) {
           chosenRunId = String(hashPlot.experiment_id);
@@ -600,7 +621,6 @@
         state.selectedRunId = chosenRunId;
         state.selectedPlotId = chosenPlotId;
       } else {
-        // Same paper refresh after write operation: preserve current selections if still valid
         state.activePage = Math.max(1, Math.min(maxPage, state.activePage));
         reconcileVerifiedSelection();
 
@@ -608,9 +628,7 @@
         if (opts.selectRunId && findRunById(opts.selectRunId)) {
           state.selectedRunId = String(opts.selectRunId);
         } else if (!findRunById(state.selectedRunId)) {
-          state.selectedRunId = state.detail.runs.length
-            ? String(state.detail.runs[0].experiment_id)
-            : null;
+          state.selectedRunId = state.detail.runs.length ? String(state.detail.runs[0].experiment_id) : null;
         }
 
         if (opts.clearCsv || String(prevRunId || '') !== String(state.selectedRunId || '')) {
@@ -621,18 +639,19 @@
         if (opts.selectPlotId && currentRunPlots.some(function (pl) { return String(pl.plot_id) === String(opts.selectPlotId); })) {
           state.selectedPlotId = String(opts.selectPlotId);
         } else if (state.selectedPlotId && currentRunPlots.some(function (pl) { return String(pl.plot_id) === String(state.selectedPlotId); })) {
-          // keep currently inspected plot of this run
+          // keep currently viewed plot of this run
         } else {
-          state.selectedPlotId = currentRunPlots.length > 0
-            ? String(currentRunPlots[0].plot_id)
-            : null;
+          state.selectedPlotId = currentRunPlots.length > 0 ? String(currentRunPlots[0].plot_id) : null;
         }
       }
 
       renderAll();
       syncUrlHash();
 
-      // If in compare view and selected run already has bound data_ref, auto-load preview for re-plotting
+      if (opts.scrollToTarget) {
+        scrollElementBelowTopbar(opts.scrollToTarget);
+      }
+
       if (state.viewMode === 'compare') {
         if (!opts.skipAutoLoadBoundCsv) {
           maybeAutoLoadBoundCsv();
@@ -644,8 +663,8 @@
     } catch (err) {
       if (seq !== state.detailReqSeq) return;
       state.isLoadingDetail = false;
-      showToast('加载文献详情失败：' + err.message, 'error');
-      setGlobalError('加载文献详情失败', err.message);
+      showToast('加载文献失败：' + err.message, 'error');
+      setGlobalError('加载文献失败', err.message);
       renderWorkspaceVisibility();
     }
   }
@@ -661,14 +680,12 @@
         state.papers = list;
         renderPaperList();
       }
-    } catch (_) {
-      // non-fatal; detail fetch below will report connectivity issue
-    }
+    } catch (_) {}
     await selectPaper(state.activePaperId, Object.assign({ preserveSelection: true }, opts || {}));
   }
 
   // =========================================================================
-  // Master Render Orchestration
+  // Master Render
   // =========================================================================
 
   function renderWorkspaceVisibility() {
@@ -682,78 +699,59 @@
     renderPaperList();
     if (!state.detail || !state.detail.paper) return;
 
-    renderTopWorkflowStats();
-    renderPaperBanner();
-    renderViewMode();
-    renderRightTab();
+    renderTopNav();
+    renderPaperHeader();
+    renderViewVisibility();
     renderPageSelectorOptions();
     renderPageViewer();
     renderParametersPanel();
     renderRunFormPanel();
-    renderHistoryTabPanel();
     renderCompareBuilder();
     renderComparisonStage();
     renderTraceabilityPanel();
   }
 
-  function renderTopWorkflowStats() {
+  function renderTopNav() {
     var params = getParameters();
     var verifiedCount = 0;
-    var pendingCount = 0;
     for (var i = 0; i < params.length; i++) {
       if (params[i].verification_status === 'verified') verifiedCount++;
-      else if (params[i].verification_status === 'pending_review') pendingCount++;
     }
-    var runs = getRuns();
-    var plots = getPlots();
+    var runsCount = getRuns().length;
+    var plotsCount = getPlots().length;
 
-    dom.navMetaParams.textContent = '已核验 ' + verifiedCount + '/' + params.length;
-    dom.navMetaRuns.textContent = runs.length + ' 条记录';
-    dom.navMetaPlots.textContent = plots.length + ' 张图表';
-    dom.navMetaTrace.textContent = runs.length ? ('可回查 ' + runs.length + ' 条') : '等待建档';
+    dom.navMetaParams.textContent = params.length ? (verifiedCount + '/' + params.length) : '';
+    dom.navMetaRuns.textContent = runsCount ? String(runsCount) : '';
+    dom.navMetaPlots.textContent = plotsCount ? String(plotsCount) : '';
 
-    dom.badgeParamsCount.textContent = String(params.length);
-    dom.badgeVerifiedReady.textContent = verifiedCount + ' 已核验';
-    dom.badgeHistoryCount.textContent = String(runs.length + plots.length);
-
-    // Highlight active step accurately across all 4 workflow stages
-    var stepButtons = document.querySelectorAll('.workflow-step');
-    for (var s = 0; s < stepButtons.length; s++) {
-      var btn = stepButtons[s];
-      var isAct = false;
-      if (state.viewMode === 'evidence' && state.rightTab === 'params' && btn.id === 'nav-step-evidence') isAct = true;
-      if (state.viewMode === 'evidence' && state.rightTab === 'run' && btn.id === 'nav-step-run') isAct = true;
-      if (state.viewMode === 'evidence' && state.rightTab === 'history' && btn.id === 'nav-step-trace') isAct = true;
-      if (state.viewMode === 'compare' && state.compareSection !== 'trace' && btn.id === 'nav-step-compare') isAct = true;
-      if (state.viewMode === 'compare' && state.compareSection === 'trace' && btn.id === 'nav-step-trace') isAct = true;
-      btn.classList.toggle('is-active', isAct);
-      if (isAct) btn.setAttribute('aria-current', 'page');
-      else btn.removeAttribute('aria-current');
+    var map = [
+      { id: 'nav-step-evidence', active: state.viewMode === 'evidence' && state.evidencePanel === 'params' },
+      { id: 'nav-step-run', active: state.viewMode === 'evidence' && state.evidencePanel === 'run' },
+      { id: 'nav-step-compare', active: state.viewMode === 'compare' && state.compareSection !== 'trace' },
+      { id: 'nav-step-trace', active: state.viewMode === 'compare' && state.compareSection === 'trace' }
+    ];
+    for (var m = 0; m < map.length; m++) {
+      var el = $(map[m].id);
+      if (!el) continue;
+      el.classList.toggle('is-active', map[m].active);
+      if (map[m].active) el.setAttribute('aria-current', 'page');
+      else el.removeAttribute('aria-current');
     }
   }
 
-  function renderViewMode() {
+  function renderViewVisibility() {
     var isCompare = state.viewMode === 'compare';
+    var isTrace = isCompare && state.compareSection === 'trace';
     dom.viewEvidence.hidden = isCompare;
     dom.viewCompare.hidden = !isCompare;
+    dom.viewEvidence.classList.toggle('is-run-panel', state.evidencePanel === 'run');
+    dom.tabPanelParams.hidden = state.evidencePanel !== 'params';
+    dom.tabPanelRun.hidden = state.evidencePanel !== 'run';
 
-    dom.modeBtnEvidence.classList.toggle('is-active', !isCompare);
-    dom.modeBtnEvidence.setAttribute('aria-selected', String(!isCompare));
-    dom.modeBtnCompare.classList.toggle('is-active', isCompare);
-    dom.modeBtnCompare.setAttribute('aria-selected', String(isCompare));
-  }
-
-  function renderRightTab() {
-    var tabs = [
-      { key: 'params', btn: dom.tabBtnParams, panel: dom.tabPanelParams },
-      { key: 'run', btn: dom.tabBtnRun, panel: dom.tabPanelRun },
-      { key: 'history', btn: dom.tabBtnHistory, panel: dom.tabPanelHistory }
-    ];
-    for (var i = 0; i < tabs.length; i++) {
-      var active = state.rightTab === tabs[i].key;
-      tabs[i].btn.classList.toggle('is-active', active);
-      tabs[i].btn.setAttribute('aria-selected', String(active));
-      tabs[i].panel.hidden = !active;
+    dom.plotBuilderSection.hidden = !isCompare || isTrace;
+    dom.traceabilitySection.hidden = !isCompare || !isTrace;
+    if (!isCompare || isTrace) {
+      dom.comparisonSection.hidden = true;
     }
   }
 
@@ -770,7 +768,7 @@
     dom.btnClearSearch.hidden = !q;
 
     if (state.isLoadingPapers && total === 0) {
-      container.appendChild(createEl('div', { className: 'empty-block', text: '正在加载文献库…' }));
+      container.appendChild(createEl('div', { className: 'empty-block', text: '正在加载…' }));
       dom.libraryCount.textContent = '…';
       return;
     }
@@ -786,31 +784,27 @@
       return haystack.indexOf(q) !== -1;
     });
 
-    dom.libraryCount.textContent = q ? (filtered.length + '/' + total + ' 篇') : (total + ' 篇');
+    dom.libraryCount.textContent = q ? (filtered.length + '/' + total) : (total + ' 篇');
 
     if (total === 0) {
-      container.appendChild(createEl('div', {
-        className: 'empty-block',
-        text: '文献库为空。请拖入或选择一篇 PDF 论文开始解析。'
-      }));
+      container.appendChild(createEl('div', { className: 'empty-block', text: '暂无文献，点击上方导入 PDF。' }));
       return;
     }
 
     if (filtered.length === 0) {
-      var emptyWrap = createEl('div', { className: 'empty-block' }, [
-        createEl('div', { text: '未找到与“' + state.searchQuery.trim() + '”匹配的文献。' }),
+      container.appendChild(createEl('div', { className: 'empty-block' }, [
+        createEl('div', { text: '未找到匹配文献' }),
         createEl('button', {
           type: 'button',
           className: 'link-btn',
-          text: '清空搜索条件',
+          text: '清空搜索',
           onClick: function () {
             state.searchQuery = '';
             dom.paperSearchInput.value = '';
             renderPaperList();
           }
         })
-      ]);
-      container.appendChild(emptyWrap);
+      ]));
       return;
     }
 
@@ -822,10 +816,7 @@
           type: 'button',
           className: 'paper-card' + (isActive ? ' is-active' : ''),
           title: '文献编号：' + String(paper.paper_id || ''),
-          attrs: {
-            role: 'listitem',
-            'aria-current': isActive ? 'true' : 'false'
-          },
+          attrs: { role: 'listitem', 'aria-current': isActive ? 'true' : 'false' },
           onClick: function () {
             closeMobileSidebar();
             if (String(paper.paper_id) !== String(state.activePaperId)) {
@@ -834,33 +825,24 @@
           }
         });
 
-        var topRow = createEl('div', { className: 'paper-card-top' });
-        if (paper.is_demo) {
-          topRow.appendChild(createBadge('模拟文献', 'badge-simulated'));
-        } else {
-          topRow.appendChild(createEl('span', { className: 'micro-label', text: 'PDF 文献' }));
-        }
-        topRow.appendChild(createEl('span', {
-          className: 'mono-text',
-          text: (Number(paper.page_count) || 0) + ' 页'
-        }));
-
         var titleEl = createEl('h3', {
           className: 'paper-card-title',
           text: paper.title || '未命名文献'
         });
 
-        var authorsStr = (Array.isArray(paper.authors) && paper.authors.length)
-          ? paper.authors.join('、')
-          : '未标明作者';
-
-        var metaChildren = [createEl('span', { text: authorsStr })];
-        if (paper.year !== null && paper.year !== undefined) {
-          metaChildren.push(createEl('span', { text: '· ' + String(paper.year) + ' 年' }));
+        var metaParts = [];
+        if (paper.is_demo) {
+          metaParts.push(createBadge('模拟', 'badge-simulated'));
         }
-        var metaRow = createEl('div', { className: 'paper-card-meta' }, metaChildren);
+        if (Array.isArray(paper.authors) && paper.authors.length > 0) {
+          metaParts.push(createEl('span', { text: paper.authors.join('、') }));
+        }
+        if (paper.year !== null && paper.year !== undefined) {
+          metaParts.push(createEl('span', { text: String(paper.year) }));
+        }
+        metaParts.push(createEl('span', { className: 'mono-text', text: (Number(paper.page_count) || 0) + ' 页' }));
 
-        btn.appendChild(topRow);
+        var metaRow = createEl('div', { className: 'paper-card-meta' }, metaParts);
         btn.appendChild(titleEl);
         btn.appendChild(metaRow);
         frag.appendChild(btn);
@@ -870,80 +852,104 @@
   }
 
   // =========================================================================
-  // Paper Identity Banner
+  // Compact Paper Header Bar
   // =========================================================================
 
-  function renderPaperBanner() {
+  function renderPaperHeader() {
     var paper = getCurrentPaper();
     if (!paper) return;
-
-    clearEl(dom.activePaperBadges);
-    if (paper.is_demo) {
-      dom.activePaperBadges.appendChild(createBadge('模拟演示文献', 'badge-simulated'));
-    }
-    dom.activePaperBadges.appendChild(createBadge('本地规则识别', 'badge-rule'));
 
     dom.activePaperTitle.textContent = paper.title || '未命名文献';
     dom.activePaperTitle.title = '文献编号：' + String(paper.paper_id || '');
 
-    clearEl(dom.activePaperMeta);
-    var authorsText = (Array.isArray(paper.authors) && paper.authors.length)
-      ? paper.authors.join('、')
-      : '未标明作者';
-    var pageText = '共 ' + (Number(paper.page_count) || getPages().length) + ' 页';
-
-    dom.activePaperMeta.appendChild(createEl('span', { text: authorsText }));
-    if (paper.year !== null && paper.year !== undefined) {
-      dom.activePaperMeta.appendChild(createEl('span', { text: String(paper.year) + ' 年' }));
-    } else {
-      dom.activePaperMeta.appendChild(createEl('span', { className: 'meta-muted', text: '年份未标明' }));
+    clearEl(dom.activePaperBadges);
+    if (paper.is_demo) {
+      dom.activePaperBadges.appendChild(createBadge(
+        '模拟文献',
+        'badge-simulated',
+        '内置模拟 PDF，默认第 2 页 Figure 1，记录与图表仅限标注模拟数据'
+      ));
     }
-    dom.activePaperMeta.appendChild(createEl('span', { text: pageText }));
+    dom.activePaperBadges.appendChild(createBadge(
+      '本地规则识别',
+      'badge-rule',
+      '参数候选由本地文本规则提取，未接入外部 AI，需人工核验'
+    ));
 
-    // Keep full opaque paper_id inspectable without cluttering first screen
-    var idDetails = createEl('details', { className: 'inline-id-details' }, [
-      createEl('summary', { text: '编号详情' }),
-      createEl('span', { className: 'mono-text', text: String(paper.paper_id || '') })
-    ]);
-    dom.activePaperMeta.appendChild(idDetails);
+    // Only display non-empty metadata (no "年份未标明" or empty placeholders)
+    clearEl(dom.activePaperMeta);
+    var metaItems = [];
+    if (Array.isArray(paper.authors) && paper.authors.length > 0) {
+      metaItems.push(paper.authors.join('、'));
+    }
+    if (paper.year !== null && paper.year !== undefined) {
+      metaItems.push(String(paper.year) + ' 年');
+    }
+    var pageCount = Number(paper.page_count) || getPages().length;
+    if (pageCount > 0) {
+      metaItems.push(pageCount + ' 页');
+    }
+    for (var m = 0; m < metaItems.length; m++) {
+      dom.activePaperMeta.appendChild(createEl('span', { text: metaItems[m] }));
+    }
+
+    // On-demand Details popover (ID, rule notes, format limits)
+    clearEl(dom.paperInfoPopover);
+    dom.paperInfoPopover.appendChild(createEl('div', {
+      className: 'popover-row',
+      text: '文献编号：' + String(paper.paper_id || '')
+    }));
+    dom.paperInfoPopover.appendChild(createEl('div', {
+      className: 'popover-row',
+      text: paper.is_demo
+        ? '内置模拟 PDF，仅用于流程演示；本篇新建的记录与图表均标注为模拟数据。'
+        : '候选参数由本地规则按数值与单位提取，不推测缺失值，请对照原文人工核验。'
+    }));
+    dom.paperInfoPopover.appendChild(createEl('div', {
+      className: 'popover-row popover-muted',
+      text: '导入上限：单 PDF ≤12 MiB、≤100 页（不支持加密或纯扫描件）。'
+    }));
 
     if (API.isSafeUrl(paper.storage_ref)) {
       dom.activePaperPdfLink.href = paper.storage_ref.trim();
-      dom.activePaperPdfLink.removeAttribute('aria-disabled');
       dom.activePaperPdfLink.hidden = false;
     } else {
       dom.activePaperPdfLink.href = '#';
-      dom.activePaperPdfLink.setAttribute('aria-disabled', 'true');
       dom.activePaperPdfLink.hidden = true;
     }
-
-    dom.demoPaperNotice.hidden = !paper.is_demo;
-    dom.ruleExtractionNotice.hidden = Boolean(paper.is_demo);
   }
 
   // =========================================================================
-  // Original PDF Page Viewer & Quote Highlighting
+  // Original PDF Page Viewer (Single Toolbar, Image-First, On-Demand Text)
   // =========================================================================
 
   function renderPageSelectorOptions() {
     var paper = getCurrentPaper();
     var totalPages = Math.max(1, Number(paper && paper.page_count) || getPages().length || 1);
-    var selectors = [dom.pageSelect, dom.mpPage, dom.runSourcePage];
 
-    for (var s = 0; s < selectors.length; s++) {
-      var sel = selectors[s];
+    // Viewer page select: concise "2 / 2 页" (single page indicator!)
+    clearEl(dom.pageSelect);
+    for (var p = 1; p <= totalPages; p++) {
+      dom.pageSelect.appendChild(createEl('option', {
+        text: p + ' / ' + totalPages + ' 页',
+        attrs: { value: String(p) }
+      }));
+    }
+    dom.pageSelect.value = String(state.activePage);
+
+    // Form page selects
+    var formSelects = [dom.mpPage, dom.runSourcePage];
+    for (var s = 0; s < formSelects.length; s++) {
+      var sel = formSelects[s];
       var prevVal = sel.value;
       clearEl(sel);
-      for (var p = 1; p <= totalPages; p++) {
-        var optLabel = '第 ' + p + ' 页' + (paper && paper.is_demo && p === 2 ? '（演示 Figure 1）' : '');
+      for (var fp = 1; fp <= totalPages; fp++) {
         sel.appendChild(createEl('option', {
-          text: optLabel,
-          attrs: { value: String(p) }
+          text: '第 ' + fp + ' 页',
+          attrs: { value: String(fp) }
         }));
       }
-      if (sel === dom.pageSelect) {
-        sel.value = String(state.activePage);
-      } else if (prevVal && Number(prevVal) >= 1 && Number(prevVal) <= totalPages) {
+      if (prevVal && Number(prevVal) >= 1 && Number(prevVal) <= totalPages) {
         sel.value = prevVal;
       } else {
         sel.value = String(state.activePage);
@@ -955,7 +961,7 @@
     clearEl(container);
     var text = typeof fullText === 'string' ? fullText : '';
     if (!text) {
-      container.textContent = '（当前页未提取到可显示文本内容）';
+      container.textContent = '当前页无提取文本。';
       return { found: false, mark: null };
     }
     var needle = typeof quote === 'string' ? quote : '';
@@ -988,12 +994,12 @@
     var totalPages = Math.max(1, Number(paper.page_count) || getPages().length || 1);
     var pageRec = getPageRecord(state.activePage);
 
-    dom.viewerPageIndicator.textContent = '第 ' + state.activePage + ' / ' + totalPages + ' 页';
     dom.pageSelect.value = String(state.activePage);
     dom.btnPrevPage.disabled = state.activePage <= 1;
     dom.btnNextPage.disabled = state.activePage >= totalPages;
+    dom.btnJumpDemoFig1.hidden = !(paper.is_demo && totalPages >= 2 && state.activePage !== 2);
 
-    // Display mode classes
+    // Display mode: image (default) / both / text
     dom.pageViewerPanel.classList.toggle('display-image-only', state.pageDisplay === 'image');
     dom.pageViewerPanel.classList.toggle('display-text-only', state.pageDisplay === 'text');
     dom.pageImageSection.hidden = state.pageDisplay === 'text';
@@ -1004,17 +1010,15 @@
       dispBtns[d].classList.toggle('is-active', dispBtns[d].getAttribute('data-page-display') === state.pageDisplay);
     }
 
-    // Zoom level
     dom.zoomLevelLabel.textContent = state.pageZoom + '%';
     dom.pageImageEl.style.width = state.pageZoom + '%';
     dom.pageImageEl.style.maxWidth = state.pageZoom > 100 ? 'none' : '100%';
 
-    // Image rendering
     var imageUrl = pageRec && pageRec.image_url ? pageRec.image_url : '';
     if (API.isSafeUrl(imageUrl)) {
       dom.pageImagePlaceholder.hidden = true;
       dom.pageImageEl.hidden = false;
-      dom.pageImageEl.alt = (paper.title || '论文') + ' 第 ' + state.activePage + ' 页原页图像';
+      dom.pageImageEl.alt = (paper.title || '论文') + ' 第 ' + state.activePage + ' 页';
       if (dom.pageImageEl.getAttribute('data-current-src') !== imageUrl) {
         dom.pageImageEl.setAttribute('data-current-src', imageUrl);
         dom.pageImageEl.src = imageUrl;
@@ -1024,17 +1028,13 @@
       dom.pageImageEl.hidden = true;
       dom.pageImageEl.removeAttribute('src');
       dom.pageImageEl.removeAttribute('data-current-src');
-      dom.pageImagePlaceholder.textContent = '第 ' + state.activePage + ' 页暂无可用的原页图像地址。';
+      dom.pageImagePlaceholder.textContent = '第 ' + state.activePage + ' 页暂无图像。';
       dom.pageImagePlaceholder.hidden = false;
       dom.btnOpenLightbox.disabled = true;
     }
 
-    // Caption
-    dom.pageImageCaption.textContent = paper.is_demo && state.activePage === 2
-      ? '第 2 页 · 目标图 Figure 1（模拟示例）'
-      : '第 ' + state.activePage + ' 页原页图像';
+    dom.pageTextHeading.textContent = '第 ' + state.activePage + ' 页原文';
 
-    // Verbatim text & quote highlight
     var activeQuoteForPage = (state.highlightedQuote && Number(state.highlightedQuotePage) === Number(state.activePage))
       ? state.highlightedQuote
       : '';
@@ -1044,34 +1044,21 @@
       activeQuoteForPage
     );
 
-    // Context bar (demo jump pill + quote highlight status)
-    var showDemoJump = Boolean(paper.is_demo && totalPages >= 2 && state.activePage !== 2);
-    var showQuoteInfo = Boolean(activeQuoteForPage);
-
-    if (showDemoJump || showQuoteInfo) {
+    if (activeQuoteForPage) {
       dom.pageContextBar.hidden = false;
-      if (showQuoteInfo) {
-        dom.pageContextMessage.textContent = highlightRes.found
-          ? '已在第 ' + state.activePage + ' 页原文中精准高亮逐字证据引文。'
-          : '已跳转至第 ' + state.activePage + ' 页（当前页纯文本未完全命中该引文片段，请结合原页图像核对）。';
-      } else {
-        dom.pageContextMessage.textContent = '演示文献默认复现目标位于第 2 页 Figure 1。';
-      }
-      dom.btnJumpDemoFig1.hidden = !showDemoJump;
-      dom.btnClearQuoteHighlight.hidden = !showQuoteInfo;
+      dom.pageContextMessage.textContent = highlightRes.found
+        ? '已高亮第 ' + state.activePage + ' 页原文引文'
+        : '已跳转至第 ' + state.activePage + ' 页（请对照原页图像核对）';
     } else {
       dom.pageContextBar.hidden = true;
     }
 
     if (highlightRes.mark) {
       try {
-        highlightRes.mark.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      } catch (_) {
-        // fallback ignored
-      }
+        highlightRes.mark.scrollIntoView({ block: 'center' });
+      } catch (_) {}
     }
 
-    // Update figure suggestions on the run form for the current page
     renderDetectedFigureSuggestions();
     updateManualQuoteValidation();
   }
@@ -1095,10 +1082,25 @@
     }
 
     renderPageViewer();
-    if (state.paramCurrentPageOnly) {
-      renderParametersPanel();
-    }
+    renderParametersPanel();
     syncUrlHash();
+  }
+
+  function hasEvidenceOnPage(param, pageNum) {
+    var evList = Array.isArray(param && param.evidence) ? param.evidence : [];
+    for (var i = 0; i < evList.length; i++) {
+      if (Number(evList[i].page) === Number(pageNum)) return true;
+    }
+    return false;
+  }
+
+  function formatConciseNote(rawNote) {
+    var s = typeof rawNote === 'string' ? rawNote.trim() : '';
+    if (!s) return '';
+    if (s === '同类量有不同数值，可能对应不同条件，请核对原文。') {
+      return '有不同数值，请对照原文确认条件';
+    }
+    return s;
   }
 
   // =========================================================================
@@ -1132,26 +1134,33 @@
         return false;
       }
       if (state.paramCurrentPageOnly) {
-        var evList = Array.isArray(p.evidence) ? p.evidence : [];
-        var matchesPage = evList.some(function (ev) {
-          return Number(ev.page) === Number(state.activePage);
-        });
-        if (!matchesPage) return false;
+        return hasEvidenceOnPage(p, state.activePage);
       }
       return true;
     });
+
+    // Prioritize parameters with evidence on the currently viewed page (stable order)
+    if (!state.paramCurrentPageOnly && filtered.length > 1) {
+      var onPage = [];
+      var offPage = [];
+      for (var pIdx = 0; pIdx < filtered.length; pIdx++) {
+        if (hasEvidenceOnPage(filtered[pIdx], state.activePage)) onPage.push(filtered[pIdx]);
+        else offPage.push(filtered[pIdx]);
+      }
+      filtered = onPage.concat(offPage);
+    }
 
     clearEl(dom.parameterList);
 
     if (params.length === 0) {
       dom.parameterList.appendChild(createEl('div', {
         className: 'empty-block',
-        text: '本地规则暂未从该文献提取出候选参数。您可对照左侧原页文本，点击右上角“+ 人工补录参数”录入带逐字引文的参数。'
+        text: '暂未识别到候选参数，可点击右上角“+ 补录”从原文添加。'
       }));
     } else if (filtered.length === 0) {
       dom.parameterList.appendChild(createEl('div', {
         className: 'empty-block',
-        text: '当前筛选条件下没有匹配的参数项。'
+        text: '当前筛选下无参数。'
       }));
     } else {
       var frag = document.createDocumentFragment();
@@ -1161,14 +1170,31 @@
       dom.parameterList.appendChild(frag);
     }
 
-    // Footer summary
-    if (counts.verified > 0) {
-      dom.paramFooterSummary.textContent = '已人工核验 ' + counts.verified + ' 项参数，可用于建立正式实验记录。';
-      dom.btnGotoCreateRun.disabled = false;
-    } else {
-      dom.paramFooterSummary.textContent = '请先人工核验至少 1 项参数（确认通过），方可创建实验记录。';
-      dom.btnGotoCreateRun.disabled = false; // still let user inspect the run form where guidance is shown
-    }
+    dom.paramFooterSummary.textContent = counts.verified > 0
+      ? ('已核验 ' + counts.verified + ' 项，可建档')
+      : '核验至少 1 项参数后可建档';
+  }
+
+  function buildEvidenceRow(ev) {
+    var row = createEl('div', { className: 'evidence-item' });
+    var quote = createEl('blockquote', {
+      className: 'evidence-quote',
+      text: ev.quote || ''
+    });
+    var footer = createEl('div', { className: 'evidence-meta' }, [
+      createEl('span', { className: 'evidence-loc', text: formatEvidenceLocation(ev) }),
+      createEl('button', {
+        type: 'button',
+        className: 'link-btn',
+        text: '定位原文',
+        onClick: function () {
+          jumpToPage(ev.page || 1, ev.quote || '');
+        }
+      })
+    ]);
+    row.appendChild(quote);
+    row.appendChild(footer);
+    return row;
   }
 
   function buildParameterCard(param, isLockedByRun) {
@@ -1177,131 +1203,118 @@
       className: 'param-card status-' + String(param.verification_status || 'pending_review')
     });
 
-    // Header
+    // Row 1: Parameter Name + Value/Unit + Status Badge (Single scannable line)
     var header = createEl('div', { className: 'param-card-header' });
-    var titleBlock = createEl('div', { className: 'param-title-block' });
     var idTitleParts = [];
     if (param.name) idTitleParts.push('字段：' + param.name);
     if (param.parameter_id) idTitleParts.push('编号：' + param.parameter_id);
-    titleBlock.appendChild(createEl('h4', {
-      className: 'param-name',
-      text: param.display_name || param.name || '未命名参数',
-      title: idTitleParts.join(' · ')
-    }));
 
-    var badgesWrap = createEl('div', { className: 'paper-badges' });
-    badgesWrap.appendChild(createBadge(statusMeta.label, statusMeta.badgeClass));
-    if (isLockedByRun) {
-      badgesWrap.appendChild(createBadge('已关联记录（锁定）', 'badge-locked'));
-    }
+    var valStr = (param.value_text !== undefined && param.value_text !== null && String(param.value_text) !== '')
+      ? String(param.value_text)
+      : '未识别';
+    var unitStr = (typeof param.unit === 'string' && param.unit.trim() !== '') ? param.unit.trim() : '';
 
-    header.appendChild(titleBlock);
+    var valueChildren = [
+      createEl('h4', {
+        className: 'param-name',
+        text: param.display_name || param.name || '未命名参数',
+        title: idTitleParts.join(' · ')
+      }),
+      createEl('span', { className: 'param-value-inline' }, [
+        createEl('span', { className: 'param-value-num', text: valStr }),
+        unitStr
+          ? document.createTextNode(' ')
+          : null,
+        unitStr
+          ? createEl('span', { className: 'param-unit', text: unitStr })
+          : createEl('span', { className: 'param-unit-empty', text: '无单位' })
+      ])
+    ];
+    var leftGroup = createEl('div', { className: 'param-main-line' }, valueChildren);
+
+    var badgesWrap = createEl('div', { className: 'param-status-group' }, [
+      createBadge(statusMeta.label, statusMeta.badgeClass),
+      isLockedByRun ? createBadge('已锁定', 'badge-locked', '已用于实验记录，不可撤销核验') : null
+    ]);
+
+    header.appendChild(leftGroup);
     header.appendChild(badgesWrap);
     card.appendChild(header);
 
-    // Value + Unit + Condition Context
-    var valueStrip = createEl('div', { className: 'param-value-strip' });
-    valueStrip.appendChild(createEl('span', {
-      className: 'param-value-num',
-      text: (param.value_text !== undefined && param.value_text !== null && String(param.value_text) !== '')
-        ? String(param.value_text)
-        : '（未识别数值）'
-    }));
-    if (typeof param.unit === 'string' && param.unit.trim() !== '') {
-      valueStrip.appendChild(createEl('span', { className: 'param-unit', text: param.unit.trim() }));
-    } else {
-      valueStrip.appendChild(createEl('span', { className: 'param-unit-empty', text: '无单位' }));
+    // Optional concise discrepancy note (retaining verification meaning)
+    var conciseNote = formatConciseNote(param.notes);
+    if (conciseNote) {
+      card.appendChild(createEl('div', {
+        className: 'param-note-callout',
+        text: conciseNote,
+        title: String(param.notes || '').trim()
+      }));
     }
-    if (typeof param.condition_context === 'string' && param.condition_context.trim() !== '') {
-      valueStrip.appendChild(createEl('span', {
-        className: 'param-context',
+
+    // Deduplicated Evidence & Context (identical context/quote appears only once)
+    var uniqueEvidence = deduplicateEvidence(param.evidence, state.activePage);
+    if (shouldShowConditionContext(param.condition_context, uniqueEvidence)) {
+      card.appendChild(createEl('div', {
+        className: 'param-context-line',
         text: param.condition_context.trim()
       }));
     }
-    card.appendChild(valueStrip);
 
-    // Notes / Potential discrepancy callout (strictly neutral pending verification hint)
-    if (typeof param.notes === 'string' && param.notes.trim() !== '') {
-      var noteCallout = createEl('div', { className: 'param-note-callout' }, [
-        createEl('strong', { text: '待核验提示：' }),
-        document.createTextNode(param.notes.trim())
-      ]);
-      card.appendChild(noteCallout);
-    }
-
-    // Evidence quotes list
-    var evList = Array.isArray(param.evidence) ? param.evidence : [];
-    var evWrap = createEl('div', { className: 'evidence-list' });
-    if (evList.length === 0) {
-      evWrap.appendChild(createEl('div', {
-        className: 'micro-label',
-        text: '无关联原文引文记录（需谨慎核验）'
-      }));
-    } else {
-      for (var e = 0; e < evList.length; e++) {
-        (function (ev) {
-          var evItem = createEl('div', { className: 'evidence-item' });
-          var evHead = createEl('div', { className: 'evidence-head' });
-
-          var locText = '第 ' + String(ev.page || '?') + ' 页' + (ev.location ? ' · ' + String(ev.location) : '');
-          evHead.appendChild(createEl('span', { className: 'evidence-loc', text: locText }));
-
-          evHead.appendChild(createEl('button', {
-            type: 'button',
-            className: 'btn btn-ghost btn-xs',
-            text: '定位第 ' + String(ev.page || 1) + ' 页原文',
-            onClick: function () {
-              jumpToPage(ev.page || 1, ev.quote || '');
-            }
-          }));
-
-          evItem.appendChild(evHead);
-          evItem.appendChild(createEl('blockquote', {
-            className: 'evidence-quote',
-            text: ev.quote || '（无引文内容）'
-          }));
-          evWrap.appendChild(evItem);
-        })(evList[e]);
+    if (uniqueEvidence.length > 0) {
+      var evWrap = createEl('div', { className: 'evidence-list' });
+      evWrap.appendChild(buildEvidenceRow(uniqueEvidence[0]));
+      if (uniqueEvidence.length > 1) {
+        var extraWrap = createEl('details', { className: 'more-evidence' });
+        extraWrap.appendChild(createEl('summary', {
+          text: '其余 ' + (uniqueEvidence.length - 1) + ' 条证据'
+        }));
+        var extraBody = createEl('div', { className: 'more-evidence-body' });
+        for (var e = 1; e < uniqueEvidence.length; e++) {
+          extraBody.appendChild(buildEvidenceRow(uniqueEvidence[e]));
+        }
+        extraWrap.appendChild(extraBody);
+        evWrap.appendChild(extraWrap);
       }
+      card.appendChild(evWrap);
     }
-    card.appendChild(evWrap);
 
-    // Verification action bar
+    // Row 3: Necessary Actions Only (核验 / 剔除 / 撤销)
     var actionRow = createEl('div', { className: 'param-actions' });
     if (isLockedByRun) {
       actionRow.appendChild(createEl('span', {
         className: 'micro-label',
-        text: '已用于实验记录，核验状态已锁定'
+        text: '已用于实验记录，不可更改'
       }));
     } else {
-      actionRow.appendChild(createEl('span', {
-        className: 'micro-label',
-        text: '核验操作',
-        title: '参数编号：' + String(param.parameter_id || '')
-      }));
+      var btnGroup = createEl('div', { className: 'param-action-buttons' });
+      var st = param.verification_status;
+
+      if (st !== 'verified') {
+        btnGroup.appendChild(createEl('button', {
+          type: 'button',
+          className: 'btn btn-xs btn-verified',
+          text: '核验',
+          onClick: function () { handleParameterStatusChange(param.parameter_id, 'verified'); }
+        }));
+      }
+      if (st !== 'pending_review') {
+        btnGroup.appendChild(createEl('button', {
+          type: 'button',
+          className: 'btn btn-xs btn-secondary',
+          text: '撤销',
+          onClick: function () { handleParameterStatusChange(param.parameter_id, 'pending_review'); }
+        }));
+      }
+      if (st !== 'rejected') {
+        btnGroup.appendChild(createEl('button', {
+          type: 'button',
+          className: 'btn btn-xs btn-danger-soft',
+          text: '剔除',
+          onClick: function () { handleParameterStatusChange(param.parameter_id, 'rejected'); }
+        }));
+      }
+      actionRow.appendChild(btnGroup);
     }
-
-    var btnGroup = createEl('div', { className: 'param-action-buttons' });
-
-    function makeStatusBtn(label, targetStatus, cssClass) {
-      var isCurrent = param.verification_status === targetStatus;
-      return createEl('button', {
-        type: 'button',
-        className: 'btn btn-xs ' + cssClass + (isCurrent ? ' is-selected' : ''),
-        text: label,
-        disabled: isLockedByRun || isCurrent,
-        title: isLockedByRun ? '已用于正式实验记录的证据不允许变更状态' : '',
-        onClick: function () {
-          handleParameterStatusChange(param.parameter_id, targetStatus);
-        }
-      });
-    }
-
-    btnGroup.appendChild(makeStatusBtn('确认核验', 'verified', 'btn-verified'));
-    btnGroup.appendChild(makeStatusBtn('剔除', 'rejected', 'btn-danger-soft'));
-    btnGroup.appendChild(makeStatusBtn('退回待核验', 'pending_review', 'btn-secondary'));
-
-    actionRow.appendChild(btnGroup);
     card.appendChild(actionRow);
 
     return card;
@@ -1314,7 +1327,10 @@
       showToast('已标记为「' + meta.label + '」', 'success');
       await refreshActivePaper();
     } catch (err) {
-      showToast('更新核验状态失败：' + err.message, 'error');
+      showToast(err.message || '更新状态失败', 'error');
+      if (err && err.status === 409) {
+        await refreshActivePaper();
+      }
     }
   }
 
@@ -1333,19 +1349,14 @@
       var inPage = pageText.indexOf(quote) !== -1;
       box.appendChild(createEl('span', {
         className: inPage ? 'check-ok' : 'check-warn',
-        text: inPage
-          ? '✓ 引文与第 ' + pageNum + ' 页逐字原文匹配'
-          : '⚠ 第 ' + pageNum + ' 页原文中暂未找到完全一致的引文片段'
+        text: inPage ? ('✓ 匹配第 ' + pageNum + ' 页原文') : ('⚠ 第 ' + pageNum + ' 页未找到该原句')
       }));
     }
-
     if (quote && valText) {
       var hasVal = quote.indexOf(valText) !== -1;
       box.appendChild(createEl('span', {
         className: hasVal ? 'check-ok' : 'check-warn',
-        text: hasVal
-          ? '✓ 引文已包含参数值 “' + valText + '”'
-          : '⚠ 引文必须包含参数值 “' + valText + '”'
+        text: hasVal ? '✓ 包含参数值' : ('⚠ 引文须含「' + valText + '」')
       }));
     }
   }
@@ -1364,7 +1375,7 @@
     var quote = dom.mpQuote.value;
 
     if (!displayName) {
-      setInlineError(dom.mpFormError, '请填写参数名称。');
+      setInlineError(dom.mpFormError, '请填写参数名。');
       dom.mpDisplayName.focus();
       return;
     }
@@ -1374,12 +1385,11 @@
       return;
     }
     if (!isFinite(page) || page < 1) {
-      setInlineError(dom.mpFormError, '请选择有效的证据页码。');
-      dom.mpPage.focus();
+      setInlineError(dom.mpFormError, '请选择页码。');
       return;
     }
     if (!quote.trim()) {
-      setInlineError(dom.mpFormError, '请填写来自对应页原文的逐字引文。');
+      setInlineError(dom.mpFormError, '请填写对应页原文引文。');
       dom.mpQuote.focus();
       return;
     }
@@ -1404,10 +1414,10 @@
       showToast('已补录参数，请确认核验', 'success');
       await refreshActivePaper();
     } catch (err) {
-      setInlineError(dom.mpFormError, err.message || '人工补录失败，请核对引文是否在所选页中且包含参数值。');
+      setInlineError(dom.mpFormError, err.message || '补录失败，请确认引文来自该页并包含参数值。');
     } finally {
       dom.btnMpSubmit.disabled = false;
-      dom.btnMpSubmit.textContent = '提交人工补录';
+      dom.btnMpSubmit.textContent = '提交补录';
     }
   }
 
@@ -1423,23 +1433,16 @@
   }
 
   // =========================================================================
-  // Create Experiment Record Form (Tab 2)
+  // Run Creation Panel (建档)
   // =========================================================================
 
   function applyRunFormDefaultsForPaper(paper) {
     if (!paper) return;
     var defaultPage = getDefaultPageForPaper(paper);
-    if (paper.is_demo) {
-      dom.runTargetFigure.value = 'Figure 1';
-      dom.runSourcePage.value = String(defaultPage);
-      state.runOrigin = 'simulated';
-      dom.runNotes.value = '';
-    } else {
-      dom.runTargetFigure.value = '';
-      dom.runSourcePage.value = String(defaultPage);
-      state.runOrigin = '';
-      dom.runNotes.value = '';
-    }
+    dom.runTargetFigure.value = paper.is_demo ? 'Figure 1' : '';
+    dom.runSourcePage.value = String(defaultPage);
+    state.runOrigin = paper.is_demo ? 'simulated' : '';
+    dom.runNotes.value = '';
     state.runChanges = [];
     dom.runChangeInput.value = '';
   }
@@ -1462,17 +1465,11 @@
         verifiedIds.add(String(params[i].parameter_id));
       }
     }
-    // Remove any no-longer-verified IDs
     state.runSelectedParamIds.forEach(function (id) {
-      if (!verifiedIds.has(id)) {
-        state.runSelectedParamIds.delete(id);
-      }
+      if (!verifiedIds.has(id)) state.runSelectedParamIds.delete(id);
     });
-    // If user hasn't manually customized checkboxes, auto-select all verified params
     if (!state.runParamsTouched) {
-      verifiedIds.forEach(function (id) {
-        state.runSelectedParamIds.add(id);
-      });
+      verifiedIds.forEach(function (id) { state.runSelectedParamIds.add(id); });
     }
   }
 
@@ -1482,13 +1479,10 @@
     var paper = getCurrentPaper();
     var pageRec = getPageRecord(state.activePage);
     var detected = detectFigureLabelsInText(pageRec ? pageRec.text : '');
-
     if (paper && paper.is_demo && detected.indexOf('Figure 1') === -1) {
       detected.unshift('Figure 1');
     }
-
     if (detected.length === 0) return;
-    wrap.appendChild(createEl('span', { className: 'micro-label', text: '快捷填入：' }));
     for (var i = 0; i < detected.length; i++) {
       (function (figName) {
         wrap.appendChild(createEl('button', {
@@ -1508,77 +1502,60 @@
     var paper = getCurrentPaper();
     if (!paper) return;
 
-    // 1. Verified parameters checklist
-    var params = getParameters();
-    var verified = params.filter(function (p) { return p.verification_status === 'verified'; });
+    var verified = getParameters().filter(function (p) { return p.verification_status === 'verified'; });
     clearEl(dom.runVerifiedParamsList);
 
     if (verified.length === 0) {
-      dom.runVerifiedCounter.textContent = '(当前 0 项已核验)';
+      dom.runVerifiedCounter.textContent = '';
       dom.runVerifiedParamsList.appendChild(createEl('div', { className: 'empty-block' }, [
-        createEl('div', { text: '当前文献还没有已人工核验的参数，无法创建实验记录。' }),
+        createEl('div', { text: '需先核验至少 1 项参数。' }),
         createEl('button', {
           type: 'button',
           className: 'link-btn',
-          text: '返回「参数核验与补录」确认至少 1 项参数',
-          onClick: function () {
-            switchRightTab('params');
-          }
+          text: '返回核验',
+          onClick: function () { openEvidencePanel('params'); }
         })
       ]));
     } else {
-      dom.runVerifiedCounter.textContent = '(已勾选 ' + state.runSelectedParamIds.size + ' / ' + verified.length + ' 项)';
+      dom.runVerifiedCounter.textContent = state.runSelectedParamIds.size + '/' + verified.length;
       var frag = document.createDocumentFragment();
       for (var i = 0; i < verified.length; i++) {
         (function (p) {
           var pid = String(p.parameter_id);
-          var checked = state.runSelectedParamIds.has(pid);
-          var label = createEl('label', { className: 'verified-check-item' });
-          var cb = createEl('input', {
-            type: 'checkbox',
-            attrs: { value: pid }
-          });
-          cb.checked = checked;
+          var label = createEl('label', { className: 'verified-check-item', title: '参数编号：' + pid });
+          var cb = createEl('input', { type: 'checkbox', attrs: { value: pid } });
+          cb.checked = state.runSelectedParamIds.has(pid);
           cb.addEventListener('change', function () {
             state.runParamsTouched = true;
             if (cb.checked) state.runSelectedParamIds.add(pid);
             else state.runSelectedParamIds.delete(pid);
-            dom.runVerifiedCounter.textContent = '(已勾选 ' + state.runSelectedParamIds.size + ' / ' + verified.length + ' 项)';
+            dom.runVerifiedCounter.textContent = state.runSelectedParamIds.size + '/' + verified.length;
           });
 
-          var unitStr = (typeof p.unit === 'string' && p.unit.trim()) ? (' ' + p.unit.trim()) : '（无单位）';
-          var pagesArr = Array.isArray(p.evidence)
-            ? p.evidence.map(function (ev) { return '第 ' + ev.page + ' 页'; })
-            : [];
-          var body = createEl('span', { className: 'verified-check-body' }, [
-            createEl('span', {
-              className: 'verified-check-main',
-              text: (p.display_name || p.name) + '：' + String(p.value_text || '') + unitStr
-            }),
-            createEl('span', {
-              className: 'verified-check-sub',
-              text: pagesArr.length ? ('证据位置：' + pagesArr.join('、')) : '已人工核验',
-              title: '参数编号：' + pid
-            })
-          ]);
+          var unitStr = (typeof p.unit === 'string' && p.unit.trim()) ? (' ' + p.unit.trim()) : '';
+          var uniqueEv = deduplicateEvidence(p.evidence, null);
+          var pageStr = uniqueEv.length ? ('第 ' + uniqueEv[0].page + ' 页') : '';
 
           label.appendChild(cb);
-          label.appendChild(body);
+          label.appendChild(createEl('span', {
+            className: 'verified-check-main',
+            text: (p.display_name || p.name) + ' · ' + String(p.value_text || '') + unitStr
+          }));
+          if (pageStr) {
+            label.appendChild(createEl('span', { className: 'verified-check-page', text: pageStr }));
+          }
           frag.appendChild(label);
         })(verified[i]);
       }
       dom.runVerifiedParamsList.appendChild(frag);
     }
 
-    // 2. Changes from paper list
     renderRunChangesList();
 
-    // 3. Data Origin radio cards (lock non-simulated for demo paper)
     var isDemo = Boolean(paper.is_demo);
-    if (isDemo) {
-      state.runOrigin = 'simulated';
-    }
-    dom.runOriginDemoHint.hidden = !isDemo;
+    if (isDemo) state.runOrigin = 'simulated';
+    dom.runOriginDemoReadonly.hidden = !isDemo;
+    dom.runOriginOptions.hidden = isDemo;
 
     var cards = dom.runOriginOptions.querySelectorAll('.origin-card');
     for (var c = 0; c < cards.length; c++) {
@@ -1599,20 +1576,19 @@
     clearEl(dom.runChangesList);
     for (var i = 0; i < state.runChanges.length; i++) {
       (function (idx, textVal) {
-        var li = createEl('li', { className: 'change-item' }, [
-          createEl('span', { className: 'change-item-text', text: (idx + 1) + '. ' + textVal }),
+        dom.runChangesList.appendChild(createEl('li', { className: 'change-item' }, [
+          createEl('span', { className: 'change-item-text', text: textVal }),
           createEl('button', {
             type: 'button',
             className: 'btn btn-ghost btn-xs',
             text: '移除',
-            attrs: { 'aria-label': '移除改动项：' + textVal },
+            attrs: { 'aria-label': '移除：' + textVal },
             onClick: function () {
               state.runChanges.splice(idx, 1);
               renderRunChangesList();
             }
           })
-        ]);
-        dom.runChangesList.appendChild(li);
+        ]));
       })(i, state.runChanges[i]);
     }
   }
@@ -1632,7 +1608,6 @@
     var paper = getCurrentPaper();
     if (!paper) return;
 
-    // Capture any typed-but-not-yet-clicked change entry to avoid silent loss
     if (dom.runChangeInput.value.trim()) {
       addRunChangeFromInput();
     }
@@ -1644,21 +1619,20 @@
     var notes = dom.runNotes.value.trim();
 
     if (!targetFigure) {
-      setInlineError(dom.runFormError, '请填写目标图号（例如 Figure 1）。');
+      setInlineError(dom.runFormError, '请填写目标图号。');
       dom.runTargetFigure.focus();
       return;
     }
     if (!isFinite(sourcePage) || sourcePage < 1) {
-      setInlineError(dom.runFormError, '请选择有效的论文对应页码。');
-      dom.runSourcePage.focus();
+      setInlineError(dom.runFormError, '请选择对应页码。');
       return;
     }
     if (selectedParamIds.length === 0) {
-      setInlineError(dom.runFormError, '请至少勾选 1 项已人工核验的论文参数。');
+      setInlineError(dom.runFormError, '请至少勾选 1 项已核验参数。');
       return;
     }
     if (['simulated', 'public', 'real'].indexOf(dataOrigin) === -1) {
-      setInlineError(dom.runFormError, '请明确选择本次实验记录的数据来源（模拟 / 公开 / 真实）。');
+      setInlineError(dom.runFormError, '请选择数据来源。');
       return;
     }
 
@@ -1676,142 +1650,30 @@
         data_origin: dataOrigin
       });
 
-      // Reset changes & notes for next run, keep defaults clean
       state.runChanges = [];
       dom.runNotes.value = '';
-      if (!paper.is_demo) {
-        dom.runTargetFigure.value = '';
-      }
+      if (!paper.is_demo) dom.runTargetFigure.value = '';
 
-      showToast('实验记录已创建，可载入 CSV 绘图', 'success');
+      showToast('实验记录已创建', 'success');
 
       state.viewMode = 'compare';
       state.compareSection = 'plot';
-      await refreshActivePaper({ selectRunId: created.experiment_id, clearCsv: true });
+      await refreshActivePaper({
+        selectRunId: created.experiment_id,
+        clearCsv: true,
+        scrollToTarget: dom.plotBuilderSection || dom.workspaceContent
+      });
+      scrollElementBelowTopbar(dom.plotBuilderSection || dom.workspaceContent);
     } catch (err) {
-      setInlineError(dom.runFormError, err.message || '创建实验记录失败，请检查所填内容。');
+      setInlineError(dom.runFormError, err.message || '创建记录失败。');
     } finally {
       dom.btnRunSubmit.disabled = false;
-      dom.btnRunSubmit.textContent = '创建已确认实验记录';
+      dom.btnRunSubmit.textContent = '创建记录';
     }
   }
 
   // =========================================================================
-  // Tab 3: Compact History Overview (Next to Page Viewer)
-  // =========================================================================
-
-  function renderHistoryTabPanel() {
-    var runs = getRuns();
-    var plots = getPlots();
-
-    clearEl(dom.paperRunsSummaryList);
-    if (runs.length === 0) {
-      dom.paperRunsSummaryList.appendChild(createEl('div', {
-        className: 'empty-block',
-        text: '本文献尚无已确认实验记录。'
-      }));
-    } else {
-      for (var i = 0; i < runs.length; i++) {
-        (function (run) {
-          var originMeta = API.getOriginMeta(run.data_origin);
-          var card = createEl('div', { className: 'compact-record-card' });
-
-          var head = createEl('div', { className: 'compact-record-head' }, [
-            createEl('strong', {
-              text: run.target_figure + '（第 ' + run.source_page + ' 页）',
-              title: '记录编号：' + String(run.experiment_id || '')
-            }),
-            createBadge(originMeta.label, originMeta.badgeClass)
-          ]);
-
-          var sub = createEl('div', {
-            className: 'micro-label',
-            text: '引用 ' +
-              (Array.isArray(run.parameters) ? run.parameters.length : 0) + ' 项参数 · ' +
-              (Array.isArray(run.changes_from_paper) ? run.changes_from_paper.length : 0) + ' 项改动 · ' +
-              API.formatTimestamp(run.created_at)
-          });
-
-          var actions = createEl('div', { className: 'compact-record-actions' }, [
-            createEl('button', {
-              type: 'button',
-              className: 'btn btn-secondary btn-xs',
-              text: '查看第 ' + run.source_page + ' 页',
-              onClick: function () {
-                jumpToPage(run.source_page, '');
-              }
-            }),
-            createEl('button', {
-              type: 'button',
-              className: 'btn btn-primary btn-xs',
-              text: '去绘图 / 回查',
-              onClick: function () {
-                openRunInCompare(run.experiment_id);
-              }
-            })
-          ]);
-
-          card.appendChild(head);
-          card.appendChild(sub);
-          card.appendChild(actions);
-          dom.paperRunsSummaryList.appendChild(card);
-        })(runs[i]);
-      }
-    }
-
-    clearEl(dom.paperPlotsSummaryList);
-    if (plots.length === 0) {
-      dom.paperPlotsSummaryList.appendChild(createEl('div', {
-        className: 'empty-block',
-        text: '本文献尚无已生成的复现图表。'
-      }));
-    } else {
-      for (var j = 0; j < plots.length; j++) {
-        (function (plot) {
-          var originMeta = API.getOriginMeta(plot.data_origin);
-          var xName = (plot.plot_config && plot.plot_config.x) || 'X';
-          var yName = (plot.plot_config && plot.plot_config.y) || 'Y';
-          var card = createEl('div', { className: 'compact-record-card' });
-
-          var linkedRun = findRunById(plot.experiment_id);
-          var figLabel = (linkedRun && linkedRun.target_figure) ? (linkedRun.target_figure + '（第 ' + linkedRun.source_page + ' 页）') : (plot.source_figure_ref || '');
-
-          var head = createEl('div', { className: 'compact-record-head' }, [
-            createEl('strong', {
-              text: yName + ' 随 ' + xName + ' 变化',
-              title: '图表编号：' + String(plot.plot_id || '')
-            }),
-            createBadge(originMeta.label, originMeta.badgeClass)
-          ]);
-
-          var sub = createEl('div', {
-            className: 'micro-label',
-            text: (figLabel ? figLabel + ' · ' : '') +
-              (Array.isArray(plot.points) ? plot.points.length : 0) + ' 点 · ' + API.formatTimestamp(plot.created_at)
-          });
-
-          var actions = createEl('div', { className: 'compact-record-actions' }, [
-            createEl('button', {
-              type: 'button',
-              className: 'btn btn-primary btn-xs',
-              text: '并排对照查看',
-              onClick: function () {
-                openPlotInCompare(plot.plot_id);
-              }
-            })
-          ]);
-
-          card.appendChild(head);
-          card.appendChild(sub);
-          card.appendChild(actions);
-          dom.paperPlotsSummaryList.appendChild(card);
-        })(plots[j]);
-      }
-    }
-  }
-
-  // =========================================================================
-  // VIEW 2A: CSV Upload, Preview, Column Selection & Plot Creation
+  // VIEW 2A: CSV Upload, Preview, Column Selection & Plot Creation (Race-Safe)
   // =========================================================================
 
   function renderCompareBuilder() {
@@ -1821,13 +1683,13 @@
     dom.plotBuilderBody.hidden = !hasRuns;
     if (!hasRuns) return;
 
-    // Populate run dropdown (backend returns newest first)
+    // Backend returns runs newest-first ([0] is latest)
     clearEl(dom.plotRunSelect);
     for (var i = 0; i < runs.length; i++) {
       var r = runs[i];
       var om = API.getOriginMeta(r.data_origin);
-      var label = r.target_figure + '（第 ' + r.source_page + ' 页）· ' + om.label +
-        (r.data_ref ? ' · 已绑数据' : '') + ' · ' + shortId(r.experiment_id, 12);
+      var label = r.target_figure + ' · 第 ' + r.source_page + ' 页 · ' + om.label +
+        (r.data_ref ? ' · 已绑数据' : '');
       dom.plotRunSelect.appendChild(createEl('option', {
         text: label,
         attrs: { value: String(r.experiment_id), title: String(r.experiment_id) }
@@ -1838,58 +1700,32 @@
     state.selectedRunId = String(activeRun.experiment_id);
     dom.plotRunSelect.value = state.selectedRunId;
 
-    // Render selected run context summary card
     renderSelectedRunSummary(activeRun);
 
-    // Demo CSV button availability based on run's data_origin & loading state
     var isSimRun = activeRun.data_origin === 'simulated';
-    dom.btnUseDemoCsv.textContent = state.csvLoadingMode === 'demo' ? '载入中…' : '一键使用模拟 CSV';
+    dom.btnUseDemoCsv.textContent = state.csvLoadingMode === 'demo' ? '载入中…' : '用模拟 CSV';
     dom.btnUseDemoCsv.disabled = !isSimRun || state.csvLoadingMode === 'demo' || state.isCreatingPlot;
-    dom.btnUseDemoCsv.title = isSimRun
-      ? '拉取 /api/demo.csv 并自动预览数据列（模拟演示数据）'
-      : '当前实验记录数据来源为 ' + activeRun.data_origin + '，与模拟样例 CSV 中的 data_origin=simulated 不一致';
+    dom.btnUseDemoCsv.title = isSimRun ? '载入内置模拟样例 CSV' : '仅模拟数据记录可使用模拟样例';
 
-    // Bound CSV reload button
     dom.btnLoadBoundCsv.hidden = !API.isSafeUrl(activeRun.data_ref);
-    dom.btnLoadBoundCsv.textContent = state.csvLoadingMode === 'bound' ? '载入中…' : '载入已绑定 CSV';
+    dom.btnLoadBoundCsv.textContent = state.csvLoadingMode === 'bound' ? '载入中…' : '载入已绑文件';
     dom.btnLoadBoundCsv.disabled = state.csvLoadingMode === 'bound' || state.isCreatingPlot;
 
-    // Render CSV preview & column dropdowns
     renderCsvPreviewAndSelectors(activeRun);
   }
 
   function renderSelectedRunSummary(run) {
     clearEl(dom.selectedRunSummary);
-    var originMeta = API.getOriginMeta(run.data_origin);
-
-    var row1 = createEl('div', { className: 'run-context-row' }, [
-      createBadge('数据来源：' + originMeta.label, originMeta.badgeClass),
-      createBadge('已确认记录', 'badge-verified'),
-      createEl('span', {
-        className: 'mono-pill',
-        text: run.target_figure + ' · 第 ' + run.source_page + ' 页',
-        title: '实验编号：' + String(run.experiment_id || '')
-      })
-    ]);
-
-    var changesCount = Array.isArray(run.changes_from_paper) ? run.changes_from_paper.length : 0;
-    var paramsCount = Array.isArray(run.parameters) ? run.parameters.length : 0;
-
-    var row2 = createEl('div', { className: 'run-context-row' }, [
-      createEl('span', { text: '关联参数：' + paramsCount + ' 项' }),
-      createEl('span', { text: '相对论文改动：' + changesCount + ' 条' }),
-      createEl('span', { text: '绑定文件：' + (run.data_ref ? '已绑定原始 CSV（支持同文件多次作图）' : '尚未绑定') })
-    ]);
-
-    dom.selectedRunSummary.appendChild(row1);
-    dom.selectedRunSummary.appendChild(row2);
-
-    if (API.isSafeUrl(run.data_ref)) {
-      var row3 = createEl('div', { className: 'run-context-row' }, [
-        createSafeLink('下载该记录已绑定的原始 CSV', run.data_ref, { download: true, className: 'link-btn' })
-      ]);
-      dom.selectedRunSummary.appendChild(row3);
+    if (!run || !API.isSafeUrl(run.data_ref)) {
+      dom.selectedRunSummary.hidden = true;
+      return;
     }
+    dom.selectedRunSummary.hidden = false;
+    dom.selectedRunSummary.appendChild(createEl('span', {
+      className: 'micro-label',
+      text: '该记录已绑定原始 CSV，可更换 X/Y 列继续作图'
+    }));
+    dom.selectedRunSummary.appendChild(createSafeLink('下载原 CSV', run.data_ref, { download: true, className: 'link-btn' }));
   }
 
   function renderCsvPreviewAndSelectors(activeRun) {
@@ -1905,20 +1741,18 @@
 
     if (!staged || !preview) {
       var isLoading = Boolean(state.csvLoadingMode);
-      dom.csvPreviewMeta.textContent = isLoading ? '预览解析中…' : '未预览';
+      dom.csvPreviewMeta.textContent = isLoading ? '解析中…' : '未载入';
       dom.csvSourceStatus.textContent = isLoading
-        ? '正在加载并校验 CSV 数据列…'
+        ? '正在解析 CSV…'
         : (activeRun && activeRun.data_ref
-          ? '该记录已绑定原始数据文件，点击“载入已绑定 CSV”可更换 X/Y 列继续作图。'
+          ? '已绑定数据文件，可更换 X/Y 列继续绘图。'
           : (activeRun && activeRun.data_origin === 'simulated'
-            ? '请上传本地 UTF-8 CSV，或点击“一键使用模拟 CSV”快速载入系统模拟样例。'
-            : '请上传与记录来源（' + (activeRun ? API.getOriginMeta(activeRun.data_origin).label : '') + '）一致的 UTF-8 CSV 文件（≤2 MiB，≤10000 行）。'));
+            ? '上传 CSV，或点击“用模拟 CSV”载入样例。'
+            : '上传与记录来源一致的 UTF-8 CSV 文件。'));
       clearEl(dom.csvPreviewWrap);
       dom.csvPreviewWrap.appendChild(createEl('div', {
         className: 'empty-block',
-        text: isLoading
-          ? '正在请求服务端解析 CSV 列与前 5 行数据…'
-          : '选择或载入有效 CSV 后，将展示列结构与前 5 行数据并启用绘图。'
+        text: isLoading ? '正在读取前 5 行数据…' : '选择 CSV 后预览前 5 行数据'
       }));
       clearEl(dom.plotXSelect);
       clearEl(dom.plotYSelect);
@@ -1926,35 +1760,28 @@
       dom.plotYSelect.disabled = true;
       dom.btnSwapXy.disabled = true;
       dom.btnCreatePlot.disabled = true;
-      var emptyOriginMeta = activeRun ? API.getOriginMeta(activeRun.data_origin) : null;
-      dom.btnCreatePlot.textContent = state.isCreatingPlot
-        ? '绘图中…'
-        : (emptyOriginMeta ? ('生成' + emptyOriginMeta.label + '对照图') : '生成对照图表');
+      dom.btnCreatePlot.textContent = state.isCreatingPlot ? '绘图中…' : '生成图表';
       return;
     }
 
-    // Source status message
-    var sourcePrefix = staged.source === 'demo'
-      ? '【模拟样例 CSV · /api/demo.csv】'
-      : (staged.source === 'bound' ? '【已绑定记录 CSV】' : '【本地上传 CSV】');
-    dom.csvSourceStatus.textContent = sourcePrefix + ' ' + staged.filename + '（' + API.formatBytes(staged.size) + '）';
+    var prefix = staged.source === 'demo' ? '模拟样例 · ' : (staged.source === 'bound' ? '已绑文件 · ' : '');
+    dom.csvSourceStatus.textContent = prefix + staged.filename + '（' + API.formatBytes(staged.size) + '）';
 
     var columns = Array.isArray(preview.columns) ? preview.columns : [];
     var rows = Array.isArray(preview.rows) ? preview.rows : [];
     var rowCount = Number(preview.row_count) || 0;
-    dom.csvPreviewMeta.textContent = columns.length + ' 列 · 共 ' + rowCount + ' 行（预览前 ' + rows.length + ' 行）';
+    dom.csvPreviewMeta.textContent = columns.length + ' 列 · ' + rowCount + ' 行';
 
-    // Check data_origin compatibility & bound file warning
     var warnings = [];
     var originCheck = detectCsvOriginValues(columns, rows);
     if (originCheck.hasColumn && activeRun) {
       var mismatches = originCheck.values.filter(function (v) { return v !== activeRun.data_origin; });
       if (mismatches.length > 0) {
-        warnings.push('预览到 CSV 的 data_origin 列包含「' + mismatches.join('、') + '」，与所选记录来源「' + activeRun.data_origin + '」不一致，提交绘图将被服务端拦截（422）。');
+        warnings.push('CSV 的来源列（' + mismatches.join('、') + '）与当前记录不一致，提交将被拒绝。');
       }
     }
     if (activeRun && activeRun.data_ref && staged.source !== 'bound') {
-      warnings.push('所选实验记录已绑定原始 CSV；单记录仅允许绑定同一个文件，若文件内容不同提交将返回 409 状态冲突。');
+      warnings.push('该记录已绑定数据文件，上传不同文件会触发冲突。');
     }
     if (warnings.length > 0) {
       dom.csvOriginWarning.textContent = warnings.join(' ');
@@ -1963,32 +1790,24 @@
       dom.csvOriginWarning.hidden = true;
     }
 
-    // Build safe preview table
     clearEl(dom.csvPreviewWrap);
     if (columns.length === 0) {
-      dom.csvPreviewWrap.appendChild(createEl('div', { className: 'empty-block', text: 'CSV 未包含有效表头列。' }));
+      dom.csvPreviewWrap.appendChild(createEl('div', { className: 'empty-block', text: '无有效表头。' }));
     } else {
       var table = createEl('table', { className: 'csv-table' });
       var thead = document.createElement('thead');
       var headTr = document.createElement('tr');
       for (var c = 0; c < columns.length; c++) {
-        var isNum = isColumnNumericFromPreview(columns, rows, c);
-        headTr.appendChild(createEl('th', {
-          text: String(columns[c]) + (isNum ? ' #' : '')
-        }));
+        headTr.appendChild(createEl('th', { text: String(columns[c]) }));
       }
       thead.appendChild(headTr);
       table.appendChild(thead);
 
       var tbody = document.createElement('tbody');
       if (rows.length === 0) {
-        var emptyTr = document.createElement('tr');
-        var emptyTd = createEl('td', {
-          text: '（仅有表头，无数据行）',
-          attrs: { colspan: String(columns.length) }
-        });
-        emptyTr.appendChild(emptyTd);
-        tbody.appendChild(emptyTr);
+        tbody.appendChild(createEl('tr', null, [
+          createEl('td', { text: '无数据行', attrs: { colspan: String(columns.length) } })
+        ]));
       } else {
         for (var r = 0; r < rows.length; r++) {
           var tr = document.createElement('tr');
@@ -2003,7 +1822,6 @@
       dom.csvPreviewWrap.appendChild(table);
     }
 
-    // Populate X / Y selectors
     var prevX = dom.plotXSelect.value;
     var prevY = dom.plotYSelect.value;
     clearEl(dom.plotXSelect);
@@ -2014,7 +1832,7 @@
       var colName = String(columns[i]);
       var numeric = isColumnNumericFromPreview(columns, rows, i);
       if (numeric) numericCols.push(colName);
-      var optText = colName + (numeric ? '（数值列）' : '（非数值/标签列）');
+      var optText = numeric ? colName : (colName + '（文本）');
       dom.plotXSelect.appendChild(createEl('option', { text: optText, attrs: { value: colName } }));
       dom.plotYSelect.appendChild(createEl('option', { text: optText, attrs: { value: colName } }));
     }
@@ -2038,11 +1856,8 @@
       }
     }
 
-    var originMeta = activeRun ? API.getOriginMeta(activeRun.data_origin) : null;
     dom.btnCreatePlot.disabled = controlsDisabled;
-    dom.btnCreatePlot.textContent = state.isCreatingPlot
-      ? '绘图中…'
-      : (originMeta ? ('生成' + originMeta.label + '对照图') : '生成对照图表');
+    dom.btnCreatePlot.textContent = state.isCreatingPlot ? '绘图中…' : '生成图表';
   }
 
   function isCsvRequestStale(reqSeq, targetPaperId, targetRunId) {
@@ -2081,22 +1896,18 @@
       renderCompareBuilder();
 
       if (!silent) {
-        if (sourceTag === 'demo') {
-          showToast('已载入模拟样例 CSV', 'success');
-        } else if (sourceTag === 'local') {
-          showToast('CSV 已预览（共 ' + preview.row_count + ' 行）', 'success');
-        } else if (sourceTag === 'bound') {
-          showToast('已载入记录绑定的 CSV，可换列作图', 'success');
-        }
+        if (sourceTag === 'demo') showToast('已载入模拟 CSV', 'success');
+        else if (sourceTag === 'local') showToast('CSV 已预览（' + preview.row_count + ' 行）', 'success');
+        else if (sourceTag === 'bound') showToast('已载入绑定 CSV', 'success');
       }
     } catch (err) {
       if (isCsvRequestStale(reqSeq, targetPaperId, targetRunId)) return;
       state.stagedCsv = null;
       state.csvLoadingMode = null;
       renderCompareBuilder();
-      dom.csvPreviewMeta.textContent = '预览失败';
+      dom.csvPreviewMeta.textContent = '解析失败';
       if (!silent) {
-        setInlineError(dom.csvErrorBanner, err.message || 'CSV 预览失败，请检查文件编码与格式。');
+        setInlineError(dom.csvErrorBanner, err.message || 'CSV 解析失败。');
       }
     }
   }
@@ -2108,7 +1919,7 @@
     var targetPaperId = String(state.activePaperId);
     var targetRunId = String(activeRun.experiment_id);
 
-    // Immediately discard previous stagedCsv, clear preview, and disable plotting before validation/request
+    // Clear previous stagedCsv & disable plotting immediately before validation/request
     clearStagedCsv(true);
     var reqSeq = state.csvPreviewReqSeq;
     state.csvLoadingMode = sourceTag || 'local';
@@ -2123,7 +1934,7 @@
     var activeRun = findRunById(state.selectedRunId);
     if (!activeRun || !state.activePaperId) return;
     if (activeRun.data_origin !== 'simulated') {
-      setInlineError(dom.csvErrorBanner, '当前记录数据来源为 ' + API.getOriginMeta(activeRun.data_origin).label + '，不可使用模拟样例 CSV。');
+      setInlineError(dom.csvErrorBanner, '当前记录来源非模拟数据，不能使用模拟样例。');
       return;
     }
 
@@ -2146,7 +1957,7 @@
       state.stagedCsv = null;
       state.csvLoadingMode = null;
       renderCompareBuilder();
-      setInlineError(dom.csvErrorBanner, '获取模拟样例 CSV 失败：' + err.message);
+      setInlineError(dom.csvErrorBanner, '获取模拟 CSV 失败：' + err.message);
     }
   }
 
@@ -2175,7 +1986,7 @@
       state.csvLoadingMode = null;
       renderCompareBuilder();
       if (!silent) {
-        setInlineError(dom.csvErrorBanner, '载入已绑定 CSV 失败：' + err.message);
+        setInlineError(dom.csvErrorBanner, '载入已绑 CSV 失败：' + err.message);
       }
     }
   }
@@ -2183,8 +1994,6 @@
   function maybeAutoLoadBoundCsv() {
     var run = findRunById(state.selectedRunId);
     if (!run || !state.activePaperId) return;
-
-    // Never stomp an active user-initiated CSV load/preview or a valid CSV already staged for this run
     if (state.csvLoadingMode !== null) return;
     if (isStagedCsvMatching(state.activePaperId, run.experiment_id)) return;
 
@@ -2203,22 +2012,18 @@
 
     var run = findRunById(state.selectedRunId);
     if (!run) {
-      setInlineError(dom.plotFormError, '请先选择一条已确认的实验记录。');
+      setInlineError(dom.plotFormError, '请先选择实验记录。');
       return;
     }
     if (state.csvLoadingMode || !isStagedCsvMatching(state.activePaperId, run.experiment_id)) {
-      setInlineError(dom.plotFormError, '请先载入并通过预览校验有效的 CSV 文件后再作图。');
+      setInlineError(dom.plotFormError, '请先载入并通过预览有效的 CSV 文件。');
       renderCompareBuilder();
       return;
     }
     var xCol = dom.plotXSelect.value;
     var yCol = dom.plotYSelect.value;
-    if (!xCol || !yCol) {
-      setInlineError(dom.plotFormError, '请选择 X 轴与 Y 轴列名。');
-      return;
-    }
-    if (xCol === yCol) {
-      setInlineError(dom.plotFormError, 'X 轴与 Y 轴必须选择两个不同的数值列。');
+    if (!xCol || !yCol || xCol === yCol) {
+      setInlineError(dom.plotFormError, 'X 轴和 Y 轴须选择两个不同的数值列。');
       return;
     }
 
@@ -2233,9 +2038,8 @@
 
     try {
       var plot = await API.createPlot(submitRunId, submitFile, xCol, yCol);
-      showToast('对照图已生成（' + yCol + ' 随 ' + xCol + ' 变化）', 'success');
+      showToast('图表已生成', 'success');
 
-      // Only mark as bound if the user has NOT replaced the staged CSV or switched paper/run in the meantime
       var stillSameFile = state.stagedCsv === submittedStaged &&
         state.csvPreviewReqSeq === submitCsvSeq &&
         String(state.activePaperId || '') === submitPaperId &&
@@ -2265,49 +2069,49 @@
     } catch (err) {
       state.isCreatingPlot = false;
       if (String(state.activePaperId || '') === submitPaperId && String(state.selectedRunId || '') === submitRunId) {
-        setInlineError(dom.plotFormError, err.message || '生成图表失败，请检查所选列是否为数字列以及 data_origin 是否一致。');
+        setInlineError(dom.plotFormError, err.message || '绘图失败。');
       }
-      renderCompareBuilder();
+      if (err && err.status === 409 && String(state.activePaperId || '') === submitPaperId) {
+        await refreshActivePaper({ skipAutoLoadBoundCsv: true });
+      } else {
+        renderCompareBuilder();
+      }
     }
   }
 
   // =========================================================================
-  // VIEW 2B: Side-by-Side Comparison Stage (Paper Page vs Real SVG Plot)
+  // VIEW 2B: Side-by-Side Comparison Stage
   // =========================================================================
 
   function renderComparisonStage() {
     var plots = getPlots();
     var paper = getCurrentPaper();
     var selectedRun = findRunById(state.selectedRunId);
+    var isPlotView = state.viewMode === 'compare' && state.compareSection !== 'trace';
 
     clearEl(dom.plotHistorySelect);
-    if (plots.length === 0) {
-      dom.plotHistorySelect.disabled = true;
-      dom.plotHistorySelect.appendChild(createEl('option', { text: '暂无已保存图表', attrs: { value: '' } }));
-      dom.activePlotIdBadge.textContent = '暂无图表';
-      dom.activePlotIdBadge.title = '';
-      dom.comparisonEmpty.textContent = '暂无已保存图表。请在上方选择实验记录并载入 CSV 列后生成图表；已生成的图表在刷新页面后仍可直接回查。';
-      dom.comparisonEmpty.hidden = false;
-      dom.comparisonContent.hidden = true;
-      state.chartHandle = null;
-      return;
-    }
 
-    // Only treat selectedPlotId as active if it exists AND belongs to the selected run (when a run is selected)
     var activePlot = findPlotById(state.selectedPlotId);
     if (activePlot && selectedRun && String(activePlot.experiment_id) !== String(selectedRun.experiment_id)) {
       activePlot = null;
     }
 
-    dom.plotHistorySelect.disabled = false;
     if (!activePlot) {
-      dom.plotHistorySelect.appendChild(createEl('option', {
-        text: '当前记录暂无图表（可切换回查历史图表）',
-        attrs: { value: '' }
-      }));
+      state.selectedPlotId = null;
+      dom.comparisonSection.hidden = true;
+      dom.comparisonContent.hidden = true;
+      state.chartHandle = null;
+      if (plots.length > 0) {
+        dom.btnJumpHistoryPlots.textContent = '查看历史图表（' + plots.length + '）';
+        dom.btnJumpHistoryPlots.hidden = false;
+      } else {
+        dom.btnJumpHistoryPlots.hidden = true;
+      }
+      return;
     }
 
-    // Backend returns plots newest-first ([0] is latest); keep full history selectable
+    dom.btnJumpHistoryPlots.hidden = true;
+    dom.plotHistorySelect.disabled = false;
     for (var i = 0; i < plots.length; i++) {
       var p = plots[i];
       var om = API.getOriginMeta(p.data_origin);
@@ -2316,73 +2120,46 @@
       var pRun = findRunById(p.experiment_id);
       var figTag = pRun && pRun.target_figure ? (pRun.target_figure + ' · ') : '';
       dom.plotHistorySelect.appendChild(createEl('option', {
-        text: figTag + yCol + ' 随 ' + xCol + ' 变化 · ' + om.label + ' · ' + shortId(p.plot_id, 12),
+        text: figTag + yCol + ' 随 ' + xCol + ' 变化 · ' + om.label,
         attrs: { value: String(p.plot_id), title: String(p.plot_id) }
       }));
     }
 
-    if (!activePlot) {
-      state.selectedPlotId = null;
-      dom.plotHistorySelect.value = '';
-      dom.activePlotIdBadge.textContent = '当前记录暂无图表';
-      dom.activePlotIdBadge.title = '';
-      dom.comparisonEmpty.textContent = selectedRun
-        ? ('当前选中的实验记录（' + selectedRun.target_figure + ' · 第 ' + selectedRun.source_page + ' 页）尚未生成图表。请在上方载入 CSV 生成对照图，或从右上角下拉框 / 下方记录档案切换回查其他记录的历史图表。')
-        : '请选择一条实验记录或历史图表进行并排对照。';
-      dom.comparisonEmpty.hidden = false;
-      dom.comparisonContent.hidden = true;
-      state.chartHandle = null;
-      return;
-    }
-
     state.selectedPlotId = String(activePlot.plot_id);
     dom.plotHistorySelect.value = state.selectedPlotId;
-
-    dom.comparisonEmpty.hidden = true;
+    dom.comparisonSection.hidden = !isPlotView;
     dom.comparisonContent.hidden = false;
 
-    // Resolve associated ExperimentRun & source_page
     var linkedRun = findRunById(activePlot.experiment_id);
     var sourcePageNum = linkedRun && linkedRun.source_page ? Number(linkedRun.source_page) : null;
     var sourcePageRec = sourcePageNum ? getPageRecord(sourcePageNum) : null;
     var originMeta = API.getOriginMeta(activePlot.data_origin);
 
-    dom.activePlotIdBadge.textContent = originMeta.label + ' · ' + shortId(activePlot.plot_id, 14);
-    dom.activePlotIdBadge.title = '图表编号：' + String(activePlot.plot_id || '');
-
-    // Explicit Data Origin Notice Banner
+    // Single Data Origin Ribbon above side-by-side cards (SVG carries its own independent stamp)
     clearEl(dom.plotOriginBanner);
-    dom.plotOriginBanner.className = 'notice-strip ' + (
-      activePlot.data_origin === 'simulated'
-        ? 'notice-simulated'
-        : (activePlot.data_origin === 'public' ? 'notice-public' : 'notice-real')
-    );
-    dom.plotOriginBanner.appendChild(createEl('span', { className: 'notice-tag', text: originMeta.stamp }));
-    dom.plotOriginBanner.appendChild(createEl('p', {
-      className: 'notice-text',
-      text: activePlot.data_origin === 'simulated'
-        ? '本图基于模拟数据绘制，仅用于复现流程演示；导出图表与 CSV 均带有模拟标识。'
-        : ('数据来源：' + originMeta.label + '，生成于 ' + API.formatTimestamp(activePlot.created_at) + '。')
-    }));
+    dom.plotOriginBanner.className = 'origin-ribbon origin-' + String(activePlot.data_origin || 'muted');
+    dom.plotOriginBanner.title = '图表编号：' + String(activePlot.plot_id || '');
+    dom.plotOriginBanner.appendChild(createBadge(originMeta.label, originMeta.badgeClass));
+    if (activePlot.data_origin === 'simulated') {
+      dom.plotOriginBanner.appendChild(createEl('span', { text: '仅用于流程演示' }));
+    }
 
-    // Left: Paper Page Comparison Card
-    var cleanFigName = (linkedRun && linkedRun.target_figure) ? linkedRun.target_figure : (activePlot.source_figure_ref || '目标图表');
-    dom.compareSourceHeading.textContent = cleanFigName + (sourcePageNum ? ('（第 ' + sourcePageNum + ' 页）') : '');
+    // Left: Paper Page Card
+    var cleanFigName = (linkedRun && linkedRun.target_figure) ? linkedRun.target_figure : (activePlot.source_figure_ref || '目标图');
+    dom.compareSourceHeading.textContent = cleanFigName + (sourcePageNum ? (' · 第 ' + sourcePageNum + ' 页') : '');
     dom.compareSourceHeading.title = activePlot.source_figure_ref || cleanFigName;
 
     if (sourcePageRec && API.isSafeUrl(sourcePageRec.image_url)) {
       dom.comparePageFallback.hidden = true;
       dom.comparePageImg.hidden = false;
       dom.comparePageImg.src = sourcePageRec.image_url;
-      dom.comparePageImg.alt = cleanFigName + ' 所在论文第 ' + sourcePageNum + ' 页原页图像';
+      dom.comparePageImg.alt = cleanFigName + ' 原页图像';
       dom.btnCompareZoomPage.disabled = false;
       dom.btnCompareJumpPage.disabled = false;
     } else {
       dom.comparePageImg.hidden = true;
       dom.comparePageImg.removeAttribute('src');
-      dom.comparePageFallback.textContent = sourcePageNum
-        ? ('未加载到论文第 ' + sourcePageNum + ' 页原页图像。')
-        : '未能从关联实验记录中解析到对应页码。';
+      dom.comparePageFallback.textContent = '未找到第 ' + (sourcePageNum || '?') + ' 页图像。';
       dom.comparePageFallback.hidden = false;
       dom.btnCompareZoomPage.disabled = true;
       dom.btnCompareJumpPage.disabled = !sourcePageNum;
@@ -2398,8 +2175,7 @@
       chartModeBtns[m].classList.toggle('is-active', chartModeBtns[m].getAttribute('data-chart-mode') === state.chartMode);
     }
     dom.toggleChartGrid.checked = state.chartShowGrid;
-
-    dom.chartPointReadout.textContent = '悬停或聚焦图表并按 ← / → 键检视精确数据点坐标';
+    dom.chartPointReadout.textContent = '悬停图表查看坐标';
 
     state.chartHandle = PlotEngine.renderPlot(dom.svgPlotMount, activePlot, {
       mode: state.chartMode,
@@ -2407,34 +2183,31 @@
       figureLabel: cleanFigName + (sourcePageNum ? (' 第' + sourcePageNum + '页') : ''),
       onInspect: function (pt) {
         if (!pt) {
-          dom.chartPointReadout.textContent = '悬停或聚焦图表并按 ← / → 键检视精确数据点坐标';
+          dom.chartPointReadout.textContent = '悬停图表查看坐标';
           return;
         }
         dom.chartPointReadout.textContent =
-          '第 ' + pt.rowIndex + ' 行（' + (pt.index + 1) + '/' + pt.total + '） · ' +
+          '#' + pt.rowIndex + ' · ' +
           pt.xLabel + ' = ' + PlotEngine.formatExact(pt.x) + ' · ' +
           pt.yLabel + ' = ' + PlotEngine.formatExact(pt.y);
       }
     });
 
-    // Deterministic Summary Metrics from exact points
     clearEl(dom.chartStatsStrip);
     var st = state.chartHandle ? state.chartHandle.stats : null;
-    state.lastPlotStats = st;
     if (st) {
-      dom.chartStatsStrip.appendChild(createEl('span', { text: '有效点数：' + st.count }));
+      dom.chartStatsStrip.appendChild(createEl('span', { text: st.count + ' 点' }));
       dom.chartStatsStrip.appendChild(createEl('span', {
-        text: 'X 范围：[' + PlotEngine.formatExact(st.xMin) + ', ' + PlotEngine.formatExact(st.xMax) + ']'
+        text: 'X [' + PlotEngine.formatExact(st.xMin) + ', ' + PlotEngine.formatExact(st.xMax) + ']'
       }));
       dom.chartStatsStrip.appendChild(createEl('span', {
-        text: 'Y 范围：[' + PlotEngine.formatExact(st.yMin) + ', ' + PlotEngine.formatExact(st.yMax) + ']'
+        text: 'Y [' + PlotEngine.formatExact(st.yMin) + ', ' + PlotEngine.formatExact(st.yMax) + ']'
       }));
       dom.chartStatsStrip.appendChild(createEl('span', {
-        text: 'Y 峰值：' + PlotEngine.formatExact(st.yPeak.y) + ' @ X=' + PlotEngine.formatExact(st.yPeak.x)
+        text: '峰 ' + PlotEngine.formatExact(st.yPeak.y)
       }));
     }
 
-    // Export Links
     configureExportLink(dom.exportPlotCsvLink, activePlot.csv_url, sanitizeFilename(activePlot.plot_id + '_xy.csv', 'plot_xy.csv'));
     configureExportLink(dom.exportRawCsvLink, activePlot.data_ref, sanitizeFilename(activePlot.experiment_id + '_raw.csv', 'raw_data.csv'));
     configureExportLink(dom.exportPaperPdfLink, paper ? paper.storage_ref : '', sanitizeFilename((paper ? paper.paper_id : 'paper') + '.pdf', 'paper.pdf'));
@@ -2445,7 +2218,6 @@
       anchorEl.href = url.trim();
       anchorEl.setAttribute('download', downloadName);
       anchorEl.removeAttribute('aria-disabled');
-      anchorEl.classList.remove('is-disabled');
     } else {
       anchorEl.href = '#';
       anchorEl.setAttribute('aria-disabled', 'true');
@@ -2453,7 +2225,7 @@
   }
 
   // =========================================================================
-  // VIEW 2C: Full Provenance Traceability & Records Archive
+  // VIEW 2C: Record Lookup & Traceability
   // =========================================================================
 
   function renderTraceabilityPanel() {
@@ -2462,26 +2234,19 @@
     var paper = getCurrentPaper();
     var paramMap = getParameterMap();
 
-    dom.traceCountBadge.textContent = runs.length + ' 条记录 · ' + plots.length + ' 张图表';
+    dom.traceCountBadge.textContent = runs.length + ' 条记录 · ' + plots.length + ' 张图';
 
     clearEl(dom.traceRunsList);
     clearEl(dom.traceDetailPanel);
 
     if (runs.length === 0) {
-      dom.traceRunsList.appendChild(createEl('div', {
-        className: 'empty-block',
-        text: '暂无实验记录。创建实验记录并刷新页面后，可在此完整回查。'
-      }));
-      dom.traceDetailPanel.appendChild(createEl('div', {
-        className: 'empty-block',
-        text: '创建实验记录后，将在此展示「图表 → 记录 → 已核验参数与逐字引文 → 原始文件」全链路溯源信息。'
-      }));
+      dom.traceRunsList.appendChild(createEl('div', { className: 'empty-block', text: '暂无记录' }));
+      dom.traceDetailPanel.appendChild(createEl('div', { className: 'empty-block', text: '创建实验记录后可在此回查参数证据与数据来源。' }));
       return;
     }
 
     var activeRun = findRunById(state.selectedRunId) || runs[0];
 
-    // Left Archive List (newest first)
     for (var i = 0; i < runs.length; i++) {
       (function (run) {
         var om = API.getOriginMeta(run.data_origin);
@@ -2495,66 +2260,40 @@
           onClick: function () {
             selectRunContext(run.experiment_id, { clearCsv: true });
           }
-        });
-
-        var head = createEl('div', { className: 'compact-record-head' }, [
-          createEl('strong', { text: run.target_figure + '（第 ' + run.source_page + ' 页）' }),
-          createBadge(om.label, om.badgeClass)
+        }, [
+          createEl('div', { className: 'compact-record-head' }, [
+            createEl('strong', { text: run.target_figure + ' · 第 ' + run.source_page + ' 页' }),
+            createBadge(om.label, om.badgeClass)
+          ]),
+          createEl('div', {
+            className: 'micro-label',
+            text: runPlots.length + ' 张图 · ' + API.formatTimestamp(run.created_at)
+          })
         ]);
-        var line2 = createEl('div', {
-          className: 'micro-label',
-          text: runPlots.length + ' 张图表 · ' + API.formatTimestamp(run.created_at)
-        });
-
-        btn.appendChild(head);
-        btn.appendChild(line2);
         dom.traceRunsList.appendChild(btn);
       })(runs[i]);
     }
 
-    // Right Detail Provenance Chain for activeRun
     var originMeta = API.getOriginMeta(activeRun.data_origin);
 
-    // 1. Core Run Metadata
+    // 1. Run Summary (single clear origin badge; secondary metadata tucked into collapsible details)
     var secMeta = createEl('section', { className: 'trace-section' });
-    var metaHeader = createEl('div', { className: 'compact-record-head' }, [
+    secMeta.appendChild(createEl('div', { className: 'compact-record-head' }, [
       createEl('h4', {
         className: 'subpanel-title',
-        text: '实验记录档案 · ' + activeRun.target_figure + '（第 ' + activeRun.source_page + ' 页）',
+        text: activeRun.target_figure + ' · 第 ' + activeRun.source_page + ' 页',
         title: '记录编号：' + String(activeRun.experiment_id || '')
       }),
-      createEl('div', { className: 'paper-badges' }, [
-        createBadge('数据来源：' + originMeta.label, originMeta.badgeClass),
-        createBadge(activeRun.status === 'confirmed' ? '已确认' : String(activeRun.status || ''), 'badge-verified')
+      createEl('div', { className: 'param-status-group' }, [
+        createBadge(originMeta.label, originMeta.badgeClass),
+        createBadge('已确认', 'badge-verified')
       ])
-    ]);
-    secMeta.appendChild(metaHeader);
-
-    var kvGrid = createEl('div', { className: 'trace-kv-grid' }, [
-      buildKvBox('目标图号', activeRun.target_figure),
-      buildKvBox('论文对应页码', '第 ' + activeRun.source_page + ' 页'),
-      buildKvBox('数据来源', originMeta.label),
-      buildKvBox('创建时间', API.formatTimestamp(activeRun.created_at)),
-      buildKvBox('所属文献', paper ? paper.title : activeRun.paper_id)
-    ]);
-    secMeta.appendChild(kvGrid);
-
-    // Collapsible technical IDs & provenance references
-    var idDetails = createEl('details', { className: 'id-details' }, [
-      createEl('summary', { text: '查看记录与文件完整编号' }),
-      createEl('div', { className: 'id-details-grid' }, [
-        createEl('div', { className: 'mono-text', text: '实验记录编号：' + String(activeRun.experiment_id || '') }),
-        createEl('div', { className: 'mono-text', text: '所属文献编号：' + String(activeRun.paper_id || '') }),
-        createEl('div', { className: 'mono-text', text: '数据来源代码：' + String(activeRun.data_origin || '') }),
-        activeRun.data_ref ? createEl('div', { className: 'mono-text', text: '原始数据地址：' + String(activeRun.data_ref) }) : null
-      ])
-    ]);
-    secMeta.appendChild(idDetails);
+    ]));
 
     if (activeRun.notes) {
       secMeta.appendChild(createEl('div', {
         className: 'micro-label',
-        text: '实验备注：' + activeRun.notes
+        text: '备注：' + activeRun.notes
       }));
     }
 
@@ -2562,127 +2301,110 @@
     fileLinksRow.appendChild(createEl('button', {
       type: 'button',
       className: 'btn btn-secondary btn-xs',
-      text: '跳转到论文第 ' + activeRun.source_page + ' 页原页',
+      text: '看第 ' + activeRun.source_page + ' 页原页',
       onClick: function () {
-        state.viewMode = 'evidence';
-        renderViewMode();
-        renderTopWorkflowStats();
+        openEvidencePanel('params');
         jumpToPage(activeRun.source_page, '');
       }
     }));
     if (API.isSafeUrl(activeRun.data_ref)) {
-      fileLinksRow.appendChild(createSafeLink('下载原始 CSV 文件', activeRun.data_ref, { download: true }));
+      fileLinksRow.appendChild(createSafeLink('原 CSV', activeRun.data_ref, { download: true }));
     }
     if (paper && API.isSafeUrl(paper.storage_ref)) {
-      fileLinksRow.appendChild(createSafeLink('下载原论文 PDF', paper.storage_ref, { download: true, newTab: true }));
+      fileLinksRow.appendChild(createSafeLink('原 PDF', paper.storage_ref, { download: true, newTab: true }));
     }
     secMeta.appendChild(fileLinksRow);
     dom.traceDetailPanel.appendChild(secMeta);
 
-    // 2. Separate Changes From Paper
+    // 2. Separate Modifications
     var secChanges = createEl('section', { className: 'trace-section' });
-    secChanges.appendChild(createEl('h4', { className: 'subpanel-title', text: '相对论文的实际改动（独立存档）' }));
+    secChanges.appendChild(createEl('h4', { className: 'subpanel-title', text: '相对论文改动' }));
     var changes = Array.isArray(activeRun.changes_from_paper) ? activeRun.changes_from_paper : [];
     if (changes.length === 0) {
-      secChanges.appendChild(createEl('p', {
-        className: 'micro-label',
-        text: '无额外改动（严格按以下已核验论文参数条件执行）。'
-      }));
+      secChanges.appendChild(createEl('p', { className: 'micro-label', text: '无改动，沿用论文已核验条件。' }));
     } else {
       var ul = createEl('ul', { className: 'changes-list' });
       for (var c = 0; c < changes.length; c++) {
         ul.appendChild(createEl('li', { className: 'change-item' }, [
-          createEl('span', { className: 'change-item-text', text: (c + 1) + '. ' + String(changes[c]) })
+          createEl('span', { className: 'change-item-text', text: String(changes[c]) })
         ]));
       }
       secChanges.appendChild(ul);
     }
     dom.traceDetailPanel.appendChild(secChanges);
 
-    // 3. Linked Verified Parameters & Verbatim Quotes
+    // 3. Verified Parameters & Verbatim Quotes
     var secParams = createEl('section', { className: 'trace-section' });
     var runParamIds = Array.isArray(activeRun.parameters) ? activeRun.parameters : [];
     secParams.appendChild(createEl('h4', {
       className: 'subpanel-title',
-      text: '关联的已核验论文参数与逐字原文证据（' + runParamIds.length + ' 项）'
+      text: '已核验参数（' + runParamIds.length + '）'
     }));
 
     for (var pIdx = 0; pIdx < runParamIds.length; pIdx++) {
       var pid = String(runParamIds[pIdx]);
       var pObj = paramMap[pid];
       if (!pObj) {
-        secParams.appendChild(createEl('div', {
-          className: 'trace-param-card',
-          text: '参数编号：' + pid + '（当前详情中未找到对应参数对象）'
-        }));
+        secParams.appendChild(createEl('div', { className: 'trace-param-card', text: pid }));
         continue;
       }
 
       var pCard = createEl('div', { className: 'trace-param-card' });
-      var unitLabel = (typeof pObj.unit === 'string' && pObj.unit.trim()) ? (' ' + pObj.unit.trim()) : '（无单位）';
+      var unitPart = (typeof pObj.unit === 'string' && pObj.unit.trim()) ? (' ' + pObj.unit.trim()) : '';
       pCard.appendChild(createEl('div', { className: 'compact-record-head' }, [
-        createEl('strong', { text: (pObj.display_name || pObj.name) + '：' + String(pObj.value_text || '') + unitLabel }),
+        createEl('strong', {
+          text: (pObj.display_name || pObj.name) + ' · ' + String(pObj.value_text || '') + unitPart,
+          title: '参数编号：' + pid
+        }),
         createBadge(API.getVerificationMeta(pObj.verification_status).label, API.getVerificationMeta(pObj.verification_status).badgeClass)
       ]));
 
-      var evs = Array.isArray(pObj.evidence) ? pObj.evidence : [];
-      for (var eIdx = 0; eIdx < evs.length; eIdx++) {
-        (function (ev) {
-          var evRow = createEl('div', { className: 'evidence-item' }, [
-            createEl('div', { className: 'evidence-head' }, [
-              createEl('span', { className: 'evidence-loc', text: '第 ' + ev.page + ' 页' + (ev.location ? ' · ' + ev.location : '') }),
-              createEl('button', {
-                type: 'button',
-                className: 'btn btn-ghost btn-xs',
-                text: '回原页定位高亮',
-                onClick: function () {
-                  state.viewMode = 'evidence';
-                  state.rightTab = 'params';
-                  renderViewMode();
-                  renderRightTab();
-                  renderTopWorkflowStats();
-                  jumpToPage(ev.page || 1, ev.quote || '');
-                }
-              })
-            ]),
-            createEl('blockquote', { className: 'evidence-quote', text: ev.quote || '' })
-          ]);
-          pCard.appendChild(evRow);
-        })(evs[eIdx]);
+      var evs = deduplicateEvidence(pObj.evidence, null);
+      if (evs.length > 0) {
+        pCard.appendChild(buildTraceEvidenceRow(evs[0]));
+        if (evs.length > 1) {
+          var moreEv = createEl('details', { className: 'more-evidence' });
+          moreEv.appendChild(createEl('summary', { text: '其余 ' + (evs.length - 1) + ' 条证据' }));
+          var moreBody = createEl('div', { className: 'more-evidence-body' });
+          for (var eIdx = 1; eIdx < evs.length; eIdx++) {
+            moreBody.appendChild(buildTraceEvidenceRow(evs[eIdx]));
+          }
+          moreEv.appendChild(moreBody);
+          pCard.appendChild(moreEv);
+        }
       }
       secParams.appendChild(pCard);
     }
     dom.traceDetailPanel.appendChild(secParams);
 
-    // 4. Associated Plots for this Run
+    // 4. Linked Plots
     var secPlots = createEl('section', { className: 'trace-section' });
-    var linkedPlots = plots.filter(function (pl) { return String(pl.experiment_id) === String(activeRun.experiment_id); });
+    var linkedPlots = getPlotsForRun(activeRun.experiment_id);
     secPlots.appendChild(createEl('h4', {
       className: 'subpanel-title',
-      text: '该实验记录关联的复现图表（' + linkedPlots.length + ' 张）'
+      text: '关联图表（' + linkedPlots.length + '）'
     }));
 
     if (linkedPlots.length === 0) {
-      secPlots.appendChild(createEl('p', {
-        className: 'micro-label',
-        text: '该记录尚未生成图表，请在页面上方导入 CSV 并选择 X/Y 列生成。'
-      }));
+      secPlots.appendChild(createEl('p', { className: 'micro-label', text: '暂未绘图。' }));
     } else {
       var chipRow = createEl('div', { className: 'trace-plot-chip-row' });
       for (var k = 0; k < linkedPlots.length; k++) {
         (function (pl) {
-          var isSelectedPlot = String(pl.plot_id) === String(state.selectedPlotId);
+          var isSel = String(pl.plot_id) === String(state.selectedPlotId);
           var xName = (pl.plot_config && pl.plot_config.x) || 'X';
           var yName = (pl.plot_config && pl.plot_config.y) || 'Y';
           chipRow.appendChild(createEl('button', {
             type: 'button',
-            className: 'btn btn-xs ' + (isSelectedPlot ? 'btn-primary' : 'btn-secondary'),
+            className: 'btn btn-xs ' + (isSel ? 'btn-primary' : 'btn-secondary'),
             title: '图表编号：' + String(pl.plot_id || ''),
-            text: yName + ' 随 ' + xName + ' 变化（' + (Array.isArray(pl.points) ? pl.points.length : 0) + '点）',
+            text: yName + ' 随 ' + xName + ' 变化（' + (Array.isArray(pl.points) ? pl.points.length : 0) + ' 点）',
             onClick: function () {
               state.selectedPlotId = String(pl.plot_id);
               state.compareSection = 'plot';
-              renderTopWorkflowStats();
+              renderViewVisibility();
+              renderTopNav();
+              renderCompareBuilder();
               renderComparisonStage();
               renderTraceabilityPanel();
               syncUrlHash();
@@ -2694,29 +2416,54 @@
       secPlots.appendChild(chipRow);
     }
     dom.traceDetailPanel.appendChild(secPlots);
+
+    // 5. Secondary Metadata, Opaque IDs & File References (Collapsed by default)
+    var idDetails = createEl('details', { className: 'id-details' }, [
+      createEl('summary', { text: '时间、编号与文件信息' }),
+      createEl('div', { className: 'id-details-grid' }, [
+        createEl('div', { text: '创建时间：' + API.formatTimestamp(activeRun.created_at) }),
+        paper ? createEl('div', { text: '所属文献：' + (paper.title || activeRun.paper_id) }) : null,
+        createEl('div', { className: 'mono-text', text: '记录编号：' + String(activeRun.experiment_id || '') }),
+        createEl('div', { className: 'mono-text', text: '文献编号：' + String(activeRun.paper_id || '') }),
+        createEl('div', { className: 'mono-text', text: '来源代码：' + String(activeRun.data_origin || '') }),
+        activeRun.data_ref ? createEl('div', { className: 'mono-text', text: '数据地址：' + String(activeRun.data_ref) }) : null
+      ])
+    ]);
+    dom.traceDetailPanel.appendChild(idDetails);
   }
 
-  function buildKvBox(label, value) {
-    return createEl('div', { className: 'trace-kv' }, [
-      createEl('span', { className: 'trace-kv-label', text: label }),
-      createEl('span', { className: 'trace-kv-value', text: String(value || '—') })
+  function buildTraceEvidenceRow(ev) {
+    return createEl('div', { className: 'evidence-item' }, [
+      createEl('blockquote', { className: 'evidence-quote', text: ev.quote || '' }),
+      createEl('div', { className: 'evidence-meta' }, [
+        createEl('span', { className: 'evidence-loc', text: formatEvidenceLocation(ev) }),
+        createEl('button', {
+          type: 'button',
+          className: 'link-btn',
+          text: '定位原文',
+          onClick: function () {
+            openEvidencePanel('params');
+            jumpToPage(ev.page || 1, ev.quote || '');
+          }
+        })
+      ])
     ]);
   }
 
   // =========================================================================
-  // Exports: SVG, PNG, Provenance JSON & Lab Notebook Markdown
+  // Exports: SVG, PNG, Provenance JSON & Markdown
   // =========================================================================
 
   function handleExportSvg() {
     var activePlot = findPlotById(state.selectedPlotId);
     if (!activePlot || !state.chartHandle || !state.chartHandle.svg) {
-      showToast('当前没有可导出的图表。', 'warn');
+      showToast('当前没有可导出的图表', 'warn');
       return;
     }
     try {
       var fname = sanitizeFilename(activePlot.plot_id + '_' + activePlot.data_origin + '.svg', 'plot.svg');
       PlotEngine.exportSvgFile(state.chartHandle.svg, fname);
-      showToast('已导出 SVG 图表', 'success');
+      showToast('已导出 SVG', 'success');
     } catch (err) {
       showToast('导出 SVG 失败：' + err.message, 'error');
     }
@@ -2725,13 +2472,13 @@
   async function handleExportPng() {
     var activePlot = findPlotById(state.selectedPlotId);
     if (!activePlot || !state.chartHandle || !state.chartHandle.svg) {
-      showToast('当前没有可导出的图表。', 'warn');
+      showToast('当前没有可导出的图表', 'warn');
       return;
     }
     try {
       var fname = sanitizeFilename(activePlot.plot_id + '_' + activePlot.data_origin + '.png', 'plot.png');
       await PlotEngine.exportPngFile(state.chartHandle.svg, fname);
-      showToast('已导出 PNG 图表', 'success');
+      showToast('已导出 PNG', 'success');
     } catch (err) {
       showToast('导出 PNG 失败：' + err.message, 'error');
     }
@@ -2756,8 +2503,8 @@
       exported_at: new Date().toISOString(),
       extraction_method: 'local_rule_based_extraction_with_human_verification',
       simulated_notice: (paper && paper.is_demo) || (activeRun && activeRun.data_origin === 'simulated') || (activePlot && activePlot.data_origin === 'simulated')
-        ? '本溯源包涉及模拟文献或模拟数据（simulated），仅用于流程验证与演示，请勿视为真实科研实验结论。'
-        : '本溯源包由研迹 Paper2Lab 本地服务真实数据导出。',
+        ? '包含模拟文献或模拟数据（simulated），仅用于流程验证与演示。'
+        : '由研迹 Paper2Lab 本地服务导出。',
       paper: paper || null,
       experiment_run: activeRun || null,
       verified_parameters: linkedParameters,
@@ -2774,7 +2521,7 @@
     var filename = sanitizeFilename('paper2lab_trace_' + idPart + '.json', 'paper2lab_trace.json');
     var blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
     PlotEngine.triggerBlobDownload(blob, filename);
-    showToast('已导出溯源 JSON 档案', 'success');
+    showToast('已导出 JSON', 'success');
   }
 
   function handleExportMarkdown() {
@@ -2784,82 +2531,61 @@
     var plot = bundle.active_plot;
     var lines = [];
 
-    lines.push('# 研迹 Paper2Lab 实验复现溯源手账');
+    lines.push('# 研迹 Paper2Lab 实验复现手账');
     lines.push('');
-    lines.push('> 导出时间：' + API.formatTimestamp(bundle.exported_at) + '（`' + bundle.exported_at + '`）');
-    lines.push('> 参数识别方式：本地规则识别 + 人工核验（无外部大模型推测）');
-    if (bundle.simulated_notice) {
-      lines.push('> **数据声明**：' + bundle.simulated_notice);
-    }
+    lines.push('> 导出时间：' + API.formatTimestamp(bundle.exported_at));
+    lines.push('> 提取方式：本地规则识别 + 人工核验');
+    lines.push('> 数据声明：' + bundle.simulated_notice);
     lines.push('');
 
     if (paper) {
-      lines.push('## 1. 文献依据');
-      lines.push('- 文献编号：`' + paper.paper_id + '`');
+      lines.push('## 文献');
       lines.push('- 标题：' + (paper.title || '未命名文献'));
-      lines.push('- 作者：' + (Array.isArray(paper.authors) && paper.authors.length ? paper.authors.join('、') : '未识别'));
-      lines.push('- 年份：' + (paper.year !== null && paper.year !== undefined ? paper.year : '未识别'));
-      lines.push('- 文献类型：' + (paper.is_demo ? '系统内置模拟演示文献（is_demo=true）' : '本地导入 PDF 文献'));
-      lines.push('- PDF 链接：`' + (paper.storage_ref || '') + '`');
+      if (Array.isArray(paper.authors) && paper.authors.length) lines.push('- 作者：' + paper.authors.join('、'));
+      if (paper.year !== null && paper.year !== undefined) lines.push('- 年份：' + paper.year);
+      lines.push('- 编号：`' + paper.paper_id + '`');
+      lines.push('- PDF：`' + (paper.storage_ref || '') + '`');
       lines.push('');
     }
 
     if (run) {
       var om = API.getOriginMeta(run.data_origin);
-      lines.push('## 2. 实验记录');
-      lines.push('- 实验编号：`' + run.experiment_id + '`');
-      lines.push('- 目标图号：' + run.target_figure + '（论文第 ' + run.source_page + ' 页）');
-      lines.push('- 数据来源：**' + om.label + '（`' + om.code + '`）**');
-      lines.push('- 记录状态：`' + run.status + '`');
-      lines.push('- 创建时间：' + API.formatTimestamp(run.created_at) + '（`' + run.created_at + '`）');
-      lines.push('- 原始数据文件：`' + (run.data_ref || '尚未绑定') + '`');
-      if (run.notes) {
-        lines.push('- 备注：' + run.notes);
-      }
+      lines.push('## 实验记录');
+      lines.push('- 目标图：' + run.target_figure + '（第 ' + run.source_page + ' 页）');
+      lines.push('- 数据来源：' + om.label + '（`' + om.code + '`）');
+      lines.push('- 编号：`' + run.experiment_id + '`');
+      lines.push('- 时间：' + API.formatTimestamp(run.created_at));
+      if (run.notes) lines.push('- 备注：' + run.notes);
       lines.push('');
-
-      lines.push('### 相对论文的实际改动');
       var changes = Array.isArray(run.changes_from_paper) ? run.changes_from_paper : [];
+      lines.push('### 相对论文改动');
       if (changes.length === 0) {
-        lines.push('- 无额外改动（严格遵循下方已核验参数）。');
+        lines.push('- 无改动');
       } else {
-        for (var c = 0; c < changes.length; c++) {
-          lines.push((c + 1) + '. ' + changes[c]);
-        }
+        for (var c = 0; c < changes.length; c++) lines.push((c + 1) + '. ' + changes[c]);
       }
       lines.push('');
     }
 
-    lines.push('## 3. 已核验论文参数与逐字原文证据');
-    if (bundle.verified_parameters.length === 0) {
-      lines.push('- 无关联参数。');
-    } else {
-      for (var i = 0; i < bundle.verified_parameters.length; i++) {
-        var p = bundle.verified_parameters[i];
-        var unitStr = (p.unit && p.unit.trim()) ? (' ' + p.unit.trim()) : '（无单位）';
-        lines.push('### ' + (i + 1) + '. ' + (p.display_name || p.name) + '：`' + p.value_text + '`' + unitStr);
-        lines.push('- 参数编号：`' + p.parameter_id + '` · 状态：`' + p.verification_status + '`');
-        if (p.condition_context) lines.push('- 条件上下文：' + p.condition_context);
-        if (p.notes) lines.push('- 待核验提示：' + p.notes);
-        var evs = Array.isArray(p.evidence) ? p.evidence : [];
-        for (var e = 0; e < evs.length; e++) {
-          lines.push('- 原文证据（第 ' + evs[e].page + ' 页 · ' + (evs[e].location || '正文') + '）：');
-          lines.push('  > ' + String(evs[e].quote || '').replace(/\r?\n/g, '\n  > '));
-        }
-        lines.push('');
+    lines.push('## 已核验参数');
+    for (var i = 0; i < bundle.verified_parameters.length; i++) {
+      var p = bundle.verified_parameters[i];
+      var u = (p.unit && p.unit.trim()) ? (' ' + p.unit.trim()) : '';
+      lines.push('- **' + (p.display_name || p.name) + '**：`' + p.value_text + u + '`');
+      var evs = deduplicateEvidence(p.evidence, null);
+      for (var e = 0; e < evs.length; e++) {
+        lines.push('  - 第 ' + evs[e].page + ' 页：' + String(evs[e].quote || ''));
       }
     }
+    lines.push('');
 
     if (plot) {
       var pom = API.getOriginMeta(plot.data_origin);
-      lines.push('## 4. 复现绘图结果');
-      lines.push('- 图表编号：`' + plot.plot_id + '`');
-      lines.push('- 对照来源：' + (plot.source_figure_ref || ''));
-      lines.push('- 坐标映射：X = `' + (plot.plot_config ? plot.plot_config.x : '') + '`，Y = `' + (plot.plot_config ? plot.plot_config.y : '') + '`');
-      lines.push('- 数据来源：**' + pom.label + '（`' + pom.code + '`）**');
-      lines.push('- 有效点数：' + (Array.isArray(plot.points) ? plot.points.length : 0));
-      lines.push('- 所选列导出 CSV：`' + (plot.csv_url || '') + '`');
-      lines.push('- 原始数据 CSV：`' + (plot.data_ref || '') + '`');
+      lines.push('## 图表');
+      lines.push('- 坐标：' + (plot.plot_config ? (plot.plot_config.y + ' 随 ' + plot.plot_config.x + ' 变化') : ''));
+      lines.push('- 来源：' + pom.label + '（`' + pom.code + '`）');
+      lines.push('- 点数：' + (Array.isArray(plot.points) ? plot.points.length : 0));
+      lines.push('- 编号：`' + plot.plot_id + '`');
       lines.push('');
     }
 
@@ -2867,7 +2593,7 @@
     var filename = sanitizeFilename('paper2lab_notebook_' + idPart + '.md', 'paper2lab_notebook.md');
     var blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
     PlotEngine.triggerBlobDownload(blob, filename);
-    showToast('已导出 Markdown 实验手账', 'success');
+    showToast('已导出 Markdown 手账', 'success');
   }
 
   // =========================================================================
@@ -2884,35 +2610,25 @@
     }
 
     var existingIds = new Set(state.papers.map(function (p) { return String(p.paper_id); }));
-    setPdfUploadStatus('正在上传并解析 PDF（' + file.name + '，' + API.formatBytes(file.size) + '）…', false);
+    setPdfUploadStatus('正在解析 ' + file.name + '…', false);
 
     try {
       var doc = await API.uploadPaper(file);
       var isDuplicate = existingIds.has(String(doc.paper_id));
 
       var list = await API.listPapers();
-      if (Array.isArray(list)) {
-        state.papers = list;
-      }
+      if (Array.isArray(list)) state.papers = list;
 
-      setPdfUploadStatus(
-        isDuplicate
-          ? '该文件已在文献库中（按字节去重），已为您打开。'
-          : 'PDF 解析完成：' + (doc.title || file.name) + '（' + doc.page_count + ' 页）。',
-        false
-      );
-      showToast(
-        isDuplicate ? '该 PDF 已存在（按字节去重），已切换至该文献' : 'PDF 导入完成，请核验本地规则候选参数',
-        'success'
-      );
+      setPdfUploadStatus('', false);
+      showToast(isDuplicate ? '文件已存在，已打开原文献' : 'PDF 导入完成，请核验候选参数', 'success');
 
       state.viewMode = 'evidence';
-      state.rightTab = 'params';
+      state.evidencePanel = 'params';
       closeMobileSidebar();
       await selectPaper(doc.paper_id, { preserveSelection: false });
     } catch (err) {
-      setPdfUploadStatus(err.message || 'PDF 导入失败。', true);
-      showToast('PDF 导入失败：' + err.message, 'error');
+      setPdfUploadStatus(err.message || '导入失败', true);
+      showToast('导入失败：' + err.message, 'error');
     } finally {
       dom.pdfFileInput.value = '';
     }
@@ -2931,35 +2647,35 @@
   }
 
   // =========================================================================
-  // Navigation & Modal Helpers
+  // Navigation, Run Context & Modal Helpers
   // =========================================================================
 
-  function switchViewMode(mode, section) {
-    state.viewMode = mode === 'compare' ? 'compare' : 'evidence';
-    if (state.viewMode === 'compare') {
-      state.compareSection = section === 'trace' ? 'trace' : 'plot';
+  function openEvidencePanel(panel, shouldScroll) {
+    state.viewMode = 'evidence';
+    state.evidencePanel = panel === 'run' ? 'run' : 'params';
+    if (state.evidencePanel === 'run') {
+      if (!state.runParamsTouched) initVerifiedSelectionDefault();
+      renderRunFormPanel();
     }
-    renderViewMode();
-    renderTopWorkflowStats();
+    renderViewVisibility();
+    renderTopNav();
     syncUrlHash();
-    if (state.viewMode === 'compare') {
-      renderCompareBuilder();
-      renderComparisonStage();
-      renderTraceabilityPanel();
-      maybeAutoLoadBoundCsv();
+    if (shouldScroll) {
+      var target = state.evidencePanel === 'run' ? dom.tabPanelRun : dom.workspaceContent;
+      scrollElementBelowTopbar(target);
     }
   }
 
-  function switchRightTab(tab) {
-    if (['params', 'run', 'history'].indexOf(tab) === -1) return;
-    state.rightTab = tab;
-    if (state.viewMode !== 'evidence') {
-      state.viewMode = 'evidence';
-      renderViewMode();
-    }
-    renderRightTab();
-    renderTopWorkflowStats();
+  function openCompareView(section) {
+    state.viewMode = 'compare';
+    state.compareSection = section === 'trace' ? 'trace' : 'plot';
+    renderViewVisibility();
+    renderTopNav();
+    renderCompareBuilder();
+    renderComparisonStage();
+    renderTraceabilityPanel();
     syncUrlHash();
+    maybeAutoLoadBoundCsv();
   }
 
   function selectRunContext(runId, options) {
@@ -2990,31 +2706,6 @@
     if (state.viewMode === 'compare') {
       maybeAutoLoadBoundCsv();
     }
-  }
-
-  function openRunInCompare(runId) {
-    state.viewMode = 'compare';
-    state.compareSection = 'plot';
-    renderViewMode();
-    renderTopWorkflowStats();
-    selectRunContext(runId, { clearCsv: true });
-  }
-
-  function openPlotInCompare(plotId) {
-    var plot = findPlotById(plotId);
-    state.viewMode = 'compare';
-    state.compareSection = 'plot';
-    renderViewMode();
-    renderTopWorkflowStats();
-    if (plot) {
-      selectRunContext(plot.experiment_id, { plotId: plot.plot_id });
-    } else {
-      renderCompareBuilder();
-      renderComparisonStage();
-      renderTraceabilityPanel();
-      syncUrlHash();
-    }
-    scrollElementBelowTopbar(dom.comparisonSection);
   }
 
   function openMobileSidebar() {
@@ -3072,7 +2763,7 @@
     if (txt && txt.trim().length > 0) {
       state.selectedPageText = txt;
       dom.btnUseSelectionQuote.disabled = false;
-      dom.pageTextSelectionHint.textContent = '已划选第 ' + state.activePage + ' 页原文（' + txt.length + ' 字符），可一键填入人工补录引文。';
+      dom.pageTextSelectionHint.textContent = '已选中 ' + txt.length + ' 字，可填入补录引文';
       dom.pageTextSelectionHint.hidden = false;
     } else {
       state.selectedPageText = '';
@@ -3083,10 +2774,14 @@
 
   function fillManualQuoteFromSelection() {
     if (!state.selectedPageText) {
-      showToast('请先在左侧“当页逐字原文文本”区域鼠标划选需要引用的片段。', 'warn');
+      if (state.pageDisplay === 'image') {
+        state.pageDisplay = 'both';
+        renderPageViewer();
+      }
+      showToast('请先在左侧原文中划选文本', 'warn');
       return;
     }
-    switchRightTab('params');
+    openEvidencePanel('params');
     if (!state.manualDrawerOpen) {
       toggleManualParamDrawer(true);
     }
@@ -3122,7 +2817,6 @@
       navMetaParams: $('nav-meta-params'),
       navMetaRuns: $('nav-meta-runs'),
       navMetaPlots: $('nav-meta-plots'),
-      navMetaTrace: $('nav-meta-trace'),
 
       globalErrorBanner: $('global-error-banner'),
       globalErrorTitle: $('global-error-title'),
@@ -3135,46 +2829,35 @@
       activePaperTitle: $('active-paper-title'),
       activePaperMeta: $('active-paper-meta'),
       activePaperPdfLink: $('active-paper-pdf-link'),
-      modeBtnEvidence: $('mode-btn-evidence'),
-      modeBtnCompare: $('mode-btn-compare'),
-      demoPaperNotice: $('demo-paper-notice'),
-      ruleExtractionNotice: $('rule-extraction-notice'),
+      paperInfoPopover: $('paper-info-popover'),
 
       viewEvidence: $('view-evidence'),
       viewCompare: $('view-compare'),
 
       pageViewerPanel: document.querySelector('.page-viewer-panel'),
-      viewerPageIndicator: $('viewer-page-indicator'),
       btnPrevPage: $('btn-prev-page'),
       pageSelect: $('page-select'),
       btnNextPage: $('btn-next-page'),
+      btnJumpDemoFig1: $('btn-jump-demo-fig1'),
       pageContextBar: $('page-context-bar'),
       pageContextMessage: $('page-context-message'),
-      btnJumpDemoFig1: $('btn-jump-demo-fig1'),
       btnClearQuoteHighlight: $('btn-clear-quote-highlight'),
       pageImageSection: $('page-image-section'),
-      pageImageCaption: $('page-image-caption'),
       btnZoomOut: $('btn-zoom-out'),
       zoomLevelLabel: $('zoom-level-label'),
       btnZoomIn: $('btn-zoom-in'),
-      btnZoomReset: $('btn-zoom-reset'),
       btnOpenLightbox: $('btn-open-lightbox'),
       pageImagePlaceholder: $('page-image-placeholder'),
       pageImageEl: $('page-image-el'),
       pageTextSection: $('page-text-section'),
+      pageTextHeading: $('page-text-heading'),
       btnUseSelectionQuote: $('btn-use-selection-quote'),
+      btnCollapseText: $('btn-collapse-text'),
       pageTextSelectionHint: $('page-text-selection-hint'),
       pageTextContent: $('page-text-content'),
 
-      tabBtnParams: $('tab-btn-params'),
-      tabBtnRun: $('tab-btn-run'),
-      tabBtnHistory: $('tab-btn-history'),
       tabPanelParams: $('tab-panel-params'),
       tabPanelRun: $('tab-panel-run'),
-      tabPanelHistory: $('tab-panel-history'),
-      badgeParamsCount: $('badge-params-count'),
-      badgeVerifiedReady: $('badge-verified-ready'),
-      badgeHistoryCount: $('badge-history-count'),
 
       countParamAll: $('count-param-all'),
       countParamPending: $('count-param-pending'),
@@ -3190,6 +2873,7 @@
       mpUnit: $('mp-unit'),
       mpPage: $('mp-page'),
       btnMpSyncPage: $('btn-mp-sync-page'),
+      btnMpOpenText: $('btn-mp-open-text'),
       btnMpPasteSelection: $('btn-mp-paste-selection'),
       mpQuote: $('mp-quote'),
       mpQuoteCheck: $('mp-quote-check'),
@@ -3212,21 +2896,17 @@
       runChangeInput: $('run-change-input'),
       btnAddChange: $('btn-add-change'),
       runChangesList: $('run-changes-list'),
+      runOriginDemoReadonly: $('run-origin-demo-readonly'),
       runOriginOptions: $('run-origin-options'),
-      runOriginDemoHint: $('run-origin-demo-hint'),
       runNotes: $('run-notes'),
       runFormError: $('run-form-error'),
       btnRunReset: $('btn-run-reset'),
       btnRunSubmit: $('btn-run-submit'),
 
-      btnHistoryNewRun: $('btn-history-new-run'),
-      btnHistoryOpenCompare: $('btn-history-open-compare'),
-      paperRunsSummaryList: $('paper-runs-summary-list'),
-      paperPlotsSummaryList: $('paper-plots-summary-list'),
-
-      btnBackToEvidence: $('btn-back-to-evidence'),
       compareNoRunsEmpty: $('compare-no-runs-empty'),
       btnCompareCreateRun: $('btn-compare-create-run'),
+      plotBuilderSection: $('plot-builder-section'),
+      btnJumpHistoryPlots: $('btn-jump-history-plots'),
       plotBuilderBody: $('plot-builder-body'),
       plotRunSelect: $('plot-run-select'),
       selectedRunSummary: $('selected-run-summary'),
@@ -3248,9 +2928,7 @@
       plotFormError: $('plot-form-error'),
 
       comparisonSection: $('comparison-section'),
-      activePlotIdBadge: $('active-plot-id-badge'),
       plotHistorySelect: $('plot-history-select'),
-      comparisonEmpty: $('comparison-empty'),
       comparisonContent: $('comparison-content'),
       plotOriginBanner: $('plot-origin-banner'),
       compareSourceHeading: $('compare-source-heading'),
@@ -3289,7 +2967,6 @@
   }
 
   function bindEvents() {
-    // Mobile sidebar drawer
     dom.btnToggleSidebar.addEventListener('click', function () {
       if (dom.librarySidebar.classList.contains('is-open')) closeMobileSidebar();
       else openMobileSidebar();
@@ -3297,7 +2974,7 @@
     dom.btnCloseSidebar.addEventListener('click', closeMobileSidebar);
     dom.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
 
-    // Top workflow navigation
+    // Single 4-step workflow nav
     var wfButtons = document.querySelectorAll('.workflow-step');
     for (var i = 0; i < wfButtons.length; i++) {
       wfButtons[i].addEventListener('click', function (evt) {
@@ -3306,37 +2983,24 @@
         var t = btn.getAttribute('data-nav-tab');
         if (v === 'compare') {
           var targetSection = t === 'trace' ? 'trace' : 'plot';
-          switchViewMode('compare', targetSection);
+          openCompareView(targetSection);
           if (targetSection === 'trace' && dom.traceabilitySection) {
             scrollElementBelowTopbar(dom.traceabilitySection);
-          } else if (dom.comparisonSection && !dom.comparisonContent.hidden) {
-            scrollElementBelowTopbar(dom.comparisonSection);
-          } else if (dom.plotBuilderBody) {
-            scrollElementBelowTopbar(dom.plotBuilderBody.closest('.panel'));
+          } else {
+            scrollElementBelowTopbar(dom.plotBuilderSection || dom.workspaceContent);
           }
         } else {
-          switchRightTab(t || 'params');
-          scrollElementBelowTopbar(dom.workspaceContent);
+          openEvidencePanel(t || 'params', true);
         }
       });
     }
 
-    // Mode switch pills
-    dom.modeBtnEvidence.addEventListener('click', function () { switchViewMode('evidence'); });
-    dom.modeBtnCompare.addEventListener('click', function () { switchViewMode('compare', 'plot'); });
-    dom.btnBackToEvidence.addEventListener('click', function () { switchViewMode('evidence'); });
-
-    // Refresh & retry
     dom.btnRefreshAll.addEventListener('click', function () {
-      refreshActivePaper().then(function () {
-        showToast('已同步最新数据', 'info');
-      });
+      refreshActivePaper().then(function () { showToast('已同步最新数据', 'info'); });
     });
-    dom.btnRetryLoad.addEventListener('click', function () {
-      loadPapersAndInit(true);
-    });
+    dom.btnRetryLoad.addEventListener('click', function () { loadPapersAndInit(true); });
 
-    // Literature search
+    // Search
     dom.paperSearchInput.addEventListener('input', function () {
       state.searchQuery = dom.paperSearchInput.value || '';
       renderPaperList();
@@ -3348,10 +3012,8 @@
       dom.paperSearchInput.focus();
     });
 
-    // PDF Upload triggers + Drag & Drop
-    function openPdfPicker() {
-      dom.pdfFileInput.click();
-    }
+    // PDF Upload
+    function openPdfPicker() { dom.pdfFileInput.click(); }
     dom.btnOpenPdfUpload.addEventListener('click', openPdfPicker);
     dom.btnDropzoneTrigger.addEventListener('click', openPdfPicker);
     dom.btnEmptyImportPdf.addEventListener('click', openPdfPicker);
@@ -3360,12 +3022,9 @@
         handlePdfUpload(dom.pdfFileInput.files[0]);
       }
     });
+    bindDropzone(dom.pdfDropzone, handlePdfUpload);
 
-    bindDropzone(dom.pdfDropzone, function (file) {
-      handlePdfUpload(file);
-    });
-
-    // Original page viewer controls
+    // Page viewer
     dom.btnPrevPage.addEventListener('click', function () { jumpToPage(state.activePage - 1); });
     dom.btnNextPage.addEventListener('click', function () { jumpToPage(state.activePage + 1); });
     dom.pageSelect.addEventListener('change', function () { jumpToPage(Number(dom.pageSelect.value)); });
@@ -3375,11 +3034,15 @@
       state.highlightedQuotePage = null;
       renderPageViewer();
     });
+    dom.btnCollapseText.addEventListener('click', function () {
+      state.pageDisplay = 'image';
+      renderPageViewer();
+    });
 
     var dispBtns = document.querySelectorAll('[data-page-display]');
     for (var d = 0; d < dispBtns.length; d++) {
       dispBtns[d].addEventListener('click', function (evt) {
-        state.pageDisplay = evt.currentTarget.getAttribute('data-page-display') || 'both';
+        state.pageDisplay = evt.currentTarget.getAttribute('data-page-display') || 'image';
         renderPageViewer();
       });
     }
@@ -3390,10 +3053,6 @@
     });
     dom.btnZoomIn.addEventListener('click', function () {
       state.pageZoom = Math.min(220, state.pageZoom + 20);
-      renderPageViewer();
-    });
-    dom.btnZoomReset.addEventListener('click', function () {
-      state.pageZoom = 100;
       renderPageViewer();
     });
 
@@ -3408,25 +3067,24 @@
     dom.pageImageEl.addEventListener('click', function () { openActivePageLightbox(dom.pageImageEl); });
     dom.pageImageEl.addEventListener('error', function () {
       dom.pageImageEl.hidden = true;
-      dom.pageImagePlaceholder.textContent = '原页图像加载失败，请点击“刷新同步”重试。';
+      dom.pageImagePlaceholder.textContent = '原页图像加载失败，请刷新重试。';
       dom.pageImagePlaceholder.hidden = false;
     });
 
-    // Verbatim text selection capture
+    // Verbatim selection
     dom.pageTextContent.addEventListener('mouseup', captureVerbatimSelection);
     dom.pageTextContent.addEventListener('keyup', captureVerbatimSelection);
     dom.btnUseSelectionQuote.addEventListener('click', fillManualQuoteFromSelection);
     dom.btnMpPasteSelection.addEventListener('click', fillManualQuoteFromSelection);
+    dom.btnMpOpenText.addEventListener('click', function () {
+      if (state.pageDisplay === 'image') {
+        state.pageDisplay = 'both';
+        renderPageViewer();
+      }
+      dom.pageTextContent.focus();
+    });
 
-    // Right column tabs
-    var tabButtons = [dom.tabBtnParams, dom.tabBtnRun, dom.tabBtnHistory];
-    for (var t = 0; t < tabButtons.length; t++) {
-      tabButtons[t].addEventListener('click', function (evt) {
-        switchRightTab(evt.currentTarget.getAttribute('data-tab'));
-      });
-    }
-
-    // Parameter filters
+    // Parameter filters & supplement
     var filterButtons = document.querySelectorAll('[data-param-filter]');
     for (var f = 0; f < filterButtons.length; f++) {
       filterButtons[f].addEventListener('click', function (evt) {
@@ -3438,11 +3096,7 @@
       state.paramCurrentPageOnly = Boolean(dom.filterCurrentPageOnly.checked);
       renderParametersPanel();
     });
-
-    // Manual parameter supplement drawer
-    dom.btnToggleManualParam.addEventListener('click', function () {
-      toggleManualParamDrawer(!state.manualDrawerOpen);
-    });
+    dom.btnToggleManualParam.addEventListener('click', function () { toggleManualParamDrawer(!state.manualDrawerOpen); });
     dom.btnCloseManualParam.addEventListener('click', function () { toggleManualParamDrawer(false); });
     dom.btnMpCancel.addEventListener('click', function () { toggleManualParamDrawer(false); });
     dom.btnMpSyncPage.addEventListener('click', function () {
@@ -3454,19 +3108,15 @@
     dom.mpValueText.addEventListener('input', updateManualQuoteValidation);
     dom.manualParamForm.addEventListener('submit', handleManualParamSubmit);
 
-    // CTA from Tab 1 to Tab 2
-    dom.btnGotoCreateRun.addEventListener('click', function () {
-      if (!state.runParamsTouched) {
-        initVerifiedSelectionDefault();
-      }
-      renderRunFormPanel();
-      switchRightTab('run');
+    dom.btnGotoCreateRun.addEventListener('click', function () { openEvidencePanel('run', true); });
+    dom.btnCompareCreateRun.addEventListener('click', function () { openEvidencePanel('run', true); });
+    dom.btnJumpHistoryPlots.addEventListener('click', function () {
+      openCompareView('trace');
+      scrollElementBelowTopbar(dom.traceabilitySection);
     });
 
-    // Experiment Run Form
-    dom.btnRunSyncPage.addEventListener('click', function () {
-      dom.runSourcePage.value = String(state.activePage);
-    });
+    // Run creation form
+    dom.btnRunSyncPage.addEventListener('click', function () { dom.runSourcePage.value = String(state.activePage); });
     dom.btnSelectAllVerified.addEventListener('click', function () {
       state.runParamsTouched = true;
       initVerifiedSelectionDefault();
@@ -3499,11 +3149,6 @@
     });
     dom.createRunForm.addEventListener('submit', handleCreateRunSubmit);
 
-    // History tab shortcuts
-    dom.btnHistoryNewRun.addEventListener('click', function () { switchRightTab('run'); });
-    dom.btnHistoryOpenCompare.addEventListener('click', function () { switchViewMode('compare'); });
-    dom.btnCompareCreateRun.addEventListener('click', function () { switchRightTab('run'); });
-
     // Compare view: Run & CSV builder
     dom.plotRunSelect.addEventListener('change', function () {
       selectRunContext(dom.plotRunSelect.value, { clearCsv: true });
@@ -3515,9 +3160,7 @@
         dom.csvFileInput.value = '';
       }
     });
-    bindDropzone(dom.csvDropzone, function (file) {
-      stageAndPreviewCsv(file, 'local', null);
-    });
+    bindDropzone(dom.csvDropzone, function (file) { stageAndPreviewCsv(file, 'local', null); });
     dom.btnUseDemoCsv.addEventListener('click', handleUseDemoCsv);
     dom.btnLoadBoundCsv.addEventListener('click', function () {
       var run = findRunById(state.selectedRunId);
@@ -3525,13 +3168,12 @@
     });
     dom.btnSwapXy.addEventListener('click', function () {
       var xVal = dom.plotXSelect.value;
-      var yVal = dom.plotYSelect.value;
-      dom.plotXSelect.value = yVal;
+      dom.plotXSelect.value = dom.plotYSelect.value;
       dom.plotYSelect.value = xVal;
     });
     dom.createPlotForm.addEventListener('submit', handleCreatePlotSubmit);
 
-    // Compare view: Plot switcher & style controls (historical lookup across all plots)
+    // Historical plot switcher
     dom.plotHistorySelect.addEventListener('change', function () {
       var val = dom.plotHistorySelect.value;
       if (!val) return;
@@ -3552,7 +3194,6 @@
       renderComparisonStage();
     });
 
-    // Keyboard navigation on SVG chart stage
     dom.compareChartStage.addEventListener('keydown', function (evt) {
       if (!state.chartHandle || !state.chartHandle.validPoints || !state.chartHandle.validPoints.length) return;
       var len = state.chartHandle.validPoints.length;
@@ -3572,7 +3213,6 @@
       }
     });
 
-    // Compare left paper card actions
     dom.btnCompareZoomPage.addEventListener('click', function () {
       if (API.isSafeUrl(dom.comparePageImg.src)) {
         openLightbox(dom.comparePageImg.src, dom.compareSourceHeading.textContent, dom.btnCompareZoomPage);
@@ -3587,7 +3227,7 @@
       var plot = findPlotById(state.selectedPlotId);
       var run = plot ? findRunById(plot.experiment_id) : findRunById(state.selectedRunId);
       if (run && run.source_page) {
-        switchViewMode('evidence');
+        openEvidencePanel('params');
         jumpToPage(run.source_page, '');
       }
     });
@@ -3598,7 +3238,7 @@
     dom.btnExportJson.addEventListener('click', handleExportJson);
     dom.btnExportMd.addEventListener('click', handleExportMarkdown);
 
-    // Lightbox modal events
+    // Lightbox & Escape
     dom.btnLightboxZoomOut.addEventListener('click', function () { updateLightboxZoom(state.lightboxZoom - 25); });
     dom.btnLightboxZoomIn.addEventListener('click', function () { updateLightboxZoom(state.lightboxZoom + 25); });
     dom.btnLightboxReset.addEventListener('click', function () { updateLightboxZoom(100); });
@@ -3607,14 +3247,20 @@
       if (evt.target === dom.lightboxModal) closeLightbox();
     });
 
-    // Global Escape handler
+    // Close disclosure popovers on outside click
+    document.addEventListener('click', function (evt) {
+      var openDisclosures = document.querySelectorAll('details.info-disclosure[open]');
+      for (var k = 0; k < openDisclosures.length; k++) {
+        if (!openDisclosures[k].contains(evt.target)) {
+          openDisclosures[k].removeAttribute('open');
+        }
+      }
+    });
+
     document.addEventListener('keydown', function (evt) {
       if (evt.key === 'Escape') {
-        if (!dom.lightboxModal.hidden) {
-          closeLightbox();
-        } else if (dom.librarySidebar.classList.contains('is-open')) {
-          closeMobileSidebar();
-        }
+        if (!dom.lightboxModal.hidden) closeLightbox();
+        else if (dom.librarySidebar.classList.contains('is-open')) closeMobileSidebar();
       }
     });
   }
@@ -3637,9 +3283,7 @@
     });
     zoneEl.addEventListener('drop', function (evt) {
       var files = evt.dataTransfer && evt.dataTransfer.files;
-      if (files && files[0]) {
-        onFile(files[0]);
-      }
+      if (files && files[0]) onFile(files[0]);
     });
   }
 

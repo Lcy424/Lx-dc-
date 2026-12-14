@@ -10,9 +10,9 @@
       code: 'simulated',
       label: '模拟数据',
       shortLabel: '模拟',
-      stamp: '模拟数据 · 仅作演示',
+      stamp: '模拟数据',
       badgeClass: 'badge-simulated',
-      description: '模拟或演示用途数据，不代表真实实验结论'
+      description: '演示或仿真数据，不代表真实实验结果'
     },
     public: {
       code: 'public',
@@ -20,27 +20,27 @@
       shortLabel: '公开',
       stamp: '公开数据',
       badgeClass: 'badge-public',
-      description: '来自公开数据集或论文公开发布的数值表'
+      description: '公开数据集或论文公开数据'
     },
     real: {
       code: 'real',
-      label: '真实实验数据',
+      label: '真实数据',
       shortLabel: '实测',
-      stamp: '真实实验数据',
+      stamp: '真实数据',
       badgeClass: 'badge-real',
-      description: '实验室实际测定得到的原始实验数据'
+      description: '实验室实际测定数据'
     }
   };
 
   var VERIFICATION_META = {
     pending_review: {
       code: 'pending_review',
-      label: '待人工核验',
+      label: '待核验',
       badgeClass: 'badge-pending'
     },
     verified: {
       code: 'verified',
-      label: '已人工核验',
+      label: '已核验',
       badgeClass: 'badge-verified'
     },
     rejected: {
