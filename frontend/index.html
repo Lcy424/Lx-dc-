@@ -7,6 +7,7 @@
   <title>研迹 Paper2Lab</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect x='1.5' y='1.5' width='33' height='33' rx='7' fill='%23145369' stroke='%230E3E4F' stroke-width='1.5'/%3E%3Cpath d='M8 25.5 C12 24.5, 13.5 14, 18 14 C22.5 14, 24 22, 28.5 10.5' fill='none' stroke='%23FDFCFA' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='18' cy='14' r='2.5' fill='%23F2B866'/%3E%3Ccircle cx='28.5' cy='10.5' r='2.3' fill='%23FDFCFA'/%3E%3Cline x1='7.5' y1='28.5' x2='28.5' y2='28.5' stroke='%239AC2D1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./ai.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -162,6 +163,13 @@
             <div class="paper-meta-row" id="active-paper-meta"></div>
           </div>
           <div class="paper-header-actions">
+            <button type="button" id="btn-ai-parse" class="btn btn-secondary btn-sm" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path>
+                <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+              </svg>
+              <span>AI 解析</span>
+            </button>
             <a id="active-paper-pdf-link" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener noreferrer" download>原 PDF</a>
             <details class="info-disclosure" id="paper-info-disclosure">
               <summary class="btn btn-ghost btn-sm">详情</summary>
@@ -578,8 +586,120 @@
     </div>
   </div>
 
+  <!-- AI Parse Dialog -->
+  <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-dialog-title">
+    <div class="ai-dialog-shell">
+      <header class="ai-dialog-header">
+        <div class="ai-dialog-title-wrap">
+          <h3 id="ai-dialog-title" class="ai-dialog-title">AI 解析</h3>
+          <span id="ai-dialog-paper" class="ai-dialog-paper"></span>
+        </div>
+        <button type="button" id="ai-close" class="icon-btn" aria-label="关闭">×</button>
+      </header>
+
+      <div class="ai-dialog-body">
+        <div id="ai-config-state" class="ai-config-state" role="status" aria-live="polite" hidden>
+          <span id="ai-config-state-text">正在加载 AI 服务配置…</span>
+          <button type="button" id="ai-reload-config" class="btn btn-secondary btn-xs" hidden>重新加载</button>
+        </div>
+
+        <form id="ai-parse-form" class="ai-parse-form" novalidate autocomplete="off" hidden>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ai-provider">服务商</label>
+              <select id="ai-provider" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="ai-model">模型</label>
+              <input type="text" id="ai-model" class="input mono-input" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称">
+            </div>
+          </div>
+
+          <div class="ai-target-strip" aria-live="polite">
+            <span class="ai-target-host-wrap">
+              <span>发送至</span>
+              <code id="ai-target-host" class="ai-host-code"></code>
+            </span>
+            <span id="ai-scope-summary" class="mono-pill ai-scope-pill"></span>
+          </div>
+
+          <div class="field">
+            <div class="label-row">
+              <label for="ai-start-page">页码范围</label>
+              <div class="ai-range-presets">
+                <button type="button" id="ai-range-current" class="btn btn-secondary btn-xs">当前页</button>
+                <button type="button" id="ai-range-all" class="btn btn-secondary btn-xs">全文</button>
+              </div>
+            </div>
+            <div class="ai-range-row">
+              <div class="ai-range-inputs">
+                <span class="ai-range-text">第</span>
+                <input type="number" id="ai-start-page" class="input ai-page-input" min="1" step="1" inputmode="numeric" aria-label="起始页">
+                <span class="ai-range-text">至</span>
+                <input type="number" id="ai-end-page" class="input ai-page-input" min="1" step="1" inputmode="numeric" aria-label="结束页">
+                <span class="ai-range-text">页</span>
+              </div>
+            </div>
+            <div id="ai-range-error" class="form-error" role="alert" hidden></div>
+          </div>
+
+          <details id="ai-text-preview-details" class="ai-text-preview">
+            <summary id="ai-text-preview-summary">预览选中页原文</summary>
+            <div id="ai-text-preview-body" class="ai-text-preview-body"></div>
+          </details>
+
+          <div class="field">
+            <div class="label-row">
+              <label for="ai-key">API 密钥 <span class="req">*</span></label>
+              <span class="micro-label">仅本次请求使用，不保存</span>
+            </div>
+            <input type="password" id="ai-key" class="input mono-input" maxlength="2048" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="粘贴当前服务商 API 密钥">
+          </div>
+
+          <p class="ai-consent-note">请确认有权分享所选页文字。服务商可能收费。</p>
+
+          <div id="ai-parse-error" class="form-error" role="alert" hidden></div>
+
+          <div class="ai-parse-actions">
+            <div id="ai-parse-status" class="ai-parse-status" role="status" aria-live="polite" hidden>
+              <span class="ai-spinner" aria-hidden="true"></span>
+              <span id="ai-parse-status-text"></span>
+            </div>
+            <button type="button" id="ai-abort" class="btn btn-secondary btn-sm" hidden>中止等待</button>
+            <button type="button" id="ai-submit" class="btn btn-primary btn-sm" disabled>发送所选页并解析</button>
+          </div>
+        </form>
+
+        <section id="ai-results-section" class="ai-results-section" aria-label="解析结果预览" hidden>
+          <div class="ai-results-head">
+            <span id="ai-results-summary" class="ai-results-summary"></span>
+            <div id="ai-select-actions" class="mini-actions" hidden>
+              <button type="button" id="ai-select-all-new" class="link-btn">全选新增</button>
+              <button type="button" id="ai-clear-all-new" class="link-btn">清空勾选</button>
+            </div>
+          </div>
+
+          <div id="ai-results-notices" class="ai-results-notices" hidden></div>
+          <div id="ai-results-list" class="ai-results-list" aria-live="polite"></div>
+          <div id="ai-save-error" class="form-error" role="alert" hidden></div>
+        </section>
+      </div>
+
+      <footer class="ai-dialog-footer">
+        <span id="ai-footer-summary" class="ai-footer-summary"></span>
+        <div class="ai-footer-actions">
+          <button type="button" id="ai-cancel-btn" class="btn btn-ghost btn-sm">关闭</button>
+          <button type="button" id="ai-save-btn" class="btn btn-primary btn-sm" hidden disabled>加入待核验</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <div id="ai-minimized-bar" class="ai-minimized-bar" role="region" aria-label="返回 AI 解析结果" hidden></div>
+
   <script defer src="./api.js"></script>
   <script defer src="./plot.js"></script>
+  <script defer src="./ai.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

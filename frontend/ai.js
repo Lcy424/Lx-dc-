@@ -1,0 +1,1397 @@
+(function (global) {
+  'use strict';
+
+  var DEFAULT_MAX_CHARS = 48000;
+  var DEFAULT_MAX_ITEMS = 60;
+
+  var bridge = null;
+  var els = {};
+
+  var state = {
+    initialized: false,
+    configLoaded: false,
+    configLoading: false,
+    configPromise: null,
+    configError: '',
+    providers: [],
+    maxChars: DEFAULT_MAX_CHARS,
+    maxItems: DEFAULT_MAX_ITEMS,
+    selectedProviderId: '',
+
+    dialogOpen: false,
+    minimized: false,
+    minimizedPage: null,
+    activePaperId: null,
+    lastTriggerEl: null,
+
+    sessionSeq: 0,
+    isParsing: false,
+    isSaving: false,
+    parseAbort: null,
+    saveAbort: null,
+
+    rangeState: null,
+    parseResult: null, // { paperId, startPage, endPage, items, discarded, limited }
+    selectedIndices: new Set(),
+
+    pointerDownOnBackdrop: false
+  };
+
+  // =========================================================================
+  // Safe Helpers (Zero innerHTML, Zero Key Persistence, Same-Origin Only)
+  // =========================================================================
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function clearEl(node) {
+    if (!node) return;
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function createEl(tag, opts, children) {
+    var node = document.createElement(tag);
+    if (opts) {
+      if (opts.className) node.className = opts.className;
+      if (opts.text !== undefined && opts.text !== null) node.textContent = String(opts.text);
+      if (opts.id) node.id = opts.id;
+      if (opts.type) node.type = opts.type;
+      if (opts.title) node.title = opts.title;
+      if (opts.disabled !== undefined) node.disabled = Boolean(opts.disabled);
+      if (opts.attrs) {
+        var keys = Object.keys(opts.attrs);
+        for (var i = 0; i < keys.length; i++) {
+          node.setAttribute(keys[i], String(opts.attrs[keys[i]]));
+        }
+      }
+      if (opts.onClick) {
+        node.addEventListener('click', opts.onClick);
+      }
+    }
+    if (Array.isArray(children)) {
+      for (var c = 0; c < children.length; c++) {
+        if (children[c] !== null && children[c] !== undefined) {
+          if (typeof children[c] === 'string') {
+            node.appendChild(document.createTextNode(children[c]));
+          } else {
+            node.appendChild(children[c]);
+          }
+        }
+      }
+    }
+    return node;
+  }
+
+  function isSameOriginUrl(url) {
+    if (global.Paper2LabAPI && typeof global.Paper2LabAPI.isSafeUrl === 'function') {
+      return global.Paper2LabAPI.isSafeUrl(url);
+    }
+    if (typeof url !== 'string') return false;
+    var trimmed = url.trim();
+    if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed) || /^[/\\]{2}/.test(trimmed)) {
+      return false;
+    }
+    try {
+      var loc = global.location;
+      if (!loc || !loc.origin || loc.origin === 'null') return false;
+      var parsed = new URL(trimmed, loc.href);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      return parsed.origin === loc.origin;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function countUnicodeChars(str) {
+    if (typeof str !== 'string' || !str) return 0;
+    var count = 0;
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
+        var next = str.charCodeAt(i + 1);
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+          i++;
+        }
+      }
+      count++;
+    }
+    return count;
+  }
+
+  function formatInt(num) {
+    var n = Number(num);
+    if (!isFinite(n)) return '0';
+    try {
+      return Math.round(n).toLocaleString('en-US');
+    } catch (_) {
+      return String(Math.round(n));
+    }
+  }
+
+  function sanitizeServerDetail(raw) {
+    if (typeof raw !== 'string') return '';
+    var cleaned = raw.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return '';
+    if (/<[a-z/!][^>]*>/i.test(cleaned)) return '';
+    cleaned = cleaned.replace(/\bBearer\s+\S+/gi, 'Bearer [已隐藏]');
+    if (cleaned.length > 240) {
+      cleaned = cleaned.slice(0, 240) + '…';
+    }
+    return cleaned;
+  }
+
+  function formatSafeError(status, payload) {
+    if (payload && typeof payload === 'object') {
+      var detail = sanitizeServerDetail(payload.detail);
+      if (detail) return detail;
+    }
+    if (status === 400) return '请求参数无效，请检查后重试。';
+    if (status === 401 || status === 403) return '密钥无效或无权访问该模型服务。';
+    if (status === 404) return 'AI 解析接口不可用或目标文献不存在。';
+    if (status === 409) return '当前文献状态冲突，请刷新后重试。';
+    if (status === 413 || status === 422) return '所选内容或参数不符合要求，请调整页码范围后重试。';
+    if (status === 429) return '请求过于频繁，请稍后再试。';
+    if (status === 502 || status === 503 || status === 504) return '模型服务响应超时或暂不可用，请稍后再试。';
+    if (status >= 500) return '本地服务处理异常，请稍后再试。';
+    if (status === 0) return '无法连接本地服务，请确认服务正在运行。';
+    return '请求失败，请检查设置后重试。';
+  }
+
+  function clearApiKey() {
+    if (els.keyInput) {
+      els.keyInput.value = '';
+    }
+  }
+
+  function setInlineError(el, message) {
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = '';
+    } else {
+      el.textContent = String(message);
+      el.hidden = false;
+    }
+  }
+
+  function getContext() {
+    if (!bridge || typeof bridge.getContext !== 'function') {
+      return { ready: false, paper: null, pages: [], activePage: 1 };
+    }
+    var ctx = bridge.getContext();
+    return ctx || { ready: false, paper: null, pages: [], activePage: 1 };
+  }
+
+  function isSameActivePaper(paperId) {
+    var ctx = getContext();
+    return Boolean(ctx.ready && ctx.paper && String(ctx.paper.paper_id) === String(paperId));
+  }
+
+  function getTotalPages(ctx) {
+    var paperCount = ctx && ctx.paper ? Number(ctx.paper.page_count) : 0;
+    var pagesLen = ctx && Array.isArray(ctx.pages) ? ctx.pages.length : 0;
+    return Math.max(1, paperCount || pagesLen || 1);
+  }
+
+  function getPageRecord(pages, pageNum) {
+    if (!Array.isArray(pages)) return null;
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i] && Number(pages[i].page) === Number(pageNum)) {
+        return pages[i];
+      }
+    }
+    var byIdx = pages[pageNum - 1];
+    if (byIdx && (byIdx.page === undefined || Number(byIdx.page) === Number(pageNum))) {
+      return byIdx;
+    }
+    return null;
+  }
+
+  function getSelectedProvider() {
+    for (var i = 0; i < state.providers.length; i++) {
+      if (state.providers[i].id === state.selectedProviderId) {
+        return state.providers[i];
+      }
+    }
+    return state.providers.length > 0 ? state.providers[0] : null;
+  }
+
+  function formatRangeLabel(startPage, endPage) {
+    if (!isFinite(startPage) || !isFinite(endPage)) return '范围无效';
+    return startPage === endPage
+      ? ('第 ' + startPage + ' 页')
+      : ('第 ' + startPage + '–' + endPage + ' 页');
+  }
+
+  function abortInFlight() {
+    if (state.parseAbort) {
+      try { state.parseAbort.abort(); } catch (_) {}
+      state.parseAbort = null;
+    }
+    if (state.saveAbort) {
+      try { state.saveAbort.abort(); } catch (_) {}
+      state.saveAbort = null;
+    }
+    state.isParsing = false;
+    state.isSaving = false;
+  }
+
+  function showDialogModal(dialogEl) {
+    if (!dialogEl) return;
+    if (typeof dialogEl.showModal === 'function') {
+      if (!dialogEl.open) dialogEl.showModal();
+    } else {
+      dialogEl.setAttribute('open', '');
+    }
+  }
+
+  function closeDialogModal(dialogEl) {
+    if (!dialogEl) return;
+    if (typeof dialogEl.close === 'function') {
+      if (dialogEl.open) dialogEl.close();
+    } else {
+      dialogEl.removeAttribute('open');
+    }
+  }
+
+  // =========================================================================
+  // Same-Origin Safe Fetch Helper
+  // =========================================================================
+
+  async function fetchSameOriginJson(url, options) {
+    if (!isSameOriginUrl(url)) {
+      return { ok: false, status: 0, payload: null, aborted: false };
+    }
+    var opts = Object.assign({}, options, {
+      mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
+      redirect: 'error', referrerPolicy: 'no-referrer'
+    });
+    var response;
+    try {
+      var pending = fetch(url, opts);
+      opts.headers = null;
+      response = await pending;
+    } catch (err) {
+      opts.headers = null;
+      if (err && err.name === 'AbortError') {
+        return { ok: false, status: 0, payload: null, aborted: true };
+      }
+      return { ok: false, status: 0, payload: null, aborted: false };
+    }
+
+    var text = '';
+    try {
+      text = await response.text();
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return { ok: false, status: 0, payload: null, aborted: true };
+      }
+      text = '';
+    }
+
+    var payload = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (_) {
+        payload = null;
+      }
+    }
+
+    return {
+      ok: response.ok,
+      status: response.status,
+      payload: payload,
+      aborted: false
+    };
+  }
+
+  // =========================================================================
+  // Config Loading (Strictly Only on First Open, Cached Thereafter)
+  // =========================================================================
+
+  function parseConfigPayload(data) {
+    if (!data || typeof data !== 'object') return null;
+    var rawProviders = Array.isArray(data.providers) ? data.providers : [];
+    var providers = [];
+    for (var i = 0; i < rawProviders.length; i++) {
+      var p = rawProviders[i];
+      if (!p || typeof p !== 'object') continue;
+      var id = typeof p.id === 'string' ? p.id.trim() : '';
+      var name = typeof p.name === 'string' ? p.name.trim() : '';
+      var host = typeof p.host === 'string' ? p.host.trim() : '';
+      var model = typeof p.model === 'string' ? p.model.trim() : '';
+      if (!id || !host) continue;
+      providers.push({
+        id: id,
+        name: name || id,
+        host: host,
+        model: model
+      });
+    }
+    var maxChars = Number(data.max_chars);
+    var maxItems = Number(data.max_items);
+    return {
+      providers: providers,
+      maxChars: (isFinite(maxChars) && maxChars > 0) ? Math.floor(maxChars) : DEFAULT_MAX_CHARS,
+      maxItems: (isFinite(maxItems) && maxItems > 0) ? Math.floor(maxItems) : DEFAULT_MAX_ITEMS
+    };
+  }
+
+  function ensureConfigLoaded() {
+    if (state.configLoaded) {
+      return Promise.resolve(true);
+    }
+    if (state.configPromise) {
+      return state.configPromise;
+    }
+
+    state.configLoading = true;
+    state.configError = '';
+    renderConfigArea();
+
+    state.configPromise = (async function () {
+      var res = await fetchSameOriginJson('/_ai/config', {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      });
+
+      state.configLoading = false;
+      state.configPromise = null;
+
+      if (!res.ok) {
+        state.configError = formatSafeError(res.status, res.payload);
+        if (state.dialogOpen) renderDialogAll();
+        return false;
+      }
+
+      var parsed = parseConfigPayload(res.payload);
+      if (!parsed) {
+        state.configError = 'AI 配置格式无效，请检查本地服务。';
+        if (state.dialogOpen) renderDialogAll();
+        return false;
+      }
+
+      state.providers = parsed.providers;
+      state.maxChars = parsed.maxChars;
+      state.maxItems = parsed.maxItems;
+      state.configLoaded = true;
+      state.configError = '';
+
+      if (state.providers.length > 0) {
+        state.selectedProviderId = state.providers[0].id;
+        renderProviderOptions();
+        els.modelInput.value = state.providers[0].model;
+      } else {
+        state.selectedProviderId = '';
+        renderProviderOptions();
+        els.modelInput.value = '';
+      }
+
+      if (state.dialogOpen) {
+        renderDialogAll();
+        if (state.providers.length > 0 && els.keyInput) {
+          els.keyInput.focus();
+        }
+      }
+      return true;
+    })();
+
+    return state.configPromise;
+  }
+
+  // =========================================================================
+  // Page Range, Unicode Character Count & Verbatim Preview
+  // =========================================================================
+
+  function evaluateRange() {
+    var ctx = getContext();
+    var totalPages = getTotalPages(ctx);
+    var maxChars = state.maxChars || DEFAULT_MAX_CHARS;
+
+    var rawStart = els.startPage ? String(els.startPage.value || '').trim() : '';
+    var rawEnd = els.endPage ? String(els.endPage.value || '').trim() : '';
+
+    var result = {
+      valid: false,
+      startPage: NaN,
+      endPage: NaN,
+      totalPages: totalPages,
+      charCount: 0,
+      maxChars: maxChars,
+      error: '',
+      pageEntries: []
+    };
+
+    if (!/^\d+$/.test(rawStart) || !/^\d+$/.test(rawEnd)) {
+      result.error = '请输入 1–' + totalPages + ' 之间的整数页码。';
+      state.rangeState = result;
+      return result;
+    }
+
+    var startPage = parseInt(rawStart, 10);
+    var endPage = parseInt(rawEnd, 10);
+    result.startPage = startPage;
+    result.endPage = endPage;
+
+    if (startPage < 1 || startPage > totalPages || endPage < 1 || endPage > totalPages) {
+      result.error = '页码越界（本文共 ' + totalPages + ' 页），请调整页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    if (startPage > endPage) {
+      result.error = '起始页不能大于结束页，请调整页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    var pages = Array.isArray(ctx.pages) ? ctx.pages : [];
+    var texts = [];
+    for (var p = startPage; p <= endPage; p++) {
+      var rec = getPageRecord(pages, p);
+      var txt = (rec && typeof rec.text === 'string') ? rec.text : '';
+      texts.push(txt);
+      result.pageEntries.push({
+        page: p,
+        text: txt,
+        chars: countUnicodeChars(txt)
+      });
+    }
+
+    var combined = texts.join('');
+    result.charCount = result.pageEntries.reduce(function (sum, entry) { return sum + entry.chars; }, 0);
+
+    if (combined.trim().length === 0) {
+      result.error = '所选页无可用文字内容，请调整页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    if (result.charCount > maxChars) {
+      result.error = '所选页共 ' + formatInt(result.charCount) + ' 个字符，超出 ' + formatInt(maxChars) + ' 字符上限，请缩小页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    result.valid = true;
+    state.rangeState = result;
+    return result;
+  }
+
+  function renderTextPreviewBody(range) {
+    clearEl(els.textPreviewBody);
+    if (!range || !range.pageEntries || range.pageEntries.length === 0) {
+      els.textPreviewBody.appendChild(createEl('div', {
+        className: 'micro-label',
+        text: range && range.error ? range.error : '当前范围无可预览文字。'
+      }));
+      return;
+    }
+
+    var frag = document.createDocumentFragment();
+    var multi = range.pageEntries.length > 1;
+    for (var i = 0; i < range.pageEntries.length; i++) {
+      var entry = range.pageEntries[i];
+      if (multi) {
+        frag.appendChild(createEl('div', {
+          className: 'ai-preview-page-head',
+          text: '第 ' + entry.page + ' 页 · ' + formatInt(entry.chars) + ' 字符'
+        }));
+      }
+      frag.appendChild(createEl('pre', {
+        className: 'ai-preview-pre',
+        text: entry.text.trim().length > 0 ? entry.text : '（该页无提取文字）'
+      }));
+    }
+    els.textPreviewBody.appendChild(frag);
+  }
+
+  // =========================================================================
+  // Dialog Rendering
+  // =========================================================================
+
+  function renderProviderOptions() {
+    clearEl(els.providerSelect);
+    for (var i = 0; i < state.providers.length; i++) {
+      var p = state.providers[i];
+      els.providerSelect.appendChild(createEl('option', {
+        text: p.name,
+        attrs: { value: p.id }
+      }));
+    }
+    if (state.selectedProviderId) {
+      els.providerSelect.value = state.selectedProviderId;
+    }
+  }
+
+  function renderConfigArea() {
+    if (state.configLoading) {
+      els.configState.hidden = false;
+      els.configState.classList.remove('is-error');
+      els.configStateText.textContent = '正在加载 AI 服务配置…';
+      els.btnReloadConfig.hidden = true;
+      els.parseForm.hidden = true;
+      return;
+    }
+
+    if (state.configError) {
+      els.configState.hidden = false;
+      els.configState.classList.add('is-error');
+      els.configStateText.textContent = state.configError;
+      els.btnReloadConfig.hidden = false;
+      els.parseForm.hidden = true;
+      return;
+    }
+
+    if (state.configLoaded && state.providers.length === 0) {
+      els.configState.hidden = false;
+      els.configState.classList.add('is-error');
+      els.configStateText.textContent = '当前未配置可用的 AI 服务商。';
+      els.btnReloadConfig.hidden = true;
+      els.parseForm.hidden = true;
+      return;
+    }
+
+    els.configState.hidden = true;
+    els.parseForm.hidden = !state.configLoaded;
+  }
+
+  function renderFormState() {
+    var ctx = getContext();
+    var paper = ctx.paper;
+    var totalPages = getTotalPages(ctx);
+
+    els.dialogPaper.textContent = paper
+      ? ((paper.title || '未命名文献') + '（共 ' + totalPages + ' 页）')
+      : '';
+    els.dialogPaper.title = paper ? String(paper.title || '') : '';
+
+    els.startPage.max = String(totalPages);
+    els.endPage.max = String(totalPages);
+
+    var provider = getSelectedProvider();
+    els.targetHost.textContent = provider ? provider.host : '未选择';
+
+    var range = evaluateRange();
+    if (range.valid) {
+      els.scopeSummary.textContent = formatRangeLabel(range.startPage, range.endPage) +
+        ' · ' + formatInt(range.charCount) + ' / ' + formatInt(range.maxChars) + ' 字符';
+      els.scopeSummary.classList.remove('is-error');
+      setInlineError(els.rangeError, '');
+      els.textPreviewSummary.textContent = '预览选中页原文（' + formatRangeLabel(range.startPage, range.endPage) + '）';
+    } else {
+      var countPart = range.pageEntries.length > 0
+        ? (' · ' + formatInt(range.charCount) + ' / ' + formatInt(range.maxChars) + ' 字符')
+        : '';
+      els.scopeSummary.textContent = (range.pageEntries.length > 0
+        ? formatRangeLabel(range.startPage, range.endPage)
+        : '范围无效') + countPart;
+      els.scopeSummary.classList.add('is-error');
+      setInlineError(els.rangeError, range.error);
+      els.textPreviewSummary.textContent = '预览选中页原文';
+    }
+
+    if (els.textPreviewDetails.open) {
+      renderTextPreviewBody(range);
+    }
+
+    var busy = state.isParsing || state.isSaving;
+    els.providerSelect.disabled = busy || !state.configLoaded;
+    els.modelInput.disabled = busy || !state.configLoaded;
+    els.startPage.disabled = busy || !state.configLoaded;
+    els.endPage.disabled = busy || !state.configLoaded;
+    els.btnRangeCurrent.disabled = busy || !state.configLoaded;
+    els.btnRangeAll.disabled = busy || !state.configLoaded;
+    els.keyInput.disabled = busy || !state.configLoaded;
+
+    els.parseStatus.hidden = !state.isParsing;
+    els.btnAbort.hidden = !state.isParsing;
+    if (state.isParsing && provider && range) {
+      els.parseStatusText.textContent = '正在向 ' + provider.host + ' 发送并解析' +
+        formatRangeLabel(range.startPage, range.endPage) + '…';
+    }
+
+    els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy || !range.valid;
+    els.submitBtn.textContent = state.isParsing ? '解析中…' : '发送所选页并解析';
+  }
+
+  function renderResultsSection() {
+    var res = state.parseResult;
+    if (!res) {
+      els.resultsSection.hidden = true;
+      els.saveBtn.hidden = true;
+      els.footerSummary.textContent = '';
+      setInlineError(els.saveError, '');
+      return;
+    }
+
+    els.resultsSection.hidden = false;
+    var items = res.items || [];
+    var newCount = 0;
+    var existingCount = 0;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].existing) existingCount++;
+      else newCount++;
+    }
+
+    var rangeText = formatRangeLabel(res.startPage, res.endPage);
+    if (items.length === 0) {
+      els.resultsSummary.textContent = rangeText + ' · 未提取到候选参数';
+    } else {
+      els.resultsSummary.textContent = rangeText + ' · 共 ' + items.length + ' 项（可新增 ' + newCount + ' 项' +
+        (existingCount > 0 ? '，已有 ' + existingCount + ' 项' : '') + '）';
+    }
+
+    els.selectActions.hidden = newCount <= 1;
+
+    clearEl(els.resultsNotices);
+    if (res.discarded > 0) {
+      els.resultsNotices.appendChild(createEl('div', {
+        className: 'ai-notice-line',
+        text: '已排除 ' + res.discarded + ' 条重复或无法核对的结果。'
+      }));
+    }
+    if (res.limited) {
+      els.resultsNotices.appendChild(createEl('div', {
+        className: 'ai-notice-line is-warn',
+        text: '模型仅返回了部分结果，可缩小页码范围再试。'
+      }));
+    }
+    els.resultsNotices.hidden = els.resultsNotices.childNodes.length === 0;
+
+    clearEl(els.resultsList);
+    if (items.length === 0) {
+      els.resultsList.appendChild(createEl('div', {
+        className: 'empty-block',
+        text: '所选页未提取到新的候选参数，可调整页码范围或使用人工补录。'
+      }));
+    } else {
+      var frag = document.createDocumentFragment();
+      for (var idx = 0; idx < items.length; idx++) {
+        frag.appendChild(buildCandidateCard(items[idx], idx));
+      }
+      els.resultsList.appendChild(frag);
+    }
+
+    updateSaveControls();
+  }
+
+  function buildCandidateCard(item, idx) {
+    var isExisting = Boolean(item.existing);
+    var card = createEl('article', {
+      className: 'ai-item-card' + (isExisting ? ' is-existing' : '')
+    });
+
+    var cb = createEl('input', {
+      type: 'checkbox',
+      className: 'ai-item-checkbox',
+      disabled: isExisting || state.isSaving,
+      attrs: {
+        'aria-label': '勾选参数：' + String(item.display_name || '未命名参数')
+      }
+    });
+    cb.checked = !isExisting && state.selectedIndices.has(idx);
+    if (!isExisting) {
+      cb.addEventListener('change', function () {
+        if (cb.checked) state.selectedIndices.add(idx);
+        else state.selectedIndices.delete(idx);
+        updateSaveControls();
+      });
+    }
+
+    var unitText = typeof item.unit === 'string' ? item.unit.trim() : '';
+    var valChip = createEl('span', { className: 'ai-item-val' }, [
+      createEl('span', { className: 'ai-item-val-num', text: item.value_text || '未识别' }),
+      unitText
+        ? createEl('span', { className: 'ai-item-val-unit', text: unitText })
+        : createEl('span', { className: 'ai-item-val-empty', text: '无单位' })
+    ]);
+
+    var checkLabel = createEl('label', { className: 'ai-item-check-label' }, [
+      cb,
+      createEl('span', { className: 'ai-item-name', text: item.display_name || '未命名参数' }),
+      valChip
+    ]);
+
+    var metaGroup = createEl('div', { className: 'ai-item-meta' }, [
+      createEl('span', { className: 'mono-pill', text: '第 ' + item.page + ' 页' }),
+      isExisting
+        ? createEl('span', {
+          className: 'badge badge-muted',
+          text: '已有',
+          title: '该参数已存在，不会重复添加'
+        })
+        : null,
+      createEl('button', {
+        type: 'button',
+        className: 'link-btn',
+        text: '定位原句',
+        disabled: state.isSaving,
+        onClick: function () {
+          handleLocateQuote(item);
+        }
+      })
+    ]);
+
+    card.appendChild(createEl('div', { className: 'ai-item-top' }, [checkLabel, metaGroup]));
+
+    var quoteText = typeof item.quote === 'string' ? item.quote : '';
+    if (quoteText) {
+      var compactSnippet = quoteText.replace(/\s+/g, ' ').trim();
+      var details = createEl('details', { className: 'ai-item-quote' }, [
+        createEl('summary', null, [
+          createEl('span', { className: 'ai-quote-toggle', text: '原句' }),
+          createEl('span', { className: 'ai-quote-snippet', text: compactSnippet })
+        ]),
+        createEl('blockquote', {
+          className: 'ai-item-quote-full',
+          text: quoteText
+        })
+      ]);
+      card.appendChild(details);
+    }
+
+    return card;
+  }
+
+  function updateSaveControls() {
+    var res = state.parseResult;
+    if (!res) {
+      els.saveBtn.hidden = true;
+      els.footerSummary.textContent = '';
+      return;
+    }
+
+    var newCount = 0;
+    for (var i = 0; i < res.items.length; i++) {
+      if (!res.items[i].existing) newCount++;
+    }
+
+    var selectedCount = state.selectedIndices.size;
+    els.saveBtn.hidden = false;
+    els.saveBtn.disabled = state.isSaving || state.isParsing || selectedCount === 0;
+    els.saveBtn.textContent = state.isSaving
+      ? '加入中…'
+      : (selectedCount > 0 ? ('加入待核验（' + selectedCount + '）') : '加入待核验');
+
+    if (newCount === 0 && res.items.length > 0) {
+      els.footerSummary.textContent = '提取项均已存在，无需重复添加';
+    } else if (selectedCount > 0) {
+      els.footerSummary.textContent = '已选 ' + selectedCount + ' 项';
+    } else if (newCount > 0) {
+      els.footerSummary.textContent = '请勾选需要加入待核验的参数';
+    } else {
+      els.footerSummary.textContent = '';
+    }
+  }
+
+  function renderMinimizedBar() {
+    clearEl(els.minimizedBar);
+    if (!state.minimized || !state.parseResult) {
+      els.minimizedBar.hidden = true;
+      return;
+    }
+    els.minimizedBar.hidden = false;
+    var count = state.selectedIndices.size;
+    els.minimizedBar.appendChild(createEl('span', {
+      className: 'ai-minimized-text',
+      text: '已定位第 ' + (state.minimizedPage || 1) + ' 页原句'
+    }));
+    els.minimizedBar.appendChild(createEl('button', {
+      type: 'button',
+      className: 'btn btn-primary btn-xs',
+      text: '返回 AI 结果' + (count > 0 ? '（' + count + '）' : ''),
+      onClick: restoreFromMinimized
+    }));
+    els.minimizedBar.appendChild(createEl('button', {
+      type: 'button',
+      className: 'icon-btn',
+      text: '×',
+      attrs: { 'aria-label': '关闭 AI 结果' },
+      onClick: function () {
+        resetAndCloseDialog(true);
+      }
+    }));
+  }
+
+  function renderDialogAll() {
+    renderConfigArea();
+    renderFormState();
+    renderResultsSection();
+  }
+
+  // =========================================================================
+  // Dialog Lifecycle (Open / Minimize / Restore / Close / Paper Switch)
+  // =========================================================================
+
+  function syncTriggerButton() {
+    if (!bridge || !bridge.triggerBtn) return;
+    var ctx = getContext();
+    bridge.triggerBtn.disabled = !Boolean(ctx.ready);
+  }
+
+  function openDialog(triggerEl) {
+    var ctx = getContext();
+    if (!ctx.ready || !ctx.paper) return;
+
+    var paperId = String(ctx.paper.paper_id);
+    state.lastTriggerEl = triggerEl || (bridge && bridge.triggerBtn) || document.activeElement;
+
+    // If minimized for the same paper, restore intact results directly
+    if (state.minimized && state.parseResult && state.activePaperId === paperId) {
+      restoreFromMinimized();
+      return;
+    }
+
+    // Fresh open for current paper
+    state.minimized = false;
+    state.minimizedPage = null;
+    renderMinimizedBar();
+
+    if (state.activePaperId !== paperId) {
+      state.parseResult = null;
+      state.selectedIndices = new Set();
+    }
+    state.activePaperId = paperId;
+
+    var totalPages = getTotalPages(ctx);
+    var defaultPage = Math.max(1, Math.min(totalPages, Number(ctx.activePage) || 1));
+    els.startPage.value = String(defaultPage);
+    els.endPage.value = String(defaultPage);
+    els.textPreviewDetails.open = false;
+
+    clearApiKey();
+    setInlineError(els.parseError, '');
+    setInlineError(els.saveError, '');
+
+    state.dialogOpen = true;
+    renderDialogAll();
+    showDialogModal(els.dialog);
+
+    if (!state.configLoaded && !state.configLoading) {
+      ensureConfigLoaded();
+    } else if (state.configLoaded && state.providers.length > 0 && els.keyInput) {
+      els.keyInput.focus();
+    } else if (els.closeBtn) {
+      els.closeBtn.focus();
+    }
+  }
+
+  function handleLocateQuote(item) {
+    if (!bridge || typeof bridge.jumpToQuote !== 'function') return;
+    clearApiKey();
+    state.minimized = true;
+    state.minimizedPage = Number(item.page) || 1;
+    state.dialogOpen = false;
+    closeDialogModal(els.dialog);
+    renderMinimizedBar();
+    bridge.jumpToQuote(item.page || 1, item.quote || '');
+  }
+
+  function restoreFromMinimized() {
+    var ctx = getContext();
+    if (!ctx.ready || !ctx.paper || String(ctx.paper.paper_id) !== String(state.activePaperId || '')) {
+      resetAndCloseDialog(false);
+      return;
+    }
+    state.minimized = false;
+    state.minimizedPage = null;
+    renderMinimizedBar();
+    state.dialogOpen = true;
+    renderDialogAll();
+    showDialogModal(els.dialog);
+    if (els.saveBtn && !els.saveBtn.hidden && !els.saveBtn.disabled) {
+      els.saveBtn.focus();
+    } else if (els.closeBtn) {
+      els.closeBtn.focus();
+    }
+  }
+
+  function resetAndCloseDialog(restoreFocus) {
+    state.sessionSeq++;
+    abortInFlight();
+    clearApiKey();
+
+    state.dialogOpen = false;
+    state.minimized = false;
+    state.minimizedPage = null;
+    state.parseResult = null;
+    state.selectedIndices = new Set();
+
+    setInlineError(els.parseError, '');
+    setInlineError(els.saveError, '');
+    els.textPreviewDetails.open = false;
+    clearEl(els.textPreviewBody);
+    renderMinimizedBar();
+    closeDialogModal(els.dialog);
+
+    if (restoreFocus && state.lastTriggerEl && typeof state.lastTriggerEl.focus === 'function' && !state.lastTriggerEl.disabled) {
+      try { state.lastTriggerEl.focus(); } catch (_) {}
+    }
+  }
+
+  // =========================================================================
+  // Parse & Save Actions (Explicit User Click Only, No Auto-Retry)
+  // =========================================================================
+
+  async function handleParseSubmit() {
+    setInlineError(els.parseError, '');
+    setInlineError(els.saveError, '');
+
+    if (state.isParsing || state.isSaving || !state.configLoaded) return;
+
+    var ctx = getContext();
+    if (!ctx.ready || !ctx.paper || !ctx.paper.paper_id) {
+      setInlineError(els.parseError, '请等待文献加载完成后再解析。');
+      return;
+    }
+
+    var provider = getSelectedProvider();
+    if (!provider) {
+      setInlineError(els.parseError, '请先选择可用的 AI 服务商。');
+      return;
+    }
+
+    var model = String(els.modelInput.value || '').trim();
+    if (!model) {
+      setInlineError(els.parseError, '请填写模型名称。');
+      els.modelInput.focus();
+      return;
+    }
+
+    var range = evaluateRange();
+    renderFormState();
+    if (!range.valid) {
+      setInlineError(els.parseError, range.error || '请调整页码范围。');
+      els.startPage.focus();
+      return;
+    }
+
+    var apiKey = String(els.keyInput.value || '').trim();
+    if (!apiKey) {
+      setInlineError(els.parseError, '请输入当前服务商的 API 密钥。');
+      els.keyInput.focus();
+      return;
+    }
+    if (!/^[!-~]{8,2048}$/.test(apiKey) || model.includes(apiKey)) {
+      setInlineError(els.parseError, '请检查密钥格式和模型名称。');
+      els.keyInput.focus();
+      return;
+    }
+
+    var reqPaperId = String(ctx.paper.paper_id);
+    var reqSeq = ++state.sessionSeq;
+
+    abortInFlight();
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    state.parseAbort = controller;
+    state.isParsing = true;
+    state.parseResult = null;
+    state.selectedIndices = new Set();
+    renderDialogAll();
+
+    var headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer ' + apiKey
+    };
+    var bodyStr = JSON.stringify({
+      paper_id: reqPaperId,
+      provider: provider.id,
+      model: model,
+      start_page: range.startPage,
+      end_page: range.endPage,
+      consent: true
+    });
+
+    // Clear user key from input & local scope immediately upon dispatching request
+    apiKey = '';
+    clearApiKey();
+
+    var resPromise = fetchSameOriginJson('/_ai/parse', {
+      method: 'POST',
+      headers: headers,
+      body: bodyStr,
+      signal: controller ? controller.signal : undefined
+    });
+    headers = null;
+
+    var res = await resPromise;
+
+    // A cancelled request may settle after another paper or request has opened.
+    if (reqSeq !== state.sessionSeq || !state.dialogOpen || !isSameActivePaper(reqPaperId)) return;
+    state.parseAbort = null;
+    state.isParsing = false;
+
+    if (res.aborted) {
+      setInlineError(els.parseError, '已中止解析等待。');
+      renderDialogAll();
+      return;
+    }
+
+    if (!res.ok) {
+      setInlineError(els.parseError, formatSafeError(res.status, res.payload));
+      renderDialogAll();
+      return;
+    }
+
+    var data = res.payload;
+    if (!data || typeof data !== 'object') {
+      setInlineError(els.parseError, '服务端返回数据格式异常，请稍后再试。');
+      renderDialogAll();
+      return;
+    }
+
+    if (data.paper_id !== reqPaperId || data.start_page !== range.startPage ||
+        data.end_page !== range.endPage || !Array.isArray(data.items)) {
+      setInlineError(els.parseError, '返回结果与所选文献或页码不符，已忽略。');
+      renderDialogAll();
+      return;
+    }
+
+    var rawItems = data.items;
+    var normalizedItems = [];
+    for (var i = 0; i < rawItems.length; i++) {
+      var it = rawItems[i];
+      if (!it || !Number.isInteger(it.page) || it.page < range.startPage || it.page > range.endPage) continue;
+      var itemObj = {
+        page: it.page,
+        display_name: typeof it.display_name === 'string' ? it.display_name.trim() : '',
+        value_text: (it.value_text !== undefined && it.value_text !== null) ? String(it.value_text).trim() : '',
+        unit: typeof it.unit === 'string' ? it.unit.trim() : '',
+        quote: typeof it.quote === 'string' ? it.quote : '',
+        existing: Boolean(it.existing)
+      };
+      normalizedItems.push(itemObj);
+    }
+
+    state.parseResult = {
+      paperId: reqPaperId,
+      startPage: Number(data.start_page) || range.startPage,
+      endPage: Number(data.end_page) || range.endPage,
+      items: normalizedItems,
+      discarded: Math.max(0, Number(data.discarded) || 0),
+      limited: Boolean(data.limited)
+    };
+    state.selectedIndices = new Set();
+
+    renderDialogAll();
+
+    try {
+      els.resultsSection.scrollIntoView({ block: 'nearest' });
+    } catch (_) {}
+  }
+
+  function handleAbortParse() {
+    if (!state.isParsing) return;
+    if (state.parseAbort) {
+      try { state.parseAbort.abort(); } catch (_) {}
+      state.parseAbort = null;
+    }
+    state.sessionSeq++;
+    state.isParsing = false;
+    clearApiKey();
+    setInlineError(els.parseError, '已中止解析等待。');
+    renderDialogAll();
+  }
+
+  async function handleSaveSelected() {
+    setInlineError(els.saveError, '');
+    if (state.isSaving || state.isParsing || !state.parseResult) return;
+
+    var reqPaperId = String(state.parseResult.paperId || '');
+    if (!reqPaperId || !isSameActivePaper(reqPaperId)) {
+      resetAndCloseDialog(false);
+      return;
+    }
+
+    var payloadItems = [];
+    var items = state.parseResult.items || [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].existing || !state.selectedIndices.has(i)) continue;
+      payloadItems.push({
+        page: Number(items[i].page),
+        display_name: String(items[i].display_name || ''),
+        value_text: String(items[i].value_text || ''),
+        unit: typeof items[i].unit === 'string' ? items[i].unit : '',
+        quote: String(items[i].quote || '')
+      });
+    }
+
+    if (payloadItems.length === 0) {
+      setInlineError(els.saveError, '请至少勾选 1 项新增参数。');
+      return;
+    }
+
+    var reqSeq = ++state.sessionSeq;
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    state.saveAbort = controller;
+    state.isSaving = true;
+    clearApiKey();
+    renderDialogAll();
+
+    var res = await fetchSameOriginJson('/_ai/save', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json'
+      },
+      body: JSON.stringify({
+        paper_id: reqPaperId,
+        items: payloadItems
+      }),
+      signal: controller ? controller.signal : undefined
+    });
+
+    if (reqSeq !== state.sessionSeq || !state.dialogOpen || !isSameActivePaper(reqPaperId)) return;
+    state.saveAbort = null;
+    state.isSaving = false;
+
+    if (res.aborted) {
+      renderDialogAll();
+      return;
+    }
+
+    if (!res.ok) {
+      setInlineError(els.saveError, formatSafeError(res.status, res.payload));
+      renderDialogAll();
+      return;
+    }
+
+    var data = res.payload || {};
+    if (data.paper_id !== reqPaperId || !Number.isInteger(data.added) || !Number.isInteger(data.skipped)) {
+      setInlineError(els.saveError, '保存响应与当前文献不匹配，请刷新页面核对。');
+      renderDialogAll();
+      return;
+    }
+
+    var savedMeta = {
+      added: Math.max(0, Number(data.added) || 0),
+      skipped: Math.max(0, Number(data.skipped) || 0)
+    };
+
+    resetAndCloseDialog(true);
+
+    if (bridge && typeof bridge.onSaved === 'function') {
+      bridge.onSaved(reqPaperId, savedMeta);
+    }
+  }
+
+  // =========================================================================
+  // DOM Caching & Event Wiring
+  // =========================================================================
+
+  function cacheElements() {
+    els = {
+      dialog: $('ai-dialog'),
+      dialogPaper: $('ai-dialog-paper'),
+      closeBtn: $('ai-close'),
+      configState: $('ai-config-state'),
+      configStateText: $('ai-config-state-text'),
+      btnReloadConfig: $('ai-reload-config'),
+      parseForm: $('ai-parse-form'),
+      providerSelect: $('ai-provider'),
+      modelInput: $('ai-model'),
+      targetHost: $('ai-target-host'),
+      scopeSummary: $('ai-scope-summary'),
+      startPage: $('ai-start-page'),
+      endPage: $('ai-end-page'),
+      btnRangeCurrent: $('ai-range-current'),
+      btnRangeAll: $('ai-range-all'),
+      rangeError: $('ai-range-error'),
+      textPreviewDetails: $('ai-text-preview-details'),
+      textPreviewSummary: $('ai-text-preview-summary'),
+      textPreviewBody: $('ai-text-preview-body'),
+      keyInput: $('ai-key'),
+      parseError: $('ai-parse-error'),
+      parseStatus: $('ai-parse-status'),
+      parseStatusText: $('ai-parse-status-text'),
+      btnAbort: $('ai-abort'),
+      submitBtn: $('ai-submit'),
+      resultsSection: $('ai-results-section'),
+      resultsSummary: $('ai-results-summary'),
+      selectActions: $('ai-select-actions'),
+      btnSelectAllNew: $('ai-select-all-new'),
+      btnClearAllNew: $('ai-clear-all-new'),
+      resultsNotices: $('ai-results-notices'),
+      resultsList: $('ai-results-list'),
+      saveError: $('ai-save-error'),
+      footerSummary: $('ai-footer-summary'),
+      cancelBtn: $('ai-cancel-btn'),
+      saveBtn: $('ai-save-btn'),
+      minimizedBar: $('ai-minimized-bar')
+    };
+  }
+
+  function bindEvents() {
+    if (bridge && bridge.triggerBtn) {
+      bridge.triggerBtn.addEventListener('click', function () {
+        openDialog(bridge.triggerBtn);
+      });
+    }
+
+    els.closeBtn.addEventListener('click', function () {
+      resetAndCloseDialog(true);
+    });
+    els.cancelBtn.addEventListener('click', function () {
+      resetAndCloseDialog(true);
+    });
+
+    // Native Escape handling via dialog cancel event
+    els.dialog.addEventListener('cancel', function (evt) {
+      evt.preventDefault();
+      resetAndCloseDialog(true);
+    });
+
+    els.dialog.addEventListener('close', function () {
+      if (els.dialog.open) return;
+      clearApiKey();
+      if (state.dialogOpen) {
+        state.dialogOpen = false;
+        state.sessionSeq++;
+        abortInFlight();
+      }
+    });
+
+    // Backdrop click closes dialog (ignoring drags started inside dialog)
+    els.dialog.addEventListener('mousedown', function (evt) {
+      state.pointerDownOnBackdrop = evt.target === els.dialog;
+    });
+    els.dialog.addEventListener('click', function (evt) {
+      if (state.pointerDownOnBackdrop && evt.target === els.dialog) {
+        resetAndCloseDialog(true);
+      }
+      state.pointerDownOnBackdrop = false;
+    });
+
+    // Never allow implicit native form submission
+    els.parseForm.addEventListener('submit', function (evt) {
+      evt.preventDefault();
+    });
+
+    els.btnReloadConfig.addEventListener('click', function () {
+      ensureConfigLoaded();
+    });
+
+    // Provider switch clears API key, updates model & real recipient host
+    els.providerSelect.addEventListener('change', function () {
+      state.selectedProviderId = els.providerSelect.value;
+      clearApiKey();
+      var provider = getSelectedProvider();
+      els.modelInput.value = provider ? provider.model : '';
+      handleRangeChange();
+    });
+
+    function handleRangeChange() {
+      setInlineError(els.parseError, '');
+      setInlineError(els.saveError, '');
+      state.parseResult = null;
+      state.selectedIndices.clear();
+      renderDialogAll();
+    }
+    els.modelInput.addEventListener('input', handleRangeChange);
+    els.startPage.addEventListener('input', handleRangeChange);
+    els.startPage.addEventListener('change', handleRangeChange);
+    els.endPage.addEventListener('input', handleRangeChange);
+    els.endPage.addEventListener('change', handleRangeChange);
+
+    els.btnRangeCurrent.addEventListener('click', function () {
+      var ctx = getContext();
+      var total = getTotalPages(ctx);
+      var cur = Math.max(1, Math.min(total, Number(ctx.activePage) || 1));
+      els.startPage.value = String(cur);
+      els.endPage.value = String(cur);
+      handleRangeChange();
+    });
+
+    els.btnRangeAll.addEventListener('click', function () {
+      var ctx = getContext();
+      var total = getTotalPages(ctx);
+      els.startPage.value = '1';
+      els.endPage.value = String(total);
+      handleRangeChange();
+    });
+
+    els.textPreviewDetails.addEventListener('toggle', function () {
+      if (els.textPreviewDetails.open) {
+        renderTextPreviewBody(state.rangeState || evaluateRange());
+      }
+    });
+
+    els.keyInput.addEventListener('input', function () {
+      if (!els.parseError.hidden) {
+        setInlineError(els.parseError, '');
+      }
+    });
+
+    els.submitBtn.addEventListener('click', handleParseSubmit);
+    els.btnAbort.addEventListener('click', handleAbortParse);
+    els.saveBtn.addEventListener('click', handleSaveSelected);
+
+    els.btnSelectAllNew.addEventListener('click', function () {
+      if (!state.parseResult || state.isSaving) return;
+      state.selectedIndices = new Set();
+      var items = state.parseResult.items || [];
+      for (var i = 0; i < items.length; i++) {
+        if (!items[i].existing) state.selectedIndices.add(i);
+      }
+      renderResultsSection();
+    });
+
+    els.btnClearAllNew.addEventListener('click', function () {
+      if (!state.parseResult || state.isSaving) return;
+      state.selectedIndices = new Set();
+      renderResultsSection();
+    });
+
+    // Clear API key on page refresh / unload / bfcache restore
+    global.addEventListener('beforeunload', clearApiKey);
+    global.addEventListener('pagehide', clearApiKey);
+    global.addEventListener('pageshow', clearApiKey);
+  }
+
+  // =========================================================================
+  // Public Module Interface
+  // =========================================================================
+
+  var aiModule = {
+    init: function (hostBridge) {
+      bridge = hostBridge || null;
+      cacheElements();
+      if (!els.dialog || state.initialized) return;
+      state.initialized = true;
+      clearApiKey();
+      bindEvents();
+      syncTriggerButton();
+    },
+
+    onContextChange: function (paperChanged) {
+      syncTriggerButton();
+      if (!state.initialized) return;
+      var ctx = getContext();
+
+      if (paperChanged || !ctx.ready) {
+        if (state.dialogOpen || state.minimized || state.isParsing || state.isSaving || state.parseResult) {
+          resetAndCloseDialog(false);
+        } else {
+          clearApiKey();
+        }
+        return;
+      }
+
+      if (state.dialogOpen && !state.isParsing && !state.isSaving) {
+        if (ctx.paper && String(ctx.paper.paper_id) !== String(state.activePaperId || '')) {
+          resetAndCloseDialog(false);
+        } else {
+          renderFormState();
+        }
+      }
+    }
+  };
+
+  global.Paper2LabAI = aiModule;
+})(window);

@@ -2,11 +2,11 @@
 
 将论文页码、原文引句、人工核验、实验记录和结果图保存在同一个本地工作台。可以从一张图回查数据文件、实验改动和论文证据。
 
-这是单人本地原型。**候选参数由本地规则识别，尚未接入 AI 提取服务。** 首次启动会生成两页模拟文献，另附一份模拟 CSV。两者仅供验证操作。
+这是单人本地原型。**导入文献默认在本机提取参数。** 需要补充候选时，可以用自己的 API 密钥启动 [AI 解析](#用自己的模型解析)。首次启动会生成两页模拟文献，另附一份模拟 CSV，均供验证操作。
 
 ## 启动
 
-在仓库根目录运行，需要 Git、[uv](https://github.com/astral-sh/uv) 和现代浏览器。本分支使用 Python 3.12 验证，项目依赖锁定在 `uv.lock`。首次安装需要联网，之后使用本地静态资源，无需 Node、外部模型或 API 密钥。
+在仓库根目录运行，需要 Git、[uv](https://github.com/astral-sh/uv) 和现代浏览器。本分支使用 Python 3.12 验证，项目依赖锁定在 `uv.lock`。首次安装需要联网，本地流程无需 Node、外部模型或 API 密钥。
 
 ```powershell
 uv sync --locked --python 3.12
@@ -24,6 +24,15 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 3. 新建记录，选择 Figure 1、第 2 页和已核验参数，填写模拟改动。样例只允许模拟来源。
 4. 载入模拟 CSV，检查 11 行数据，选择 `illuminance_lx` 与 `voltage_mV` 绘图。左右对照参考页和本次曲线，导出 CSV 查看 `data_origin`。
 5. 刷新后从记录回查图表、数据和原文。已用于记录的参数不能撤销核验，换用另一份 CSV 需要新建记录。
+
+## 用自己的模型解析
+
+1. 打开一篇文献，点击 **AI 解析**。先用内置模拟文献试一页即可。
+2. 选择 DeepSeek、通义千问（北京）、OpenAI 或 Gemini，确认模型名称和接收域名。默认选中当前页，可调页码并展开预览。每次最多 48,000 个字符。
+3. 确认有权分享选中文字后，填入该服务商的 API 密钥，点击 **发送所选页并解析**。本机服务将所选页的文字、页码和行号发给该服务商。整份 PDF 文件、其他页和实验记录留在本机。
+4. 点击 **定位原句** 对照原页，勾选需要的结果，点击 **加入待核验**。已有证据会标出。每次最多预览 60 条，仍须人工核验才能用于记录。
+
+密钥仅用于本次请求，工作台不保存。服务商可能收取费用并按其条款处理文字。中止等待无法撤回已发出的请求。服务不可用时可继续在本地核验和补录。详见 [AI 解析与数据流](docs/contracts/ai-preview.md)。
 
 ## 适用范围
 
@@ -45,9 +54,10 @@ uv run --locked ruff format --check backend tests scripts
 
 ```powershell
 uv run --locked --group browser python -m scripts.check_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_ai_browser --channel chrome
 ```
 
-使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。
+使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。AI 脚本使用自建 PDF、随机测试字符串和模拟服务商，无需真实密钥。
 
 ## 协作与来源
 

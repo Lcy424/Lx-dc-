@@ -1,0 +1,236 @@
+"""Check the opt-in UI and real local API with a synthetic provider and disposable key."""
+
+import argparse
+import json
+import secrets
+from io import BytesIO
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
+
+from playwright.sync_api import expect, sync_playwright
+from reportlab.pdfgen.canvas import Canvas
+
+from backend import ai_client
+from scripts.check_browser import local_server
+
+
+def sample():
+    buf = BytesIO()
+    pdf = Canvas(buf, invariant=1)
+    pdf.setTitle("Synthetic optical readings")
+    pdf.drawString(36, 760, "Local only. Simulated first page.")
+    pdf.showPage()
+    pdf.drawString(36, 760, "The simulated rotor speed was 1430 rpm.")
+    pdf.drawString(36, 730, "The simulated power was 12 mW.")
+    pdf.drawString(36, 700, "The simulated scale factor was 0.72.")
+    pdf.save()
+    return {"name": "simulated.pdf", "mimeType": "application/pdf", "buffer": buf.getvalue()}
+
+
+def check(page, path, stage):
+    assert page.evaluate("""() => {
+        const dialog = document.getElementById('ai-dialog');
+        const body = dialog.querySelector('.ai-dialog-body');
+        return document.documentElement.scrollWidth <= innerWidth + 1 &&
+          (!dialog.open || (dialog.getBoundingClientRect().right <= innerWidth + 1 &&
+          body.scrollWidth <= body.clientWidth + 1));
+    }"""), stage
+    if path:
+        page.screenshot(path=path / f"{stage}.png", animations="disabled")
+
+
+def verify_export(page, key):
+    loc = page.locator
+    item = loc(".param-card").filter(has_text="1430")
+    expect(item).to_contain_text("AI 提取")
+    item.locator(".btn-verified").click()
+    expect(loc("#count-param-verified")).to_have_text("1")
+    loc("#nav-step-run").click()
+    loc("#run-target-figure").fill("Figure 2")
+    loc("#btn-select-all-verified").click()
+    loc('input[name="data_origin"][value="simulated"]').check()
+    loc("#btn-run-submit").click()
+    loc("#btn-use-demo-csv").click()
+    expect(loc("#plot-y-select")).to_have_value("voltage_mV")
+    loc("#btn-create-plot").click()
+    expect(loc("#svg-plot-mount svg")).to_be_visible()
+    for fmt in ("json", "md"):
+        with page.expect_download() as event:
+            loc("#btn-export-" + fmt).click()
+        data = event.value.path().read_text(encoding="utf-8-sig")
+        assert key not in data and "1430" in data and "AI 提取" in data
+        if fmt == "json":
+            bundle = json.loads(data)
+            assert bundle["extraction_method"] == "ai_assisted_extraction_with_human_verification"
+            [record] = bundle["verified_parameters"]
+            assert record["name"] == "ai" and record["verification_status"] == "verified"
+    page.reload(wait_until="networkidle")
+    loc("#nav-step-trace").click()
+    expect(loc("#trace-detail-panel")).to_contain_text("1430")
+
+
+def exercise(page, url, path):
+    loc = page.locator
+    errors, requests, calls = [], [], []
+    entered, release = Event(), Event()
+    key = secrets.token_hex(18)
+    page.set_default_timeout(6500)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append("key logged") if key in msg.text else None)
+
+    def observe(request):
+        if not request.url.startswith((url + "/", "blob:", "data:")):
+            errors.append("external request")
+        if key in request.url or (
+            request.post_data_buffer and key.encode() in request.post_data_buffer
+        ):
+            errors.append("key in URL or body")
+        if "/_ai/" in request.url:
+            requests.append(request.url.split("/_ai/")[-1])
+            if not request.url.endswith("/parse") and "authorization" in request.headers:
+                errors.append("unexpected authorization")
+
+    page.on("request", observe)
+
+    def model(provider, name, credential, lines):
+        assert provider == "gemini" and credential == key
+        assert len(lines) == 3 and {line[0] for line in lines} == {2}
+        assert "Local only" not in str(lines)
+        calls.append(name)
+        if name == "fail":
+            raise ai_client.InferenceError("请检查模型名称。")
+        if name == "empty":
+            return {"items": []}
+        if name == "delayed":
+            entered.set()
+            assert release.wait(timeout=8)
+        item = {"page": 2, "line": 1, "label": "speed", "value": "1430", "unit": "rpm"}
+        return {
+            "items": [
+                item,
+                dict(item, line=2, label="power", value="12", unit="mW"),
+                dict(item, line=3, label="scale factor", value="0.72", unit=""),
+                dict(item, value="1999"),
+                dict(item, page=1),
+            ]
+        }
+
+    def send(name):
+        loc("#ai-model").fill(name)
+        loc("#ai-key").fill(key)
+        loc("#ai-submit").click()
+        expect(loc("#ai-key")).to_have_value("")
+
+    with patch.object(ai_client, "extract", model):
+        page.goto(url, wait_until="networkidle")
+        loc("#pdf-file-input").set_input_files(sample())
+        expect(loc("#active-paper-title")).to_have_text("Synthetic optical readings")
+        expect(loc(".param-card")).to_have_count(1)
+        expect(loc("#btn-ai-parse")).to_be_enabled()
+        assert not calls and not requests
+        check(page, path, "start")
+        loc("#btn-ai-parse").click()
+        expect(loc("#ai-dialog")).to_be_visible()
+        expect(loc("#ai-start-page")).to_have_value("1")
+        expect(loc("#ai-end-page")).to_have_value("1")
+        expect(loc("#ai-key")).to_have_attribute("type", "password")
+        expect(loc("#ai-key")).to_have_attribute("autocomplete", "off")
+        loc("#ai-key").fill(key)
+        page.keyboard.press("Escape")
+        expect(loc("#ai-dialog")).not_to_be_visible()
+        expect(loc("#ai-key")).to_have_value("")
+        loc("#btn-ai-parse").click()
+        loc("#ai-key").fill(key)
+        loc("#ai-provider").select_option("gemini")
+        expect(loc("#ai-key")).to_have_value("")
+        expect(loc("#ai-target-host")).to_have_text("generativelanguage.googleapis.com")
+        loc("#ai-range-all").click()
+        expect(loc("#ai-end-page")).to_have_value("2")
+        loc("#ai-start-page").fill("3")
+        expect(loc("#ai-submit")).to_be_disabled()
+        loc("#ai-start-page").fill("2")
+        loc("#ai-text-preview-summary").click()
+        expect(loc("#ai-text-preview-body")).to_contain_text("1430 rpm")
+        expect(loc("#ai-text-preview-body")).not_to_contain_text("Local only")
+        loc("#ai-text-preview-summary").click()
+        assert not calls and requests == ["config"]
+        check(page, path, "form")
+        send("fail")
+        expect(loc("#ai-parse-error")).to_be_visible()
+        assert calls == ["fail"]
+        send("empty")
+        expect(loc("#ai-results-section")).to_be_visible()
+        expect(loc(".ai-item-card")).to_have_count(0)
+        send("chosen-model")
+        expect(loc(".ai-item-card")).to_have_count(3)
+        expect(loc(".ai-item-card.is-existing input")).to_be_disabled()
+        expect(loc("#ai-results-notices")).to_contain_text("2")
+        expect(loc("#ai-results-list")).not_to_contain_text("1999")
+        expect(loc("#ai-results-list input:checked")).to_have_count(0)
+        loc("#ai-select-all-new").click()
+        expect(loc("#ai-results-list input:checked")).to_have_count(2)
+        loc("#ai-clear-all-new").click()
+        expect(loc("#ai-save-btn")).to_be_disabled()
+        loc("#ai-results-list input").first.check()
+        check(page, path, "results")
+        loc("#ai-results-list button").first.click()
+        expect(loc("#ai-minimized-bar")).to_be_visible()
+        expect(loc("mark").first).to_contain_text("1430")
+        loc("#ai-minimized-bar button").first.click()
+        expect(loc("#ai-dialog")).to_be_visible()
+        expect(loc("#ai-results-list input:checked")).to_have_count(1)
+        loc("#ai-save-btn").click()
+        expect(loc("#ai-dialog")).not_to_be_visible()
+        expect(loc("#count-param-pending")).to_have_text("2")
+        expect(loc("#active-paper-badges")).to_contain_text("含 AI 提取")
+        expect(loc("#parameter-list")).to_contain_text("1430")
+        expect(loc("#parameter-list")).not_to_contain_text("0.72")
+        assert requests.count("parse") == 3 and requests.count("save") == 1
+        assert key not in page.evaluate(
+            "() => JSON.stringify([localStorage,sessionStorage,location.href,document.cookie])"
+        )
+        page.reload(wait_until="networkidle")
+        expect(loc("#parameter-list")).to_contain_text("1430")
+        loc("#btn-ai-parse").click()
+        expect(loc("#ai-key")).to_have_value("")
+        loc("#ai-provider").select_option("gemini")
+        loc("#ai-end-page").fill("2")
+        loc("#ai-start-page").fill("2")
+        try:
+            send("delayed")
+            assert entered.wait(timeout=4)
+            loc("#ai-abort").click()
+            loc("#ai-close").click()
+        finally:
+            release.set()
+        expect(loc("#ai-dialog")).not_to_be_visible()
+        expect(loc("#count-param-pending")).to_have_text("2")
+        verify_export(page, key)
+        assert calls == ["fail", "empty", "chosen-model", "delayed"]
+        assert not errors, errors
+
+
+def main():
+    cli = argparse.ArgumentParser()
+    cli.add_argument("--channel", choices=["chrome", "msedge"], default="chrome")
+    cli.add_argument("--screenshots", type=Path)
+    args = cli.parse_args()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=args.channel, headless=True)
+        for w, h in [(1440, 900), (390, 844)]:
+            with local_server() as url:
+                page = browser.new_page(viewport={"width": w, "height": h})
+                folder = args.screenshots / str(w) if args.screenshots else None
+                if folder:
+                    folder.mkdir(exist_ok=True, parents=True)
+                try:
+                    exercise(page, url, folder)
+                    print("PASS", args.channel, w, h, flush=True)
+                finally:
+                    page.close()
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()

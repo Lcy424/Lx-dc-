@@ -547,6 +547,7 @@
     state.isLoadingDetail = true;
     var seq = ++state.detailReqSeq;
     renderPaperList();
+    notifyAiContext(!isSamePaper);
 
     try {
       var detail = await API.getPaperDetail(paperId);
@@ -692,6 +693,7 @@
     var hasDetail = Boolean(state.detail && state.detail.paper);
     dom.workspaceContent.hidden = !hasDetail;
     dom.workspaceEmpty.hidden = hasDetail || !dom.globalErrorBanner.hidden;
+    notifyAiContext(false);
   }
 
   function renderAll() {
@@ -870,10 +872,11 @@
         '内置模拟 PDF，默认第 2 页 Figure 1，记录与图表仅限标注模拟数据'
       ));
     }
+    var hasAi = getParameters().some(function (param) { return param.name === 'ai'; });
     dom.activePaperBadges.appendChild(createBadge(
-      '本地规则识别',
+      hasAi ? '含 AI 提取' : '本地规则识别',
       'badge-rule',
-      '参数候选由本地文本规则提取，未接入外部 AI，需人工核验'
+      hasAi ? 'AI 提取的参数保留原句和页码，需人工核验' : '导入时只在本机提取，AI 解析需手动发起'
     ));
 
     // Only display non-empty metadata (no "年份未标明" or empty placeholders)
@@ -903,7 +906,7 @@
       className: 'popover-row',
       text: paper.is_demo
         ? '内置模拟 PDF，仅用于流程演示；本篇新建的记录与图表均标注为模拟数据。'
-        : '候选参数由本地规则按数值与单位提取，不推测缺失值，请对照原文人工核验。'
+        : '请对照原页核验参数。AI 解析只在你选择发送后使用所选页文字。'
     }));
     dom.paperInfoPopover.appendChild(createEl('div', {
       className: 'popover-row popover-muted',
@@ -1061,6 +1064,7 @@
 
     renderDetectedFigureSuggestions();
     updateManualQuoteValidation();
+    notifyAiContext(false);
   }
 
   function jumpToPage(pageNum, quoteToHighlight) {
@@ -2501,7 +2505,9 @@
     return {
       schema_version: '1.0',
       exported_at: new Date().toISOString(),
-      extraction_method: 'local_rule_based_extraction_with_human_verification',
+      extraction_method: linkedParameters.some(function (p) { return p.name === 'ai'; })
+        ? 'ai_assisted_extraction_with_human_verification'
+        : 'local_rule_based_extraction_with_human_verification',
       simulated_notice: (paper && paper.is_demo) || (activeRun && activeRun.data_origin === 'simulated') || (activePlot && activePlot.data_origin === 'simulated')
         ? '包含模拟文献或模拟数据（simulated），仅用于流程验证与演示。'
         : '由研迹 Paper2Lab 本地服务导出。',
@@ -2534,7 +2540,9 @@
     lines.push('# 研迹 Paper2Lab 实验复现手账');
     lines.push('');
     lines.push('> 导出时间：' + API.formatTimestamp(bundle.exported_at));
-    lines.push('> 提取方式：本地规则识别 + 人工核验');
+    lines.push(bundle.extraction_method === 'ai_assisted_extraction_with_human_verification'
+      ? '> 本记录含 AI 提取并经人工核验的参数。'
+      : '> 本地规则识别与人工核验');
     lines.push('> 数据声明：' + bundle.simulated_notice);
     lines.push('');
 
@@ -2571,7 +2579,8 @@
     for (var i = 0; i < bundle.verified_parameters.length; i++) {
       var p = bundle.verified_parameters[i];
       var u = (p.unit && p.unit.trim()) ? (' ' + p.unit.trim()) : '';
-      lines.push('- **' + (p.display_name || p.name) + '**：`' + p.value_text + u + '`');
+      var label = (p.display_name || p.name) + (p.name === 'ai' ? '（AI 提取）' : '');
+      lines.push('- **' + label + '**：`' + p.value_text + u + '`');
       var evs = deduplicateEvidence(p.evidence, null);
       for (var e = 0; e < evs.length; e++) {
         lines.push('  - 第 ' + evs[e].page + ' 页：' + String(evs[e].quote || ''));
@@ -2828,6 +2837,7 @@
       activePaperBadges: $('active-paper-badges'),
       activePaperTitle: $('active-paper-title'),
       activePaperMeta: $('active-paper-meta'),
+      btnAiParse: $('btn-ai-parse'),
       activePaperPdfLink: $('active-paper-pdf-link'),
       paperInfoPopover: $('paper-info-popover'),
 
@@ -3287,9 +3297,61 @@
     });
   }
 
+  function notifyAiContext(paperChanged) {
+    if (global.Paper2LabAI && typeof global.Paper2LabAI.onContextChange === 'function') {
+      global.Paper2LabAI.onContextChange(Boolean(paperChanged));
+    }
+  }
+
+  function initAiBridge() {
+    if (!global.Paper2LabAI || typeof global.Paper2LabAI.init !== 'function') return;
+    global.Paper2LabAI.init({
+      triggerBtn: dom.btnAiParse,
+      getContext: function () {
+        var paper = getCurrentPaper();
+        var ready = Boolean(
+          paper &&
+          !state.isLoadingDetail &&
+          state.activePaperId !== null &&
+          String(paper.paper_id) === String(state.activePaperId)
+        );
+        return {
+          ready: ready,
+          paper: paper,
+          pages: getPages(),
+          activePage: state.activePage
+        };
+      },
+      jumpToQuote: function (pageNum, quote) {
+        openEvidencePanel('params');
+        jumpToPage(pageNum, quote || '');
+      },
+      onSaved: async function (paperId, result) {
+        if (String(state.activePaperId || '') !== String(paperId || '')) return;
+        state.viewMode = 'evidence';
+        state.evidencePanel = 'params';
+        state.paramFilter = 'pending_review';
+        state.paramCurrentPageOnly = false;
+        dom.filterCurrentPageOnly.checked = false;
+        await refreshActivePaper({ preserveSelection: true });
+        if (String(state.activePaperId || '') !== String(paperId || '')) return;
+        var added = Number(result && result.added) || 0;
+        var skipped = Number(result && result.skipped) || 0;
+        if (added > 0 && skipped > 0) {
+          showToast('已加入 ' + added + ' 项待核验（跳过 ' + skipped + ' 项已有）', 'success');
+        } else if (added > 0) {
+          showToast('已加入 ' + added + ' 项待核验，请对照原文核验', 'success');
+        } else {
+          showToast('未新增参数（跳过 ' + skipped + ' 项已有）', 'info');
+        }
+      }
+    });
+  }
+
   function boot() {
     cacheDom();
     bindEvents();
+    initAiBridge();
     loadPapersAndInit(true);
   }
 
