@@ -1,6 +1,8 @@
 from io import BytesIO
 
 import pytest
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen.canvas import Canvas
 
 from backend.demo import demo_pdf
@@ -49,6 +51,27 @@ def test_extraction_preserves_chinese_text():
     items = extract_candidates("P", [quote])
     assert [p["unit"] for p in items] == ["mg/L", "℃"]
     assert all(p["evidence"][0]["quote"] == quote for p in items)
+
+
+def test_chinese_metadata_and_caption_from_pdf_bytes():
+    buf = BytesIO()
+    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+    canvas = Canvas(buf, invariant=1)
+    canvas.setTitle("模拟光照曲线")
+    canvas.setAuthor("演示甲；演示乙")
+    canvas.setFont("STSong-Light", 16)
+    quote = "图 2 光照强度 100 lx，积分时间 30 ms。"
+    canvas.drawString(30, 750, quote)
+    canvas.save()
+    paper, pages = parse_pdf(buf.getvalue(), "sample.pdf")
+    assert paper["title"] == "模拟光照曲线" and paper["authors"] == ["演示甲", "演示乙"]
+    assert pages == [quote]
+    candidates = extract_candidates(paper["paper_id"], pages)
+    assert [(p["value_text"], p["unit"]) for p in candidates] == [("100", "lx"), ("30", "ms")]
+    for p in candidates:
+        assert p["evidence"] == [
+            {"page": 1, "paper_id": paper["paper_id"], "location": "图注", "quote": quote}
+        ]
 
 
 @pytest.mark.parametrize(
