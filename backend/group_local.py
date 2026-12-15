@@ -19,7 +19,7 @@ from .reader import page_anchors
 
 class Search(lab.Fields):
     text: str = Field(default="", max_length=100)
-    mode: Literal["all", "pending", "caution"] = "all"
+    mode: Literal["all", "pending", "caution", "experience", "failure", "unresolved"] = "all"
 
 
 class Ref(lab.Fields):

@@ -3,10 +3,11 @@
 import hashlib
 import json
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from . import store
 from .literature import MAX_PAGES
@@ -44,6 +45,62 @@ class Entry(Fields):
     )
 
 
+RECORD_KIND = {
+    "progress": "研究进展",
+    "decision": "研究决定",
+    "question": "问题",
+    "experience": "实验经验",
+    "failure": "失败记录",
+}
+STATES = {"open": "待跟进", "resolved": "已解决", "recorded": "已记录"}
+
+
+def calendar_day(value):
+    # A day entered by the researcher, independent of either computer's time zone.
+    return date.fromisoformat(value).isoformat()
+
+
+Day = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"), AfterValidator(calendar_day)]
+
+
+class FollowUp(Fields):
+    date: Day
+    author: Person = ""
+    note: str = Field(min_length=1, max_length=600)
+    resolved: bool
+
+
+class Record(Fields):
+    id: Id
+    date: Day
+    kind: Literal["progress", "decision", "question", "experience", "failure"]
+    title: str = Field(min_length=1, max_length=120)
+    author: Person = ""
+    observation: str = Field(min_length=1, max_length=1000)
+    cause: Text = ""
+    action: Text = ""
+    pending: bool = False
+    entry_ids: list[Id] = Field(default_factory=list, max_length=6)
+    updates: list[FollowUp] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def chronology(self):
+        if len(self.entry_ids) != len(set(self.entry_ids)):
+            raise ValueError("请勿重复选择同一条依据。")
+        last = self.date
+        for follow in self.updates:
+            if follow.date < last:
+                raise ValueError("跟进日期不能早于原记录或上次跟进。")
+            last = follow.date
+        return self
+
+    @property
+    def status(self):
+        if self.updates:
+            return "resolved" if self.updates[-1].resolved else "open"
+        return "open" if self.pending else "recorded"
+
+
 class Project(Fields):
     id: Id
     name: str = Field(min_length=1, max_length=96)
@@ -52,6 +109,10 @@ class Project(Fields):
     successor: Person = ""
     note: str = Field(default="", max_length=1600)
     entries: list[Entry] = Field(default_factory=list, max_length=MAX_ENTRIES)
+    # Keep V1 fingerprints and serialized documents identical for projects without research notes.
+    records: list[Record] = Field(
+        default_factory=list, max_length=200, exclude_if=lambda rows: not rows
+    )
 
     @model_validator(mode="after")
     def unique_rows(self):
@@ -59,6 +120,13 @@ class Project(Fields):
             raise ValueError("同一课题的条目编号不可重复。")
         if len({item.paper_id for item in self.entries}) > MAX_SOURCES:
             raise ValueError("单个课题最多关联 80 篇文献。")
+        if len({r.id for r in self.records}) != len(self.records):
+            raise ValueError("课题内的研究记录编号不可重复。")
+        if sum(len(r.updates) for r in self.records) > 400:
+            raise ValueError("本课题已达 400 条跟进，请拆分为阶段课题。")
+        entry_ids = {entry.id for entry in self.entries}
+        if any(not entry_ids.issuperset(r.entry_ids) for r in self.records):
+            raise ValueError("研究记录引用的阅读条目不存在。")
         return self
 
 
@@ -154,7 +222,8 @@ def catalog(db):
     rows = db.execute("""SELECT id,revision,updated,archived,provenance,
           json_extract(document,'$.project.name'), json_extract(document,'$.project.goal'),
           json_extract(document,'$.project.lead'), json_extract(document,'$.project.successor'),
-          json_array_length(document,'$.project.entries')
+          json_array_length(document,'$.project.entries'),
+          COALESCE(json_array_length(document,'$.project.records'),0)
           FROM lab.projects ORDER BY updated DESC""")
     names = [
         "id",
@@ -167,6 +236,7 @@ def catalog(db):
         "lead",
         "successor",
         "count",
+        "record_count",
     ]
     return [dict(zip(names, row, strict=True)) for row in rows]
 
@@ -208,6 +278,57 @@ def search(db, text, mode):
             )
             if detail:
                 hits.append({**base, "detail": detail})
+        if mode in {"all", "experience", "failure", "unresolved"}:
+            entries = {entry.id: entry for entry in p.entries}
+            for record in reversed(p.records):
+                if mode == "experience" and record.kind not in {"experience", "failure"}:
+                    continue
+                if mode == "failure" and record.kind != "failure":
+                    continue
+                if mode == "unresolved" and record.status != "open":
+                    continue
+                fields = [
+                    ("观察", record.observation),
+                    ("标题", record.title),
+                    ("可能原因", record.cause),
+                    ("处理", record.action),
+                    ("记录人", record.author),
+                    ("日期", record.date),
+                    ("类型", RECORD_KIND[record.kind]),
+                    ("状态", STATES[record.status]),
+                    ("课题", p.name),
+                ]
+                for update in reversed(record.updates):
+                    fields.extend(
+                        [
+                            ("跟进", update.note),
+                            ("跟进人", update.author),
+                            ("跟进日期", update.date),
+                        ]
+                    )
+                for item_id in record.entry_ids:
+                    entry = entries[item_id]
+                    fields.extend(
+                        [("文献", doc.sources[entry.paper_id].title), ("原文", entry.excerpt)]
+                    )
+                detail = find(fields)
+                if detail:
+                    hits.append(
+                        {
+                            **base,
+                            "record": record.id,
+                            "title": record.title,
+                            "detail": detail,
+                            "kind": RECORD_KIND[record.kind],
+                            "status": STATES[record.status],
+                            "date": record.date,
+                            "author": record.author,
+                        }
+                    )
+                    if len(hits) > 80:
+                        return {"results": hits[:80], "limited": True}
+        if mode in {"experience", "failure", "unresolved"}:
+            continue
         for entry in p.entries:
             if mode == "pending" and entry.checked:
                 continue
@@ -323,11 +444,27 @@ def save(db, project, revision):
         raise store.Conflict("另一窗口更新了此课题，请刷新课题后重试。")
     if info.get("archived"):
         raise store.Conflict("请先恢复已归档的课题。")
+    if old and old.project.records:
+        if "records" not in project.model_fields_set:
+            raise store.Conflict("当前页面缺少研究记录，请刷新后重试。")
+        previous_records = {r.id: r for r in old.project.records}
+        for record in project.records:
+            before = previous_records.get(record.id)
+            if before and record.updates[: len(before.updates)] != before.updates:
+                raise store.Conflict("既有跟进不能改写，请追加新的跟进。")
+    protected = {key for r in project.records for key in r.entry_ids}
     previous = {item.id: item for item in old.project.entries} if old else {}
     sources = {}
     for item in project.entries:
         formerly = previous.get(item.id)
         key = item.paper_id
+        if (
+            formerly
+            and item.id in protected
+            and (item.paper_id, item.page, item.excerpt)
+            != (formerly.paper_id, formerly.page, formerly.excerpt)
+        ):
+            raise store.Conflict("研究记录引用了该原文。请先解除关联，或新建阅读条目。")
         if key not in sources:
             source = old.sources.get(key) if old else None
             sources[key] = source or local_source(db, key)

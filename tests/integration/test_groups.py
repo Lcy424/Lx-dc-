@@ -119,6 +119,188 @@ def export(client, current, *, full=False):
     ).content
 
 
+def study(current, kind="failure"):
+    record = {
+        "id": uuid4().hex,
+        "date": "2024-02-29",
+        "author": "校对员甲",
+        "kind": kind,
+        "title": "复刻件日期不一致",
+        "observation": "两个版本相差一天。<img src=x>",
+        "cause": "可能抄录了收件日期。",
+        "action": "查验信封邮戳。",
+        "pending": True,
+        "entry_ids": [entry["id"] for entry in current["project"]["entries"]],
+        "updates": [],
+    }
+    current["project"]["records"] = [record]
+    return record
+
+
+def test_records_preserve_sources_and_review_history(pair):
+    first, second, _ = pair
+    data = setup(first, two=True)
+    project = data["project"]
+    for entry in project["entries"]:
+        entry["checked"] = True
+    row = study(data)
+    persisted = save(first, data)
+    assert persisted["project"] == {**project, "entries": persisted["project"]["entries"]}
+    assert all(entry["checked"] for entry in persisted["project"]["entries"])
+    save(first, data, 409)
+    assert call(first, "list").json()[0]["record_count"] == 1
+    pid = project["id"]
+    early = export(first, persisted)
+    with ZipFile(BytesIO(early)) as z:
+        assert json.loads(z.read("manifest.json"))["format"] == "Paper2Lab/group-v2"
+        assert "阅读依据  01、02" in z.read(group_package.REPORT).decode()
+        assert not any(key.endswith(".pdf") for key in z.namelist())
+    draft = upload(second, early)
+    assert draft["unresolved"] == draft["record_count"] == 1
+    assert transfer(second, early)["added"] == 0
+    remote = call(second, "read", {"id": pid}).json()
+    assert len(remote["missing"]) == 2
+    notes = remote["project"]["records"][0]["updates"]
+    notes.append(
+        {"date": "2024-03-01", "author": "接手人乙", "note": "邮戳已核对。", "resolved": True}
+    )
+    remote = save(second, remote)
+    assert call(second, "search", {"mode": "unresolved"}).json()["results"] == []
+    result = call(second, "search", {"text": "邮戳已核对"}).json()["results"][0]
+    assert (result["record"], result["status"]) == (row["id"], "已解决")
+    full = export(first, persisted, full=True)
+    assert transfer(second, full) == {"mode": "existing", "id": pid, "added": 2}
+    remote = call(second, "read", {"id": pid}).json()
+    assert remote["project"]["records"][0]["updates"] == notes
+    notes = remote["project"]["records"][0]["updates"]
+    notes.append({"date": "2024-03-03", "note": "发现另一封信，重新核对。", "resolved": False})
+    updated = save(second, remote)
+    assert all(entry["checked"] for entry in updated["project"]["entries"])
+    hit = call(second, "search", {"mode": "unresolved"}).json()["results"][0]
+    assert hit["status"] == "待跟进"
+    text = call(second, "report", version(updated)).text
+    assert text.index("2024-02-29") < text.index("2024-03-01") < text.index("2024-03-03")
+    assert "接手人乙" in text and "可能原因" in text
+    notes[0]["note"] = "改写第一次复查"
+    remote["revision"] = updated["revision"]
+    save(second, remote, 409)
+    remote["project"].pop("records")
+    save(second, remote, 409)
+    revised = export(second, updated, full=True)
+    imported = transfer(first, revised)
+    assert imported["mode"] == "copy" and imported["added"] == 0
+    assert transfer(first, revised)["id"] == imported["id"]
+    assert call(first, "read", {"id": pid}).json()["project"] == persisted["project"]
+
+
+def test_legacy_format_without_records_and_record_only_project(pair):
+    first, second, _ = pair
+    current = setup(first)
+    key = current["project"]["id"]
+    blob = export(first, current)
+    with ZipFile(BytesIO(blob)) as z:
+        manifest = json.loads(z.read("manifest.json"))
+        assert manifest["format"] == "Paper2Lab/group-v1"
+        assert "records" not in manifest["document"]["project"]
+        assert "研究历程" not in z.read(group_package.REPORT).decode()
+    assert transfer(second, blob)["mode"] == "new"
+    data = call(second, "read", {"id": key}).json()
+    rolling = study(data, kind="experience")
+    updated = save(second, data)
+    assert transfer(second, blob)["mode"] == "existing"
+    assert call(second, "read", {"id": key}).json()["revision"] == updated["revision"]
+    standalone = {"project": {"id": uuid4().hex, "entries": [], "name": "野外访谈"}, "revision": 0}
+    note = study(standalone, kind="question")
+    assert not note["entry_ids"] and rolling["entry_ids"]
+    sample = save(second, standalone)
+    package = export(second, sample)
+    assert upload(first, package)["sources"] == []
+    assert transfer(first, package)["added"] == 0
+    assert len(call(first, "search", {"mode": "unresolved"}).json()["results"]) == 1
+
+
+def test_records_search_archives_and_protect_referenced_evidence(pair):
+    first, _, _ = pair
+    current = setup(first)
+    row = study(current)
+    current = save(first, current)
+    project = current["project"]
+    for term in ("校对员甲", "2024-02-29", "收件日期", "信封邮戳", "Synthetic archive", QUOTE):
+        hit = call(first, "search", {"mode": "experience", "text": term}).json()["results"][0]
+        assert hit["record"] == row["id"]
+    entry = project["entries"].pop()
+    save(first, current, 422)
+    project["entries"].append(entry)
+    entry["excerpt"] = ""
+    save(first, current, 409)
+    entry["excerpt"] = QUOTE
+    pid = project["id"]
+    call(first, "archive", {**version(current), "archived": True})
+    hit = call(first, "search", {"mode": "failure"}).json()["results"][0]
+    assert hit["archived"] and hit["id"] == pid
+    archived = call(first, "read", {"id": pid}).json()
+    save(first, archived, 409)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"date": "2025-02-29"},
+        {"date": "2025-1-1"},
+        {"date": "20250201"},
+        {"entry_ids": ["0" * 32]},
+        {"observation": "   "},
+        {"title": "字" * 121},
+        {"cause": "长" * 601},
+        {"kind": "unknown"},
+        {"api_key": "fake"},
+        {"pending": 1},
+        {"updates": [{"date": "2024-02-28", "note": "过早", "resolved": False}]},
+        {
+            "updates": [
+                {"date": "2024-03-11", "note": "先", "resolved": True},
+                {"date": "2024-03-10", "note": "后", "resolved": False},
+            ]
+        },
+        {"updates": [{"date": "2024-03-11", "note": " ", "resolved": True}]},
+    ],
+)
+def test_invalid_records_never_change_project(pair, bad):
+    first, _, _ = pair
+    data = setup(first)
+    study(data).update(bad)
+    save(first, data, 422)
+    data = call(first, "read", {"id": data["project"]["id"]}).json()
+    assert "records" not in data["project"] and data["revision"] == 1
+
+
+def test_duplicate_study_data_rejected_and_version_not_downgraded(pair):
+    first, second, _ = pair
+    data = setup(first)
+    row = study(data)
+    data["project"]["records"].append(row)
+    save(first, data, 422)
+    data["project"]["records"].pop()
+    row["entry_ids"] *= 2
+    save(first, data, 422)
+    row["entry_ids"].pop()
+    package = export(first, save(first, data), full=True)
+    with ZipFile(BytesIO(package)) as z:
+        files = {name: z.read(name) for name in z.namelist()}
+    raw = files["manifest.json"].replace(b"group-v2", b"group-v1")
+    files["SHA256SUMS"] = files["SHA256SUMS"].replace(
+        hashlib.sha256(files["manifest.json"]).hexdigest().encode(),
+        hashlib.sha256(raw).hexdigest().encode(),
+    )
+    files["manifest.json"] = raw
+    stream = BytesIO()
+    with ZipFile(stream, "w") as z:
+        for name, content in files.items():
+            z.writestr(name, content)
+    assert "版本" in str(upload(second, stream.getvalue(), status=422))
+    assert call(second, "list").json() == []
+
+
 def test_handover_limit_includes_zip_directory_and_all_attachments(pair, monkeypatch):
     first, second, _ = pair
     current = setup(first, two=True)

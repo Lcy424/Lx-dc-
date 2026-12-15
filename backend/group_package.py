@@ -24,7 +24,7 @@ BASE_NAMES = {MANIFEST, REPORT, CHECKSUMS}
 
 
 class Manifest(library.Fields):
-    format: Literal["Paper2Lab/group-v1"]
+    format: Literal["Paper2Lab/group-v1", "Paper2Lab/group-v2"]
     document: library.Document
     attached: list[library.PaperId] = Field(max_length=library.MAX_SOURCES)
 
@@ -41,6 +41,50 @@ def checksums(raw, text, manifest):
     for key in manifest.attached:
         entries.append((manifest.document.sources[key].sha256, pdf_name(key)))
     return "".join(f"{sha}  {name}\n" for sha, name in entries).encode()
+
+
+def package_format(doc):
+    return "Paper2Lab/group-v2" if doc.project.records else "Paper2Lab/group-v1"
+
+
+def history_lines(project):
+    """Print events in calendar order. Evidence numbers refer to the reading list above."""
+    if not project.records:
+        return []
+    order = {entry.id: i for i, entry in enumerate(project.entries, 1)}
+    open_count = sum(row.status == "open" for row in project.records)
+    lines = ["", f"研究历程  {len(project.records)} 条记录 · {open_count} 项待跟进"]
+    events = []
+    for index, row in enumerate(project.records, 1):
+        label = f"R{index:02d}"
+        entry = [
+            "",
+            f"{row.date}  {label}  {library.RECORD_KIND[row.kind]}  {row.title}",
+            f"记录人  {row.author or '未署名'}    当前状态  {library.STATES[row.status]}",
+            f"观察与结果  {row.observation}",
+        ]
+        if row.cause:
+            entry.append(f"可能原因  {row.cause}")
+        if row.action:
+            entry.append(f"处理与计划  {row.action}")
+        if row.entry_ids:
+            entry.append("阅读依据  " + "、".join(f"{order[key]:02d}" for key in row.entry_ids))
+        events.append((row.date, entry))
+        for update in row.updates:
+            state = "已解决" if update.resolved else "待跟进"
+            events.append(
+                (
+                    update.date,
+                    [
+                        "",
+                        f"{update.date}  {label}  跟进  {row.title}",
+                        f"{update.author or '未署名'} · {state}  {update.note}",
+                    ],
+                )
+            )
+    for _, event in sorted(events, key=lambda pair: pair[0]):
+        lines.extend(event)
+    return lines
 
 
 def report(doc, attached=None):
@@ -101,6 +145,7 @@ def report(doc, attached=None):
                 + (pdf_name(item.paper_id) if item.paper_id in attached else "未随包提供")
             )
         lines.append("SHA-256   " + ref.sha256)
+    lines.extend(history_lines(project))
     return ("\ufeff" + "\r\n".join(lines) + "\r\n").encode()
 
 
@@ -109,7 +154,7 @@ def export(db, doc, include_pdf):
     if unmatched:
         raise ValueError("有摘录与本机原文不符，请在课题内重新定位。")
     attached = [key for key in doc.sources if include_pdf and key not in missing]
-    manifest = Manifest(format="Paper2Lab/group-v1", document=doc, attached=attached)
+    manifest = Manifest(format=package_format(doc), document=doc, attached=attached)
     raw = manifest.model_dump_json().encode()
     text = report(doc, attached)
     if max(len(raw), len(text)) > MAX_INDEX:
@@ -171,6 +216,8 @@ def validate(pack):
     raw = pack.read(MANIFEST)
     manifest = Manifest.model_validate_json(raw)
     doc = manifest.document
+    if manifest.format != package_format(doc):
+        raise ValueError("交接包版本与研究记录不符。")
     attached = set(manifest.attached)
     if (
         len(attached) != len(manifest.attached)
@@ -262,6 +309,8 @@ def preview(path, stream):
             "name": doc.project.name,
             "goal": doc.project.goal,
             "count": len(doc.project.entries),
+            "record_count": len(doc.project.records),
+            "unresolved": sum(row.status == "open" for row in doc.project.records),
             "lead": doc.project.lead,
             "successor": doc.project.successor,
             "sources": [
