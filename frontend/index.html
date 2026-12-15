@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./photo.css">
   <link rel="stylesheet" href="./photo-camera.css">
   <link rel="stylesheet" href="./review-report.css">
+  <link rel="stylesheet" href="./reader.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -193,10 +194,7 @@
               <span>AI 解析</span>
             </button>
             <a id="active-paper-pdf-link" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener noreferrer" download>原 PDF</a>
-            <details class="info-disclosure" id="paper-info-disclosure">
-              <summary class="btn btn-ghost btn-sm">详情</summary>
-              <div class="disclosure-popover" id="paper-info-popover"></div>
-            </details>
+            <button class="btn btn-ghost btn-sm" id="btn-paper-info" type="button" aria-controls="paper-info" title="查看作者和文献信息">信息</button>
           </div>
         </section>
 
@@ -217,9 +215,8 @@
 
               <div class="viewer-tools">
                 <div class="segmented-control" role="group" aria-label="显示方式">
-                  <button type="button" class="seg-btn is-active" data-page-display="image">原页</button>
-                  <button type="button" class="seg-btn" data-page-display="both">双览</button>
-                  <button type="button" class="seg-btn" data-page-display="text">原文</button>
+                  <button type="button" class="seg-btn is-active" data-page-display="image">PDF</button>
+                  <button type="button" class="seg-btn" data-page-display="text" title="切换到可复制的原文">文本</button>
                 </div>
 
                 <div class="zoom-group">
@@ -231,17 +228,22 @@
               </div>
             </header>
 
-            <!-- Active Quote Highlight Bar (only visible when a quote is highlighted) -->
+            <!-- Floating controls for ambiguous matches or missing coordinates. -->
             <div id="page-context-bar" class="page-context-bar" hidden>
-              <span id="page-context-message" class="page-context-message"></span>
-              <button type="button" id="btn-clear-quote-highlight" class="btn btn-ghost btn-xs">清除高亮</button>
+              <span id="page-context-message" class="page-context-message" role="status"></span>
+              <button type="button" id="btn-next-occurrence" class="btn btn-ghost btn-xs" hidden>下一处</button>
+              <button type="button" id="btn-clear-quote-highlight" class="btn btn-ghost btn-xs" aria-label="清除高亮">×</button>
             </div>
+            <span class="sr-only" id="reader-notice" role="status"></span>
 
             <!-- Page Image Stage -->
             <div id="page-image-section" class="page-image-section">
               <div class="page-image-stage" id="page-image-stage">
                 <div id="page-image-placeholder" class="image-placeholder" hidden></div>
-                <img id="page-image-el" class="page-image" alt="当前论文原页图像" loading="eager">
+                <div id="page-sheet">
+                  <img id="page-image-el" class="page-image" alt="当前论文原页图像" loading="eager">
+                  <div id="page-highlights" aria-hidden="true"></div>
+                </div>
               </div>
             </div>
 
@@ -251,7 +253,7 @@
                 <h3 class="subpanel-title" id="page-text-heading">当页原文</h3>
                 <div class="page-text-actions">
                   <button type="button" id="btn-use-selection-quote" class="btn btn-secondary btn-xs" disabled>划选填入引文</button>
-                  <button type="button" id="btn-collapse-text" class="btn btn-ghost btn-xs">收起原文</button>
+                  <button type="button" id="btn-collapse-text" class="btn btn-ghost btn-xs">返回 PDF</button>
                 </div>
               </div>
               <div id="page-text-selection-hint" class="selection-hint" hidden></div>
@@ -260,9 +262,17 @@
           </article>
 
           <!-- Right: Verification OR Run Creation (Controlled directly by Top Nav) -->
-          <article class="panel workbench-panel" aria-label="参数核验与建档">
+          <article class="panel workbench-panel" aria-label="文献信息、核验与建档">
+            <header class="reader-side-head" id="reader-side-head">
+              <div class="reader-tabs" role="tablist" aria-label="阅读侧栏">
+                <button id="reader-review-tab" role="tab" aria-selected="true" aria-controls="tab-panel-params" type="button">实验核验</button>
+                <button id="reader-info-tab" role="tab" aria-selected="false" aria-controls="paper-info" tabindex="-1" type="button">文献信息</button>
+              </div>
+              <div id="review-export-slot"></div>
+            </header>
+            <section id="paper-info" role="tabpanel" tabindex="0" aria-labelledby="reader-info-tab" hidden></section>
             <!-- PANEL 1: Parameter Verification -->
-            <div id="tab-panel-params" class="tab-panel">
+            <div id="tab-panel-params" class="tab-panel" role="tabpanel" aria-labelledby="reader-review-tab">
               <div class="subtoolbar">
                 <div class="filter-pills" role="group" aria-label="筛选参数">
                   <button type="button" class="filter-pill is-active" data-param-filter="all">全部 <span class="pill-num" id="count-param-all">0</span></button>
@@ -813,6 +823,7 @@
   <script defer src="./library.js"></script>
   <script defer src="./review-report.js"></script>
   <script defer src="./review-model.js"></script>
+  <script defer src="./reader.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

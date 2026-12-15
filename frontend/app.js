@@ -3,6 +3,7 @@
 
   var API = global.Paper2LabAPI;
   var PlotEngine = global.Paper2LabPlot;
+  const reader = global.Paper2LabReader;
 
   // =========================================================================
   // Application State
@@ -23,7 +24,9 @@
 
     // Original Page Viewer (image-first so page & Figure 1 lead on first screen)
     activePage: 1,
-    pageDisplay: 'image', // 'image' | 'both' | 'text'
+    reportPage: 1, // Keep the list stable when following citations.
+    pageDisplay: 'image', // 'image' | 'text'
+    showInfo: false,
     pageZoom: 100,
     highlightedQuote: '',
     highlightedQuotePage: null,
@@ -566,6 +569,8 @@
     if (!isSamePaper) {
       clearStagedCsv(true);
     }
+    clearQuote();
+    if (opts.initialHash) state.showInfo = false;
     state.activePaperId = String(paperId);
     state.isLoadingDetail = true;
     var seq = ++state.detailReqSeq;
@@ -590,8 +595,6 @@
       var maxPage = Math.max(1, Number(paper.page_count) || state.detail.pages.length || 1);
 
       if (!isSamePaper || !opts.preserveSelection) {
-        state.highlightedQuote = '';
-        state.highlightedQuotePage = null;
         state.selectedPageText = '';
         state.paramFilter = 'all';
         state.paramCurrentPageOnly = false;
@@ -599,6 +602,7 @@
         state.runChanges = [];
         state.runParamsTouched = false;
         state.pageDisplay = 'image';
+        dom.parameterList.scrollTop = 0;
         clearStagedCsv(true);
         dom.filterCurrentPageOnly.checked = false;
         dom.manualParamDrawer.hidden = true;
@@ -612,7 +616,7 @@
         if (opts.initialHash && opts.initialHash.paper === String(paperId) && opts.initialHash.page) {
           initialPage = Math.max(1, Math.min(maxPage, opts.initialHash.page));
         }
-        state.activePage = initialPage;
+        state.activePage = state.reportPage = initialPage;
 
         applyRunFormDefaultsForPaper(paper);
         initVerifiedSelectionDefault();
@@ -770,7 +774,16 @@
     dom.viewEvidence.hidden = isCompare;
     dom.viewCompare.hidden = !isCompare;
     dom.viewEvidence.classList.toggle('is-run-panel', state.evidencePanel === 'run');
-    dom.tabPanelParams.hidden = state.evidencePanel !== 'params';
+    const params = state.evidencePanel === 'params';
+    $('reader-side-head').hidden = !params;
+    $('paper-info').hidden = !params || !state.showInfo;
+    $('review-export-slot').hidden = state.showInfo;
+    for (const tab of document.querySelectorAll('.reader-tabs [role=tab]')) {
+      const selected = (tab.id === 'reader-info-tab') === state.showInfo;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    dom.tabPanelParams.hidden = !params || state.showInfo;
     dom.tabPanelRun.hidden = state.evidencePanel !== 'run';
 
     dom.plotBuilderSection.hidden = !isCompare || isTrace;
@@ -864,7 +877,7 @@
           metaParts.push(createBadge('模拟', 'badge-simulated'));
         }
         if (Array.isArray(paper.authors) && paper.authors.length > 0) {
-          metaParts.push(createEl('span', { text: shortAuthors(paper.authors) }));
+          metaParts.push(createEl('span', { text: shortAuthors(reader.authors(paper)) }));
         }
         if (paper.year !== null && paper.year !== undefined) {
           metaParts.push(createEl('span', { text: String(paper.year) }));
@@ -910,7 +923,7 @@
     clearEl(dom.activePaperMeta);
     var metaItems = [];
     if (Array.isArray(paper.authors) && paper.authors.length > 0) {
-      metaItems.push(shortAuthors(paper.authors));
+      metaItems.push(shortAuthors(reader.authors(paper)));
     }
     if (paper.year !== null && paper.year !== undefined) {
       metaItems.push(String(paper.year) + ' 年');
@@ -923,28 +936,7 @@
       dom.activePaperMeta.appendChild(createEl('span', { text: metaItems[m] }));
     }
 
-    // On-demand Details popover (ID, rule notes, format limits)
-    clearEl(dom.paperInfoPopover);
-    if (Array.isArray(paper.authors) && paper.authors.length > 3) {
-      dom.paperInfoPopover.appendChild(createEl('div', {
-        className: 'popover-row',
-        text: '作者　' + paper.authors.join('、')
-      }));
-    }
-    dom.paperInfoPopover.appendChild(createEl('div', {
-      className: 'popover-row',
-      text: '文献编号：' + String(paper.paper_id || '')
-    }));
-    dom.paperInfoPopover.appendChild(createEl('div', {
-      className: 'popover-row',
-      text: paper.is_demo
-        ? '内置模拟 PDF，仅用于流程演示；本篇新建的记录与图表均标注为模拟数据。'
-        : '请对照原页核验参数。AI 解析只在你选择发送后使用所选页文字。'
-    }));
-    dom.paperInfoPopover.appendChild(createEl('div', {
-      className: 'popover-row popover-muted',
-      text: '导入上限：单 PDF ≤12 MiB、≤100 页（不支持加密或纯扫描件）。'
-    }));
+    reader.info(paper, getPageRecord(1)?.text);
 
     if (API.isSafeUrl(paper.storage_ref)) {
       dom.activePaperPdfLink.href = paper.storage_ref.trim();
@@ -1005,7 +997,7 @@
       container.textContent = text;
       return { found: false, mark: null };
     }
-    var idx = text.indexOf(needle);
+    const idx = state.highlightedParameter ? reader.quoteIndex(text, needle) : text.indexOf(needle);
     if (idx === -1) {
       container.textContent = text;
       return { found: false, mark: null };
@@ -1035,7 +1027,7 @@
     dom.btnNextPage.disabled = state.activePage >= totalPages;
     dom.btnJumpDemoFig1.hidden = !(paper.is_demo && totalPages >= 2 && state.activePage !== 2);
 
-    // Display mode: image (default) / both / text
+    // PDF and selectable transcript share the same viewport.
     dom.pageViewerPanel.classList.toggle('display-image-only', state.pageDisplay === 'image');
     dom.pageViewerPanel.classList.toggle('display-text-only', state.pageDisplay === 'text');
     dom.pageImageSection.hidden = state.pageDisplay === 'text';
@@ -1043,12 +1035,13 @@
 
     var dispBtns = document.querySelectorAll('[data-page-display]');
     for (var d = 0; d < dispBtns.length; d++) {
-      dispBtns[d].classList.toggle('is-active', dispBtns[d].getAttribute('data-page-display') === state.pageDisplay);
+      const active = dispBtns[d].getAttribute('data-page-display') === state.pageDisplay;
+      dispBtns[d].classList.toggle('is-active', active);
+      dispBtns[d].setAttribute('aria-pressed', String(active));
     }
 
     dom.zoomLevelLabel.textContent = state.pageZoom + '%';
-    dom.pageImageEl.style.width = state.pageZoom + '%';
-    dom.pageImageEl.style.maxWidth = state.pageZoom > 100 ? 'none' : '100%';
+    $('page-sheet').style.width = state.pageZoom + '%';
 
     var imageUrl = pageRec && pageRec.image_url ? pageRec.image_url : '';
     if (API.isSafeUrl(imageUrl)) {
@@ -1057,6 +1050,7 @@
       dom.pageImageEl.alt = (paper.title || '论文') + ' 第 ' + state.activePage + ' 页';
       if (dom.pageImageEl.getAttribute('data-current-src') !== imageUrl) {
         dom.pageImageEl.setAttribute('data-current-src', imageUrl);
+        $('page-image-stage').scrollTo(0, 0);
         dom.pageImageEl.src = imageUrl;
       }
       dom.btnOpenLightbox.disabled = false;
@@ -1081,19 +1075,8 @@
     );
 
     updateQuoteStatus();
-    if (activeQuoteForPage) {
-      dom.pageContextBar.hidden = false;
-      dom.pageContextMessage.textContent = highlightRes.found
-        ? '已高亮第 ' + state.activePage + ' 页原文引文'
-        : '已跳转至第 ' + state.activePage + ' 页（请对照原页图像核对）';
-    } else {
-      dom.pageContextBar.hidden = true;
-    }
-
-    if (highlightRes.mark) {
-      try {
-        highlightRes.mark.scrollIntoView({ block: 'center' });
-      } catch (_) {}
+    if (state.pageDisplay === 'text' && highlightRes.mark) {
+      highlightRes.mark.scrollIntoView({ block: 'center' });
     }
 
     renderDetectedFigureSuggestions();
@@ -1103,8 +1086,9 @@
 
   function updateQuoteStatus() {
     const mark = dom.pageTextContent.querySelector('.quote-highlight');
-    if (!mark) return;
     const param = getParameters().find(p => p.parameter_id === state.highlightedParameter);
+    reader.setStatus(param?.verification_status);
+    if (!mark) return;
     const ref = param?.evidence.find(ev => ev.page === state.activePage && ev.quote === state.highlightedQuote);
     if (ref) {
       const row = { value: param.value_text, unit: param.unit };
@@ -1116,27 +1100,50 @@
     mark.classList.toggle('status-rejected', param?.verification_status === 'rejected');
   }
 
-  function jumpToPage(pageNum, quoteToHighlight, parameterId) {
-    var paper = getCurrentPaper();
-    if (!paper) return;
-    var maxPage = Math.max(1, Number(paper.page_count) || getPages().length || 1);
-    var clamped = Math.max(1, Math.min(maxPage, Number(pageNum) || 1));
-    state.activePage = clamped;
+  function clearQuote() {
+    reader.clear();
+    state.highlightedQuote = '';
+    state.highlightedQuotePage = null;
+    state.highlightedParameter = null;
+    const mark = dom.pageTextContent.querySelector('.quote-highlight');
+    if (mark) mark.replaceWith(mark.textContent);
+    dom.parameterList.querySelector('.is-current')?.classList.remove('is-current');
+  }
 
+  function jumpToPage(pageNum, quoteToHighlight, parameterId) {
+    const paper = getCurrentPaper();
+    if (!paper) return;
+    const maxPage = Math.max(1, Number(paper.page_count) || getPages().length || 1);
+    const page = Math.max(1, Math.min(maxPage, Number(pageNum) || 1));
+    clearQuote();
+    if (state.activePage !== page) {
+      state.selectedPageText = '';
+      dom.btnUseSelectionQuote.disabled = true;
+      dom.pageTextSelectionHint.hidden = true;
+      dom.pageTextContent.scrollTop = 0;
+    }
+    state.activePage = page;
     if (quoteToHighlight) {
       state.highlightedParameter = parameterId || null;
       state.highlightedQuote = String(quoteToHighlight);
-      state.highlightedQuotePage = clamped;
-      if (state.pageDisplay === 'image') {
-        state.pageDisplay = 'both';
-      }
-    } else if (state.highlightedQuotePage !== clamped) {
-      state.highlightedQuote = '';
-      state.highlightedQuotePage = null;
+      state.highlightedQuotePage = page;
+      // Unsaved AI suggestions are only in the transcript, not the evidence index.
+      state.pageDisplay = parameterId ? 'image' : 'text';
     }
-
     renderPageViewer();
-    renderParametersPanel();
+    // Keep the clicked row, expanded citations and keyboard focus in place.
+    if (!parameterId || (state.paramCurrentPageOnly && page !== state.reportPage)) {
+      state.reportPage = page;
+      renderParametersPanel();
+      dom.parameterList.scrollTop = 0;
+    }
+    if (parameterId && quoteToHighlight) {
+      const item = getParameters().find(p => p.parameter_id === parameterId);
+      const index = item?.evidence.findIndex(ref => ref.page === page && ref.quote === quoteToHighlight);
+      dom.parameterList.querySelector('[data-parameter-id="' + CSS.escape(parameterId) + '"]')
+        ?.classList.add('is-current');
+      reader.locate(paper, page, item, index, clearQuote);
+    }
     syncUrlHash();
   }
 
@@ -1173,7 +1180,10 @@
 
     var filterBtns = document.querySelectorAll('[data-param-filter]');
     for (var f = 0; f < filterBtns.length; f++) {
-      filterBtns[f].classList.toggle('is-active', filterBtns[f].getAttribute('data-param-filter') === state.paramFilter);
+      const filter = filterBtns[f].dataset.paramFilter;
+      filterBtns[f].classList.toggle('is-active', filter === state.paramFilter);
+      filterBtns[f].setAttribute('aria-pressed', String(filter === state.paramFilter));
+      filterBtns[f].querySelector('.pill-num').hidden = counts[filter] === 0;
     }
 
     var filtered = params.filter(function (p) {
@@ -1186,28 +1196,14 @@
       return true;
     });
 
-    // Prioritize parameters with evidence on the currently viewed page (stable order)
-    if (!state.paramCurrentPageOnly && filtered.length > 1) {
-      var onPage = [];
-      var offPage = [];
-      for (var pIdx = 0; pIdx < filtered.length; pIdx++) {
-        if (hasEvidenceOnPage(filtered[pIdx], state.activePage)) onPage.push(filtered[pIdx]);
-        else offPage.push(filtered[pIdx]);
-      }
-      filtered = onPage.concat(offPage);
-    }
-
     const report = window.Paper2LabReview;
     const paper = getCurrentPaper();
     const opened = new Set(Array.from(dom.parameterList.querySelectorAll('details[open]'),
       el => el.closest('[data-parameter-id]').dataset.parameterId));
     const model = {
-      title: paper.title,
-      source: paper.is_demo ? '模拟文献' : (paper.year || ''),
-      verified: counts.verified,
       total: counts.all,
       groups: report.groups(filtered, usedSet,
-        p => deduplicateEvidence(p.evidence, state.activePage), shouldShowConditionContext, state.activePage)
+        p => deduplicateEvidence(p.evidence, state.reportPage), shouldShowConditionContext, state.reportPage)
     };
     const sheet = report.render(model, {
       review: handleParameterStatusChange,
@@ -1222,16 +1218,18 @@
       }
     });
     for (const entry of sheet.querySelectorAll('[data-parameter-id]')) {
+      entry.classList.toggle('is-current', entry.dataset.parameterId === state.highlightedParameter);
       if (opened.has(entry.dataset.parameterId)) {
         const extra = entry.querySelector('details');
         if (extra) extra.open = true;
       }
     }
+    $('review-export-slot').replaceChildren(sheet.querySelector('#btn-export-review'));
     dom.parameterList.replaceChildren(sheet);
     syncReviewBusy();
     dom.paramFooterSummary.textContent = counts.verified > 0
-      ? ('已核验 ' + counts.verified + ' 项，可建档')
-      : '核验至少 1 项参数后可建档';
+      ? ('已核验 ' + counts.verified + ' 项')
+      : '通过一项后可建档';
   }
 
   function syncReviewBusy() {
@@ -2469,13 +2467,13 @@
 
       var evs = deduplicateEvidence(pObj.evidence, null);
       if (evs.length > 0) {
-        pCard.appendChild(buildTraceEvidenceRow(evs[0]));
+        pCard.appendChild(buildTraceEvidenceRow(evs[0], pid));
         if (evs.length > 1) {
           var moreEv = createEl('details', { className: 'more-evidence' });
           moreEv.appendChild(createEl('summary', { text: '其余 ' + (evs.length - 1) + ' 条证据' }));
           var moreBody = createEl('div', { className: 'more-evidence-body' });
           for (var eIdx = 1; eIdx < evs.length; eIdx++) {
-            moreBody.appendChild(buildTraceEvidenceRow(evs[eIdx]));
+            moreBody.appendChild(buildTraceEvidenceRow(evs[eIdx], pid));
           }
           moreEv.appendChild(moreBody);
           pCard.appendChild(moreEv);
@@ -2538,7 +2536,7 @@
     dom.traceDetailPanel.appendChild(idDetails);
   }
 
-  function buildTraceEvidenceRow(ev) {
+  function buildTraceEvidenceRow(ev, parameterId) {
     return createEl('div', { className: 'evidence-item' }, [
       createEl('blockquote', { className: 'evidence-quote', text: ev.quote || '' }),
       createEl('div', { className: 'evidence-meta' }, [
@@ -2549,7 +2547,7 @@
           text: '定位原文',
           onClick: function () {
             openEvidencePanel('params');
-            jumpToPage(ev.page || 1, ev.quote || '');
+            jumpToPage(ev.page || 1, ev.quote || '', parameterId);
           }
         })
       ])
@@ -2814,6 +2812,7 @@
 
   function openEvidencePanel(panel, shouldScroll) {
     state.viewMode = 'evidence';
+    state.showInfo = false;
     state.evidencePanel = panel === 'run' ? 'run' : 'params';
     if (state.evidencePanel === 'run') {
       if (!state.runParamsTouched) initVerifiedSelectionDefault();
@@ -2829,6 +2828,7 @@
   }
 
   function openCompareView(section) {
+    clearQuote();
     state.viewMode = 'compare';
     state.compareSection = section === 'trace' ? 'trace' : 'plot';
     renderViewVisibility();
@@ -2949,7 +2949,7 @@
   function fillManualQuoteFromSelection() {
     if (!state.selectedPageText) {
       if (state.pageDisplay === 'image') {
-        state.pageDisplay = 'both';
+        state.pageDisplay = 'text';
         renderPageViewer();
       }
       showToast('请先在左侧原文中划选文本', 'warn');
@@ -3004,7 +3004,6 @@
       activePaperMeta: $('active-paper-meta'),
       btnAiParse: $('btn-ai-parse'),
       activePaperPdfLink: $('active-paper-pdf-link'),
-      paperInfoPopover: $('paper-info-popover'),
 
       viewEvidence: $('view-evidence'),
       viewCompare: $('view-compare'),
@@ -3014,8 +3013,6 @@
       pageSelect: $('page-select'),
       btnNextPage: $('btn-next-page'),
       btnJumpDemoFig1: $('btn-jump-demo-fig1'),
-      pageContextBar: $('page-context-bar'),
-      pageContextMessage: $('page-context-message'),
       btnClearQuoteHighlight: $('btn-clear-quote-highlight'),
       pageImageSection: $('page-image-section'),
       btnZoomOut: $('btn-zoom-out'),
@@ -3210,10 +3207,27 @@
     dom.btnNextPage.addEventListener('click', function () { jumpToPage(state.activePage + 1); });
     dom.pageSelect.addEventListener('change', function () { jumpToPage(Number(dom.pageSelect.value)); });
     dom.btnJumpDemoFig1.addEventListener('click', function () { jumpToPage(2); });
-    dom.btnClearQuoteHighlight.addEventListener('click', function () {
-      state.highlightedQuote = '';
-      state.highlightedQuotePage = null;
-      renderPageViewer();
+    dom.btnClearQuoteHighlight.addEventListener('click', clearQuote);
+    const tabs = Array.from(document.querySelectorAll('.reader-tabs [role=tab]'));
+    function selectReaderTab(tab) {
+      state.showInfo = tab.id === 'reader-info-tab';
+      renderViewVisibility();
+    }
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => selectReaderTab(tab));
+      tab.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const target = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[1] : tabs.find(t => t !== tab);
+        selectReaderTab(target);
+        target.focus();
+      });
+    }
+    $('btn-paper-info').addEventListener('click', () => {
+      openEvidencePanel('params');
+      selectReaderTab($('reader-info-tab'));
+      $('reader-info-tab').focus({ preventScroll: true });
+      $('reader-side-head').scrollIntoView({ block: 'start' });
     });
     dom.btnCollapseText.addEventListener('click', function () {
       state.pageDisplay = 'image';
@@ -3231,10 +3245,12 @@
     dom.btnZoomOut.addEventListener('click', function () {
       state.pageZoom = Math.max(60, state.pageZoom - 20);
       renderPageViewer();
+      reader.center();
     });
     dom.btnZoomIn.addEventListener('click', function () {
       state.pageZoom = Math.min(220, state.pageZoom + 20);
       renderPageViewer();
+      reader.center();
     });
 
     function openActivePageLightbox(trigger) {
@@ -3259,7 +3275,7 @@
     dom.btnMpPasteSelection.addEventListener('click', fillManualQuoteFromSelection);
     dom.btnMpOpenText.addEventListener('click', function () {
       if (state.pageDisplay === 'image') {
-        state.pageDisplay = 'both';
+        state.pageDisplay = 'text';
         renderPageViewer();
       }
       dom.pageTextContent.focus();
@@ -3270,6 +3286,7 @@
     for (var f = 0; f < filterButtons.length; f++) {
       filterButtons[f].addEventListener('click', function (evt) {
         state.paramFilter = evt.currentTarget.getAttribute('data-param-filter') || 'all';
+        dom.parameterList.scrollTop = 0;
         renderParametersPanel();
       });
     }
@@ -3278,6 +3295,8 @@
     }
     dom.filterCurrentPageOnly.addEventListener('change', function () {
       state.paramCurrentPageOnly = Boolean(dom.filterCurrentPageOnly.checked);
+      state.reportPage = state.activePage;
+      dom.parameterList.scrollTop = 0;
       renderParametersPanel();
     });
     dom.btnToggleManualParam.addEventListener('click', function () { toggleManualParamDrawer(!state.manualDrawerOpen); });
@@ -3520,6 +3539,7 @@
         if (String(state.activePaperId || '') !== String(paperId || '')) return;
         state.viewMode = 'evidence';
         state.evidencePanel = 'params';
+        state.showInfo = false;
         state.paramFilter = 'pending_review';
         state.paramCurrentPageOnly = false;
         dom.filterCurrentPageOnly.checked = false;

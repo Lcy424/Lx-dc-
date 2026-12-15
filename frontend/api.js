@@ -401,6 +401,12 @@
       return requestJson('/_measurements/photo', { method: 'POST', body: form, signal: signal, redirect: 'error' });
     },
 
+    pageAnchors: function (paperId, page) {
+      return requestJson('/_reviews/' + encodeURIComponent(paperId) + '/pages/' + page + '.json', {
+        cache: 'no-store', redirect: 'error'
+      });
+    },
+
     exportReview: function (paperId, format) {
       var filename = 'review.' + format;
       return requestFileBlob('/_reviews/' + encodeURIComponent(paperId) + '/' + filename, filename, {

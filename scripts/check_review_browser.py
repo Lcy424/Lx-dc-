@@ -53,24 +53,28 @@ def check_shared_passage(page, capture):
         {"name": "simulated.pdf", "mimeType": "application/pdf", "buffer": buf.getvalue()}
     )
     expect(loc("#active-paper-title")).to_have_text("Simulated dimensions")
-    shared = loc(".review-shared")
-    expect(shared).to_have_text(quote)
-    expect(loc(".review-quote")).to_have_count(1)
+    expect(loc(".review-quote:visible")).to_have_count(0)
     rows = loc(".review-row")
     expect(rows).to_have_count(3)
     rows.nth(1).locator(".btn-verified").click()
-    expect(shared.locator("mark.status-verified")).to_have_text("3 cm")
+    expect(loc(".status-verified .review-value")).to_have_text("3 cm")
     rows.nth(2).locator(".btn-danger-soft").click()
-    expect(shared.locator("mark.status-rejected")).to_have_text("0.1 cm")
-    expect(shared.locator("mark.status-pending_review")).to_have_text("2 cm")
-    shared.locator(".review-value-trigger").nth(1).click()
+    expect(loc(".status-rejected .review-value")).to_have_text("0.1 cm")
+    expect(loc(".status-pending_review .review-value")).to_have_text("2 cm")
+    rows.nth(1).locator("summary").click()
+    expect(loc(".review-quote:visible")).to_have_text(quote)
+    expect(loc(".review-quote:visible mark")).to_have_text("3 cm")
+    rows.nth(1).locator(".review-value-trigger").click()
+    expect(loc("#page-text-section")).to_be_hidden()
+    expect(loc(".pdf-reading")).to_be_in_viewport()
+    expect(loc("#page-highlights")).to_have_attribute("data-status", "verified")
     expect(loc("#page-text-content .source-reading")).to_have_text("3 cm")
     expect(loc("#page-text-content .source-reading")).to_have_css(
         "background-color", "rgb(199, 240, 215)"
     )
     capture("mixed")
     loc('[data-param-filter="verified"]').click()
-    expect(shared).to_have_count(0)
+    expect(rows).to_have_count(1)
     expect(loc(".review-quote-primary mark")).to_have_text("3 cm")
 
 
@@ -91,9 +95,9 @@ def exercise(page, url, capture):
     loc = page.locator
     rows = loc("#parameter-list .review-row")
     expect(rows).to_have_count(4)
-    expect(loc(".review-section").filter(has_text="分别核验").locator(".review-row")).to_have_count(
-        2
-    )
+    expect(loc(".review-section-title").first).to_have_text("第 2 页")
+    expect(loc(".review-section").first.locator(".review-row")).to_have_count(2)
+    expect(loc(".review-quote:visible")).to_have_count(0)
     expect(loc(".review-quote-primary mark")).to_have_count(4)
     expect(loc(".review-quote-primary mark").first).to_have_text("50 ms")
     assert loc(".review-report").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
@@ -121,8 +125,10 @@ def exercise(page, url, capture):
     base = value.evaluate("e => getComputedStyle(e).backgroundColor")
     verify = target.locator(".btn-verified")
     target.locator(".review-value-trigger").click()
+    expect(loc(".pdf-reading")).to_be_in_viewport()
+    expect(loc("#page-text-section")).to_be_hidden()
     expect(loc("#page-text-content mark")).to_have_text(
-        target.locator("blockquote").first.inner_text()
+        target.locator("blockquote").first.text_content()
     )
     # Real clicks with an explicit server failure must leave the original state intact.
     page.route(
@@ -137,6 +143,7 @@ def exercise(page, url, capture):
     expect(loc("#count-param-verified")).to_have_text("0")
     verify.click()
     expect(target.locator(".review-status-verified")).to_contain_text("已核验")
+    expect(loc("#page-highlights")).to_have_attribute("data-status", "verified")
     expect(value).to_have_css("background-color", "rgb(199, 240, 215)")
     expect(target.locator("blockquote mark")).to_have_css(
         "background-color", "rgba(114, 188, 151, 0.24)"

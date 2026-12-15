@@ -20,6 +20,7 @@ from .literature import MAX_PDF_BYTES, page_png
 from .local_request import require_local_json
 from .measurements import MAX_CSV_BYTES, export_csv, parse_csv
 from .online_http import OnlineError
+from .reader import page_anchors
 from .review_docx import MIME as WORD_MIME
 from .review_docx import docx_bytes
 from .review_pdf import pdf_bytes
@@ -264,6 +265,15 @@ def create_app(database: Path | None = None) -> FastAPI:
     def review(parameter_id: str, body: Review):
         with store.transaction(path, write=True) as db:
             return store.review(db, parameter_id, body.verification_status)
+
+    @app.get("/_reviews/{paper_id}/pages/{number}.json", include_in_schema=False)
+    def reader_page(paper_id: str, number: int, request: Request):
+        if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
+            raise HTTPException(403, "请从本机工作台查看原文。")
+        with store.transaction(path) as db:
+            _, parameters = store.report_source(db, paper_id)
+            data = store.one(db, "SELECT pdf FROM papers WHERE id=?", paper_id)
+        return page_anchors(data, number, parameters)
 
     @app.get("/_reviews/{paper_id}/review.{extension}", include_in_schema=False)
     def export_review(paper_id: str, extension: Literal["pdf", "docx"], request: Request):

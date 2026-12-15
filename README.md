@@ -20,14 +20,18 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ## 用模拟样例验证
 
 1. 打开 *Light response of a model sensor*，在第 2 页查看 Figure 1。第 1 页正文写有 23 °C，第 2 页图注写有 25 °C。差异是样例特意设置的，请分开核对。
-2. 在实验核验报告点高亮的 25 °C，确认第 2 页的图注与原图一致后点「通过」。另一页的 23 °C 保留待核验。也可以用原页文本补录参数，无法确定的单位留空。
+2. 点右栏的 23 °C，查看第 1 页的原句。再点 25 °C，核对第 2 页的图注。确认后点勾号通过，另一项保留待核验。也可以切换到「文本」划选引文补录参数，无法确定的单位留空。
 3. 新建记录，选择 Figure 1、第 2 页和已核验参数，填写模拟改动。样例只允许模拟来源。
 4. 载入模拟 CSV，检查 11 行数据，选择 `illuminance_lx` 与 `voltage_mV` 绘图。左右对照参考页和本次曲线，导出 CSV 查看 `data_origin`。
 5. 刷新后从记录回查图表、数据和原文。已用于记录的参数不能撤销核验，换用另一份 CSV 需要新建记录。
 
 ## 实验核验报告
 
-在「核验」右栏，点高亮数据或页码查看原句。黄色表示待核验。点「通过」并保存成功后，数值、对应引文里的读数会标绿。点「剔除」后显示灰色删除线。建档前可撤销。同类不同数值单独核验。
+右栏按页列出读数。点一行，PDF 会滚到原句并短暂高亮，深色框标出所选数值。点行尾箭头可以展开全部引文，同页重复的图签可用「下一处」切换。遇到「核对小数」时，请确认小数点两侧的数字是否属于同一个读数。
+
+黄色表示待核验。点勾号通过，保存成功后该项标绿。点叉号剔除，读数显示灰色删除线。建档前可撤销。同一原句中的多个数值可以分别核验。
+
+切到「文献信息」查看题名、作者、年份和页数。可识别时还会展示 PDF 首页的期刊、DOI、关键词和摘要。切换侧栏会保留当前页和核验筛选。
 
 点「导出报告」下载 PDF 或可编辑的 Word。导出包含整篇论文的全部核验状态，页面筛选不影响文件。报告只反映文献核验结果，详见[核验与导出说明](docs/contracts/review-report.md)。
 
@@ -94,6 +98,7 @@ uv run --locked --group browser python -m scripts.check_library_browser --channe
 uv run --locked --group browser python -m scripts.check_charts_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_photo_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_review_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_reader_browser --channel chrome
 ```
 
 使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。AI 和联网检索脚本使用自建 PDF 与模拟服务，无需真实密钥，也不访问外部文献库。

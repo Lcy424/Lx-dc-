@@ -429,7 +429,8 @@ def _temperature_breaks(page, text, indices):
     return re.sub(r"(?<=\d) *\r\n *(?=([°◦∘º˚] *C|℃))", join, text)
 
 
-def page_text(page):
+def indexed_text(page):
+    """Decoded page before table reconstruction, with its PDFium character offsets."""
     text = page.get_text_bounded()
     indices = _indices(page, text)
     if indices:
@@ -448,5 +449,11 @@ def page_text(page):
         text = _mask_clipped(page, text, indices)
         text = _SUSPECT.sub(decode, text)
         text = _temperature_breaks(page, text, indices)
+    return text, indices
+
+
+def page_text(page):
+    text, indices = indexed_text(page)
+    if indices:
         text = _table_layout(page, text, indices)
     return text.replace("\r\n", "\n").strip()

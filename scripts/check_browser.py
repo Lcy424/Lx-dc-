@@ -151,21 +151,24 @@ def exercise_citations(page):
     """The demo's 50 ms setting has independent evidence on two different pages."""
     loc = page.locator
     card = loc(".param-card").filter(has_text="50 ms")
-    expect(card.locator("blockquote:visible")).to_have_count(1)
+    expect(card.locator("blockquote:visible")).to_have_count(0)
     more = card.locator("details")
     more.locator("summary").click()
     expect(card.locator("blockquote:visible")).to_have_count(2)
-    quote = more.locator("blockquote").inner_text()
-    more.get_by_role("button").click()
+    quote = more.locator("blockquote").last.inner_text()
+    more.get_by_role("button").last.click()
     expect(loc("#page-select")).to_have_value("1")
+    expect(loc("#page-text-section")).to_be_hidden()
+    expect(loc(".pdf-reading")).to_be_in_viewport()
+    loc('[data-page-display="text"]').click()
     mark = loc("#page-text-content mark")
     expect(mark).to_have_text(quote)
     expect(mark).to_be_in_viewport()
-    loc("#btn-clear-quote-highlight").click()
-    expect(mark).to_have_count(0)
     loc("#btn-collapse-text").click()
     expect(loc("#page-text-section")).to_be_hidden()
     loc("#btn-next-page").click()
+    expect(mark).to_have_count(0)
+    expect(loc(".pdf-reading")).to_have_count(0)
 
 
 def exercise(page, url, capture):
@@ -195,6 +198,7 @@ def exercise(page, url, capture):
     loc("#filter-current-page-only").check()
     expect(loc(".param-card")).to_have_count(2)
     target = loc(".param-card").filter(has_text="25 °C")
+    target.locator("summary").click()
     quote = target.locator("blockquote").first
     expect(quote).to_contain_text("25 °C")
     assert target.inner_text().count(quote.inner_text()) == 1

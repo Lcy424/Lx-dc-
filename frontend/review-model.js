@@ -47,37 +47,24 @@
     if (param.name === 'time' && /\bintegration time (?:was|is|of)$/i.test(prefix)) return '积分时间';
     if (param.name === 'temperature' && /\bnominal (?:sensor )?temperature (?:was|is|of)$/i.test(prefix)) return '标称温度';
     if (param.name === 'length' && /\bdistance of$/i.test(prefix)) return '测量距离';
-    if (ref.place === '图注') return '图注中的' + name;
+    if (ref.place === '图注') return '图注' + name;
     return name;
   }
 
-  // A shared sentence can be read once, with a separate decision per value.
-  // Keep individual quotes whenever we cannot assign the spans unambiguously.
-  function joinPassages(rows) {
-    for (let i = 0; i < rows.length;) {
-      const first = rows[i++], ref = first.refs[0];
-      if (!ref) continue;
-      const batch = [first];
-      while (i < rows.length) {
-        const next = rows[i].refs[0];
-        if (!next || next.page !== ref.page || next.place !== ref.place || next.quote !== ref.quote) break;
-        batch.push(rows[i++]);
+  function decimalHint(row, ref) {
+    if (!ref || !/^\d/.test(row.value)) return '';
+    for (const m of matchesFor(ref.quote, row, ref)) {
+      const prefix = ref.quote.slice(0, m.index);
+      const split = prefix.match(/[−+-]?\d+\.[ \u00a0]+$/);
+      if (split && !/(?:fig(?:ure)?\.?|图|表|table|eq\.?)\s*$/i.test(prefix.slice(0, split.index))) {
+        return '原文为“' + split[0] + m[0] + '”，请核对小数位置。';
       }
-      if (batch.length < 2) continue;
-      const parts = batch.map(row => matchesFor(ref.quote, row, ref).map(m => ({
-        index: m.index, text: m[0], status: row.status, ref: row.refs[0]
-      })));
-      if (parts.some(list => !list.length)) continue;
-      const spans = parts.flat().sort((a, b) => a.index - b.index);
-      if (spans.some((s, n) => n && s.index < spans[n-1].index + spans[n-1].text.length)) continue;
-      for (const item of batch) item.passageId = 'passage-' + first.id;
-      first.passage = spans;
     }
+    return '';
   }
 
   function groups(params, used, evidenceFor, distinctContext, currentPage) {
-    const common = { title: '实验条件与读数', rows: [] };
-    const differences = new Map();
+    const pages = new Map();
     for (const p of params) {
       const name = p.display_name || p.name || '未命名参数';
       const evidence = evidenceFor(p);
@@ -87,13 +74,11 @@
       }));
       const unit = (p.unit || '').trim();
       let note = (p.notes || '').trim();
-      let section = common;
+      const page = refs[0]?.page;
+      if (!pages.has(page)) {
+        pages.set(page, { page, title: page ? '第 ' + page + ' 页' : '其他读数', rows: [] });
+      }
       if (note === '同类量有不同数值，可能对应不同条件，请核对原文。') {
-        const key = JSON.stringify([p.name, unit]);
-        if (!differences.has(key)) {
-          differences.set(key, { title: name + ' · 不同取值，分别核验', rows: [] });
-        }
-        section = differences.get(key);
         note = '';
       } else if (p.name === 'ai') {
         note = 'AI 提取';
@@ -103,15 +88,15 @@
       if (distinctContext(p.condition_context, evidence)) {
         note = [note, p.condition_context.trim()].filter(Boolean).join(' · ');
       }
-      section.rows.push({
-        id: p.parameter_id, name, lead: lead(p, refs[0], name) + '为', unit, value: String(p.value_text ?? ''),
+      const row = {
+        id: p.parameter_id, name, lead: lead(p, refs[0], name), unit, value: String(p.value_text ?? ''),
         note, status: p.verification_status, locked: used.has(String(p.parameter_id)), refs
-      });
+      };
+      for (const ref of refs) ref.hint = decimalHint(row, ref);
+      pages.get(page).rows.push(row);
     }
-    const onPage = section => section.rows.some(row => row.refs[0]?.page === currentPage);
-    const result = [common, ...differences.values()].filter(section => section.rows.length);
-    for (const section of result) joinPassages(section.rows);
-    return result.sort((a, b) => Number(onPage(b)) - Number(onPage(a)));
+    return Array.from(pages.values()).sort((a, b) =>
+      Number(b.page === currentPage) - Number(a.page === currentPage) || a.page - b.page);
   }
 
   report.groups = groups;
