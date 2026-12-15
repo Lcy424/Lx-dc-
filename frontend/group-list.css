@@ -20,7 +20,7 @@
   align-items: start;
   padding: 10px 12px 10px 9px;
   border-left: 3px solid transparent;
-  border-bottom: 1px solid #e6eef2;
+  border-bottom: 1px solid #e1e9ec;
   background: #ffffff;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
@@ -86,7 +86,9 @@
 .group-reading .group-reading-note.is-caution .group-reading-note-label { color: #8a5416; }
 .group-reading .group-reading-note.is-next .group-reading-note-label { color: #145369; }
 .group-reading .group-reading-excerpt { margin-top: 6px; }
-.group-reading .group-reading-excerpt-toggle { display: inline-block; font-size: 12px; color: #145369; cursor: pointer; user-select: none; }
+.group-reading .group-reading-excerpt-toggle { font-size: 13px; color: #345669; cursor: pointer; overflow-wrap: anywhere; }
+.group-reading .group-reading-caution { margin-left: 8px; color: #925715; font-size: 12px; }
+.group-reading .group-reading-btn.is-log { margin-top: 8px; }
 .group-reading .group-reading-excerpt-toggle:hover { text-decoration: underline; }
 .group-reading .group-reading-excerpt-body {
   margin: 5px 0 0;

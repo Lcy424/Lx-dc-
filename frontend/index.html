@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./group-list.css">
   <link rel="stylesheet" href="./groups.css">
+  <link rel="stylesheet" href="./group-timeline.css">
   <link rel="stylesheet" href="./library.css">
   <link rel="stylesheet" href="./series-form.css">
   <link rel="stylesheet" href="./photo.css">
@@ -161,7 +162,7 @@
             <line x1="12" y1="17" x2="12" y2="11"></line>
             <polyline points="9 14 12 11 15 14"></polyline>
           </svg>
-          <span>拖入或选择 PDF</span>
+          <span>拖入 PDF</span>
         </button>
         <div id="pdf-upload-status" class="inline-status" hidden aria-live="polite"></div>
       </div>
@@ -686,9 +687,12 @@
           <strong>本机课题</strong>
           <button type="button" id="group-refresh" class="link-btn">刷新</button>
         </div>
-        <input id="group-find" type="search" class="input" aria-label="搜索全组文献与经验" placeholder="查论文、成员或经验" maxlength="100">
+        <input id="group-find" type="search" class="input" aria-label="搜索全组文献与经验" placeholder="全组检索" maxlength="100">
         <div class="group-tools group-shortcuts">
-          <button type="button" id="group-pending" class="link-btn" aria-pressed="false">全组待接手</button>
+          <button type="button" id="group-pending" class="link-btn" aria-pressed="false">待接手</button>
+          <button type="button" id="group-unresolved" class="link-btn" aria-pressed="false">待跟进</button>
+          <button type="button" id="group-experience" class="link-btn" aria-pressed="false">全组经验</button>
+          <button type="button" id="group-failures" class="link-btn" aria-pressed="false">失败记录</button>
           <button type="button" id="group-cautions" class="link-btn" aria-pressed="false">注意事项</button>
         </div>
         <nav id="group-projects" aria-label="切换课题"></nav>
@@ -708,14 +712,13 @@
         </div>
         <div id="group-welcome" hidden>
           <div class="group-welcome-body">
-            <span class="group-eyebrow">课题交接</span>
-            <h3>让下一位成员知道从哪篇读起</h3>
-            <p>把关键原文、前人的经验和待办放在一起，带到另一台电脑继续做。</p>
+            <h3>课题组文献库</h3>
+            <p>整理文献、研究历程与实验经验。</p>
             <div class="group-tools">
-              <button type="button" id="group-try" class="btn btn-primary">试用离线示例</button>
-              <button type="button" id="group-start" class="btn btn-secondary">从本机文献开始</button>
+              <button type="button" id="group-try" class="btn btn-primary">查看示例</button>
+              <button type="button" id="group-start" class="btn btn-secondary">新建课题</button>
             </div>
-            <small>无需联网或配置 AI。示例只使用模拟文献，确认导入后写入本机。</small>
+            <small>模拟资料，确认后导入本机。</small>
           </div>
         </div>
         <div id="group-current" hidden>
@@ -737,28 +740,47 @@
             <span id="group-progress"></span>
             <progress id="group-meter" aria-label="接手进度"></progress>
           </div>
-          <p id="group-note" hidden></p>
+          <details id="group-message" hidden><summary>交接留言</summary><p id="group-note"></p></details>
           <div id="group-absent" hidden>
             <span id="group-warning"></span>
             <button type="button" class="link-btn" id="group-relink">补入原文</button>
             <input type="file" id="group-original" accept=".pdf,application/pdf" hidden>
           </div>
-          <div class="group-space group-list-head">
-            <h4>阅读顺序</h4>
-            <div class="group-tools">
-              <input id="group-search" type="search" class="input" placeholder="文献、交接人、笔记" aria-label="搜索阅读条目">
-              <select id="group-filter" class="select" aria-label="阅读状态">
-                <option value="all">全部</option>
-                <option value="pending">待接手</option>
-                <option value="checked">已接手</option>
-                <option value="missing">缺原文</option>
-                <option value="todo">有待办</option>
-              </select>
-              <button type="button" id="group-add" class="btn btn-primary btn-sm">＋ 添加文献</button>
-            </div>
+          <div class="group-tabs" role="group" aria-label="课题视图">
+            <button type="button" id="group-tab-reading" aria-pressed="true">阅读清单 <span></span></button>
+            <button type="button" id="group-tab-history" aria-pressed="false">研究历程 <span></span></button>
+            <button type="button" id="group-tab-experience" aria-pressed="false">经验与失败 <span></span></button>
           </div>
-          <div id="group-rows"></div>
-          <p class="group-foot">接手仅代表认领任务，论文证据仍需在工作台核验。</p>
+          <div id="group-reading-view">
+            <div class="group-space group-list-head">
+              <div class="group-tools">
+                <input id="group-search" type="search" class="input" placeholder="文献、交接人、笔记" aria-label="搜索阅读条目">
+                <select id="group-filter" class="select" aria-label="阅读状态">
+                  <option value="all">全部</option>
+                  <option value="pending">待接手</option>
+                  <option value="checked">已接手</option>
+                  <option value="missing">缺原文</option>
+                  <option value="todo">有待办</option>
+                </select>
+                <button type="button" id="group-add" class="btn btn-primary btn-sm">＋ 添加文献</button>
+              </div>
+            </div>
+            <div id="group-rows"></div>
+          </div>
+          <div id="group-records-view" hidden>
+            <div class="group-space group-list-head">
+              <div class="group-tools">
+                <input type="search" id="record-query" class="input" aria-label="搜索本课题的研究记录" placeholder="搜索记录" maxlength="100">
+                <select class="select" id="record-filter" aria-label="记录类型"></select>
+                <button type="button" id="record-open" class="link-btn" aria-pressed="false">待跟进</button>
+              </div>
+              <div class="group-tools">
+                <button type="button" id="record-order" class="link-btn" title="切换时间顺序">最新在前 ↓</button>
+                <button type="button" id="record-new" class="btn btn-primary btn-sm">＋ 记录</button>
+              </div>
+            </div>
+            <div id="group-records"></div>
+          </div>
         </div>
       </section>
     </div>
@@ -813,19 +835,57 @@
       </div>
     </form>
 
+    <form id="record-form" autocomplete="off" hidden>
+      <div class="group-fields">
+        <label>类型<select id="record-kind" class="select"></select></label>
+        <label>日期<input id="record-date" type="date" class="input" min="0001-01-01" max="9999-12-31" required></label>
+      </div>
+      <label>标题<input id="record-title" class="input" maxlength="120" required></label>
+      <label>观察与结果<textarea id="record-observation" class="input" rows="2" maxlength="1000" required></textarea></label>
+      <label>可能原因<textarea id="record-cause" class="input" rows="2" maxlength="600" placeholder="可选，保留尚未证实的判断"></textarea></label>
+      <label>处理与下一步<textarea id="record-action" class="input" rows="2" maxlength="600"></textarea></label>
+      <div class="group-fields">
+        <label>记录人<input id="record-author" class="input" maxlength="64"></label>
+        <label class="group-check" id="record-pending-label"><input type="checkbox" id="record-pending"> 待跟进</label>
+      </div>
+      <details id="record-links">
+        <summary id="record-link-label">关联依据</summary>
+        <div id="record-evidence"></div>
+      </details>
+      <div class="group-space">
+        <button type="button" id="record-remove" class="link-btn">删除记录</button>
+        <button type="submit" id="record-save" class="btn btn-primary">保存记录</button>
+      </div>
+    </form>
+
+    <form id="record-follow-form" autocomplete="off" hidden>
+      <strong id="follow-title"></strong>
+      <div class="group-fields">
+        <label>跟进日期<input id="follow-date" type="date" class="input" max="9999-12-31" required></label>
+        <label>跟进人<input id="follow-author" class="input" maxlength="64"></label>
+      </div>
+      <label>复查结果<textarea id="follow-note" class="input" rows="3" maxlength="600" required></textarea></label>
+      <div class="group-space">
+        <select id="follow-status" class="select" aria-label="跟进状态" required>
+          <option value="">选择状态</option><option value="open">待跟进</option><option value="resolved">已解决</option>
+        </select>
+        <button type="submit" id="follow-save" class="btn btn-primary">追加跟进</button>
+      </div>
+    </form>
+
     <form id="group-preview" hidden>
       <p id="group-preview-title"></p>
       <p id="group-preview-info"></p>
       <ul id="group-preview-list"></ul>
       <p id="group-preview-mode"></p>
-      <p class="group-foot">仅接收可信来源的包。文件校验不能证明发送者身份。</p>
+      <p class="group-foot">仅导入可信来源的交接包。</p>
       <button id="group-confirm" class="btn btn-primary" type="submit">确认导入</button>
     </form>
 
     <form id="group-delivery" hidden>
       <strong id="group-export-title"></strong>
-      <p>随包提供书目、原文摘录、课题笔记、成员和接手状态。请先检查分享范围。</p>
-      <p class="group-foot">不含密钥、个人实验库和其他课题。交接包未加密，上限 512 MiB。</p>
+      <p>含课题成员、阅读清单、摘录及全部研究记录。</p>
+      <p class="group-foot">未加密 · 上限 512 MiB。请核对分享范围。</p>
       <label class="group-check"><input id="group-attach" type="checkbox"> 附上本机已有的 PDF 原文</label>
       <label class="group-check" id="group-rights-label" hidden><input id="group-rights" type="checkbox"> 我有权向接收人分享这些 PDF</label>
       <button class="btn btn-primary" id="group-download" type="submit">下载 ZIP</button>
@@ -841,7 +901,7 @@
     </header>
     <div class="settings-content">
       <h2 id="ai-settings-title">AI 配置</h2>
-      <p>仅在这个标签页使用，刷新或关闭后自动清除。配置时不会向服务商发送任何内容。</p>
+      <p>仅当前标签页有效，刷新或关闭后清除。</p>
       <div id="ai-settings-status" role="status"></div>
       <button type="button" id="ai-settings-retry" class="btn btn-secondary" hidden>重新加载</button>
       <form id="ai-settings-form" novalidate autocomplete="off" hidden>
@@ -951,7 +1011,7 @@
             </span>
           </label>
 
-          <p class="ai-consent-note">请确认可分享所选页和整理后的要求。服务商可能收费。</p>
+          <p class="ai-consent-note">仅发送可分享的内容，服务商可能收费。</p>
 
           <div id="ai-parse-error" class="form-error" role="alert" hidden></div>
         </form>
@@ -1050,6 +1110,8 @@
   <script defer src="./method-table.js"></script>
   <script defer src="./methods.js"></script>
   <script defer src="./group-list.js"></script>
+  <script defer src="./group-timeline.js"></script>
+  <script defer src="./group-records.js"></script>
   <script defer src="./groups.js"></script>
   <script defer src="./app.js"></script>
 </body>

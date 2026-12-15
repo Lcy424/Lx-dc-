@@ -280,7 +280,11 @@
     if (state.selectedRunId) params.set('run', state.selectedRunId);
     if (state.selectedPlotId) params.set('plot', state.selectedPlotId);
     const groupId = global.GroupLibrary?.active();
-    if (groupId) params.set('group', groupId);
+    if (groupId) {
+      params.set('group', groupId);
+      const pane = global.GroupLibrary.activeView();
+      if (pane !== 'reading') params.set('groupView', pane);
+    }
     if (document.getElementById('ai-settings-page').open) params.set('settings', 'ai');
     var nextHash = '#' + params.toString();
     if (global.location.hash !== nextHash) {
@@ -294,7 +298,7 @@
   function followPaperLink() {
     const view = new URLSearchParams(global.location.hash.slice(1));
     if (view.has('group')) {
-      global.GroupLibrary.open(view.get('group') === 'library' ? null : view.get('group'));
+      global.GroupLibrary.open(view.get('group') === 'library' ? null : view.get('group'), view.get('groupView'));
       return;
     }
     if (view.get('settings') === 'ai') {
@@ -3647,7 +3651,7 @@
     loadPapersAndInit(true).then(() => {
       if (initial.has('group')) {
         const id = initial.get('group');
-        global.GroupLibrary.open(id === 'library' ? null : id);
+        global.GroupLibrary.open(id === 'library' ? null : id, initial.get('groupView'));
       } else if (initial.get('settings') === 'ai') global.Paper2LabAI.openSettings();
     });
   }

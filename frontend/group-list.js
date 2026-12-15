@@ -64,27 +64,30 @@
     const to = clean(row.successor);
     if (from || to) {
       const ho = el('span', 'group-reading-handover');
-      ho.append(el('span', 'group-reading-meta-k', '交接'), document.createTextNode((from || '未指定') + ' → ' + (to || '待接手')));
+      ho.append(document.createTextNode((from || '未指定') + ' → ' + (to || '待接手')));
       meta.append(ho);
     }
     if (meta.childNodes.length) main.append(meta);
 
+    const details = el('details', 'group-reading-excerpt');
+    const summary = el('summary', 'group-reading-excerpt-toggle', clean(row.why) || '查看摘录');
+    if (row.caution) summary.append(el('span', 'group-reading-caution', '注意'));
+    details.append(summary);
     const notes = el('div', 'group-reading-notes');
-    [['阅读理由', row.why, 'is-why'], ['注意事项', row.caution, 'is-caution'], ['下一步', row.next, 'is-next']].forEach(([label, val, mod]) => {
+    [['注意事项', row.caution, 'is-caution'], ['下一步', row.next, 'is-next']].forEach(([label, val, mod]) => {
       const text = clean(val);
       if (!text) return;
       const box = el('div', 'group-reading-note ' + mod);
       box.append(el('span', 'group-reading-note-label', label), el('span', 'group-reading-note-text', text));
       notes.append(box);
     });
-    if (notes.childNodes.length) main.append(notes);
-
-    const excerptText = clean(row.excerpt);
-    if (excerptText) {
-      const details = el('details', 'group-reading-excerpt');
-      details.append(el('summary', 'group-reading-excerpt-toggle', '原文摘录'), el('blockquote', 'group-reading-excerpt-body', excerptText));
-      main.append(details);
-    }
+    if (notes.childNodes.length) details.append(notes);
+    if (clean(row.excerpt)) details.append(el('blockquote', 'group-reading-excerpt-body', row.excerpt));
+    if (!opts.readonly && opts.onRecord) details.append(
+      makeBtn('record','＋ 研究记录','group-reading-btn is-log',false,'引用该条目建立研究记录',() => fire(opts.onRecord,id))
+    );
+    if (details.childElementCount > 1) main.append(details);
+    else main.append(el('div', 'group-reading-excerpt', clean(row.why)));
 
     const actions = el('div', 'group-reading-actions');
     const pageNum = Math.floor(Number(row.page));
@@ -102,6 +105,7 @@
     cb.dataset.action = 'accept';
     cb.checked = checked;
     cb.disabled = Boolean(opts.readonly);
+    accept.title = '认领阅读任务，文献证据另行核验';
     if (checked && row.accepted_at) accept.title = '接手时间 ' + new Date(row.accepted_at).toLocaleString('zh-CN');
     cb.addEventListener('change', () => {
       fire(opts.onAccept, id, cb.checked);

@@ -8,7 +8,7 @@
   const projectForm = $('group-project-form');
   const entryForm = $('group-entry-form');
   const uuid = () => crypto.randomUUID().replaceAll('-', '');
-  let bridge, current, editor, delivery;
+  let bridge, current, editor, delivery, journal;
   let projects = [];
   let papers = [];
   let busy = false;
@@ -79,14 +79,22 @@
   let searchToken = 0;
   let searchTimer;
   let mode = 'all';
+  const shortcuts = {
+    pending: ['group-pending', '全组待接手'], caution: ['group-cautions', '注意事项'],
+    unresolved: ['group-unresolved', '待跟进'], experience: ['group-experience', '全组经验'],
+    failure: ['group-failures', '失败记录']
+  };
+
+  function highlightMode() {
+    for (const [key,[id]] of Object.entries(shortcuts)) $(id).setAttribute('aria-pressed', String(mode === key));
+  }
 
   function closeSearch() {
     searchToken++;
     clearTimeout(searchTimer);
     $('group-find').value = '';
     mode = 'all';
-    $('group-pending').setAttribute('aria-pressed', 'false');
-    $('group-cautions').setAttribute('aria-pressed', 'false');
+    highlightMode();
     $('group-results').hidden = true;
     $('group-current').hidden = !current;
     $('group-welcome').hidden = Boolean(current);
@@ -94,8 +102,7 @@
 
   function search(next) {
     mode = next;
-    $('group-pending').setAttribute('aria-pressed', String(mode === 'pending'));
-    $('group-cautions').setAttribute('aria-pressed', String(mode === 'caution'));
+    highlightMode();
     const text = $('group-find').value.trim();
     if (!text && mode === 'all') return closeSearch();
     const token = ++searchToken;
@@ -110,7 +117,7 @@
       try {
         const {results, limited} = await request('search', {text, mode});
         if (token !== searchToken || !page.open) return;
-        const title = {pending:'全组待接手', caution:'注意事项', all:'全组检索'}[mode];
+        const title = shortcuts[mode]?.[1] || '全组检索';
         $('group-matches').textContent = title + ' · ' + (limited ? '前 80 条，请缩小范围' : results.length + ' 条');
         if (!results.length) hits.textContent = '未找到符合条件的记录。';
         for (const hit of results) {
@@ -118,9 +125,9 @@
           button.type = 'button';
           const where = document.createElement('small');
           where.textContent = [hit.archived ? '已归档' : '', hit.name, hit.page ? '第 ' + hit.page + ' 页' : '',
-            hit.successor, hit.entry ? (hit.checked ? '已接手' : '待接手') : ''].filter(Boolean).join(' · ');
+            hit.date, hit.kind, hit.status, hit.author, hit.successor, hit.entry ? (hit.checked ? '已接手' : '待接手') : ''].filter(Boolean).join(' · ');
           button.append(where);
-          if (hit.entry) {
+          if (hit.entry || hit.record) {
             const title = document.createElement('strong');
             title.textContent = (hit.demo ? '[模拟] ' : '') + hit.title;
             button.append(title);
@@ -131,6 +138,7 @@
           button.append(detail);
           button.addEventListener('click', () => run(async () => {
             await selectProject(hit.id);
+            if (hit.record) journal.show(next === 'experience' || next === 'failure' ? 'experience' : 'history', hit.record);
             if (hit.entry) focusRow(hit.entry, 'open');
           }));
           hits.append(button);
@@ -155,7 +163,7 @@
       const title = document.createElement('strong');
       title.textContent = p.name;
       const meta = document.createElement('small');
-      meta.textContent = p.count + ' 项 · ' + (p.successor || '待分配') + (p.provenance.startsWith('导入副本') ? ' · 副本' : '');
+      meta.textContent = p.count + ' 项 · ' + (p.record_count || 0) + ' 条记录' + (p.successor ? ' · ' + p.successor : '') + (p.provenance.startsWith('导入副本') ? ' · 副本' : '');
       button.append(title, meta);
       button.addEventListener('click', () => run(() => selectProject(p.id)));
       (p.archived ? archived : active).append(button);
@@ -163,6 +171,12 @@
     $('group-archive-list').hidden = !archived.childElementCount;
     if (current?.archived) $('group-archive-list').open = true;
     if (!active.childElementCount) active.textContent = '暂无进行中的课题';
+  }
+
+  async function openSource(id) {
+    const item = current.project.entries.find(row => row.id === id);
+    await bridge.openPaper(item.paper_id, item.page, current.unmatched.includes(id) ? '' : item.excerpt);
+    page.close();
   }
 
   function renderRows() {
@@ -189,11 +203,8 @@
     const find = id => entries.find(item => item.id === id);
     global.GroupReading.render($('group-rows'), rows, {
       canMove: !filtered && !archived, readonly: archived, filtered,
-      onOpen: id => run(async () => {
-        const item = find(id);
-        await bridge.openPaper(item.paper_id, item.page, unmatched.includes(id) ? '' : item.excerpt);
-        page.close();
-      }),
+      onOpen: id => run(() => openSource(id)),
+      onRecord: id => run(() => journal.fromEntry(id)),
       onEdit: id => run(() => editEntry(find(id))),
       onMove: (id, delta) => run(async () => {
         const next = structuredClone(project);
@@ -213,6 +224,7 @@
   }
 
   function focusRow(id, actionName) {
+    if ($('group-reading-view').hidden) journal.show('reading');
     const row = $('group-rows').querySelector('[data-entry-id="' + id + '"]');
     row?.querySelector('[data-action="' + actionName + '"]')?.focus({preventScroll: true});
     row?.scrollIntoView({block: 'nearest'});
@@ -235,7 +247,7 @@
     $('group-progress').textContent = Object.keys(sources).length + ' 篇文献 · 已接手 ' + accepted + ' / ' + count;
     $('group-meter').max = count || 1;
     $('group-meter').value = accepted;
-    $('group-note').hidden = !project.note;
+    $('group-message').hidden = !project.note;
     $('group-note').textContent = project.note;
     $('group-absent').hidden = !(missing.length || unmatched.length);
     $('group-warning').textContent = [
@@ -246,6 +258,7 @@
     $('group-restore').hidden = !archived;
     $('group-edit').hidden = $('group-add').hidden = Boolean(archived);
     renderRows();
+    journal.display();
   }
 
   function resetFilter() {
@@ -268,11 +281,12 @@
     if (id && selected?.id !== id) status('此课题不在本机，请先导入交接包。', true);
   }
 
-  async function open(id, reading) {
+  async function open(id, reading, pane) {
     if (!page.open) page.showModal();
     $('group-back').textContent = $('ai-dialog').open ? '← 返回解析' : '← 返回工作台';
     $('group-find').value = '';
     await refresh(id || current?.project.id);
+    if (pane && current) journal.show(pane);
     if (!reading) return;
     if (!current || current.archived) editProject(true, reading);
     else await editEntry(null, reading);
@@ -422,6 +436,9 @@
     if (row.excerpt && text !== undefined && !text.includes(row.excerpt)) {
       throw new Error('未找到完全匹配的原句，请从「原文依据」选取，或只保留页码。');
     }
+    if (item && journal.linked(item.id) && (row.page !== item.page || row.excerpt !== item.excerpt)) {
+      throw new Error('已有研究记录引用该原文，请先解除关联或新增条目。');
+    }
     if (origin === 'reading' && !row.excerpt) throw new Error('研读要点需要保留原文依据。');
     const project = structuredClone(dest.project);
     if (item) project.entries[project.entries.findIndex(r => r.id === item.id)] = row;
@@ -432,6 +449,7 @@
   }
 
   async function removeEntry() {
+    if (journal.linked(editor.item.id)) throw new Error('请先在研究记录中解除该条目的关联。');
     if (!global.confirm('从课题移除此条阅读任务和交接备注？文献库里的 PDF 会保留。')) return;
     const project = structuredClone(current.project);
     project.entries = project.entries.filter(item => item.id !== editor.item.id);
@@ -455,7 +473,8 @@
     const count = Object.keys(current.sources).length;
     const present = count - current.missing.length;
     $('group-attach').disabled = !present;
-    $('group-export-title').textContent = current.project.name + ' · ' + present + ' / ' + count + ' 篇原文在本机';
+    $('group-export-title').textContent = current.project.name + ' · ' + present + ' / ' + count +
+      ' 篇原文 · ' + (current.project.records?.length || 0) + ' 条记录';
     showForm($('group-delivery'), '导出交接包');
   }
 
@@ -479,7 +498,7 @@
     delivery = {file, digest: draft.digest};
     $('group-preview-title').textContent = draft.name;
     $('group-preview-info').textContent = [draft.goal, (draft.lead || '待指定') + ' → ' +
-      (draft.successor || '待指定') + ' · ' + draft.count + ' 个阅读任务'].filter(Boolean).join('\n');
+      (draft.successor || '待指定') + ' · ' + draft.count + ' 项阅读', draft.record_count ? draft.record_count + ' 条研究记录 · ' + draft.unresolved + ' 项待跟进' : ''].filter(Boolean).join('\n');
     const list = $('group-preview-list');
     list.replaceChildren();
     for (const source of draft.sources) {
@@ -530,6 +549,7 @@
 
   function init(host) {
     bridge = host;
+    journal = global.GroupRecords.create({read:() => current, persist, run, on, form, showForm, uuid, openSource, syncUrl:bridge.syncUrl});
     for (const modal of [page, action]) {
       modal.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
     }
@@ -555,8 +575,7 @@
     form('group-entry-form', saveEntry);
     on('entry-remove', removeEntry);
     $('group-find').addEventListener('input', () => search(mode));
-    on('group-pending', () => search(mode === 'pending' ? 'all' : 'pending'));
-    on('group-cautions', () => search(mode === 'caution' ? 'all' : 'caution'));
+    for (const [key,[id]] of Object.entries(shortcuts)) on(id, () => search(mode === key ? 'all' : key));
     on('group-search-close', closeSearch);
     $('group-search').addEventListener('input', renderRows);
     $('group-filter').addEventListener('change', renderRows);
@@ -601,7 +620,8 @@
   }
 
   global.GroupLibrary = {
-    init, open: id => run(() => open(id)),
+    init, open: (id, pane) => run(() => open(id, null, pane)),
+    activeView: () => page.open && current ? journal.active() : 'reading',
     active: () => page.open ? current?.project.id || 'library' : '',
     addReading: (paper, note) => run(() => open(null, {paper, note})),
     anchors: (paper, number, excerpt) => request('locate', {paper_id: paper, page: number, excerpt})
