@@ -1,7 +1,8 @@
 (function (global) {
   'use strict';
 
-  var MAX_PDF_BYTES = 12 * 1024 * 1024; // 12 MiB
+  var MAX_PDF_MIB = 256;
+  var MAX_PDF_BYTES = MAX_PDF_MIB * 1024 * 1024;
   var MAX_CSV_BYTES = 2 * 1024 * 1024;  // 2 MiB
   var MAX_CSV_ROWS = 10000;
 
@@ -277,7 +278,7 @@
       return '所选 PDF 文件为空，请检查文件内容。';
     }
     if (file.size > MAX_PDF_BYTES) {
-      return 'PDF 文件大小为 ' + formatBytes(file.size) + '，超出 12 MiB 上限。';
+      return 'PDF 文件大小为 ' + formatBytes(file.size) + '，超出 ' + MAX_PDF_MIB + ' MiB 上限。';
     }
     return null;
   }

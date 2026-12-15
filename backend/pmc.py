@@ -7,8 +7,14 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree
 
 from .catalog import PMCID, clean_text, summaries
-from .literature import MAX_PDF_BYTES
-from .online_http import DOWNLOAD_TIMEOUT, PMC_FILES, OnlineError, get, metadata
+from .online_http import (
+    DOWNLOAD_TIMEOUT,
+    MAX_PDF_DOWNLOAD_BYTES,
+    PMC_FILES,
+    OnlineError,
+    get,
+    metadata,
+)
 
 
 @dataclass
@@ -63,7 +69,7 @@ def download(pmcid: str) -> Download:
     checksum = re.fullmatch(reference + r"\?md5=([a-fA-F0-9]{32})", str(record.get("pdf_url", "")))
     if not checksum:
         raise OnlineError("PMC 未提供可核对的开放 PDF，请打开原文查看。")
-    pdf = get(PMC_FILES, path, limit=MAX_PDF_BYTES, timeout=DOWNLOAD_TIMEOUT)
+    pdf = get(PMC_FILES, path, limit=MAX_PDF_DOWNLOAD_BYTES, timeout=DOWNLOAD_TIMEOUT)
     if (
         not pdf.startswith(b"%PDF-")
         or md5(pdf, usedforsecurity=False).hexdigest() != checksum[1].lower()

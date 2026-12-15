@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from reportlab.pdfgen.canvas import Canvas
 
+from backend import main
 from backend.literature import MAX_PDF_BYTES
 from backend.main import create_app
 from backend.measurements import MAX_CSV_BYTES, parse_csv
@@ -223,7 +224,7 @@ def test_reject_invalid_input_without_changes(client):
     assert review(client, "unknown").status_code == 404
     assert (
         client.post(
-            "/api/papers", files={"file": ("large.pdf", b"x" * (MAX_PDF_BYTES + 1))}
+            "/api/papers", headers={"Content-Length": str(MAX_PDF_BYTES + 65537)}
         ).status_code
         == 413
     )
@@ -285,3 +286,20 @@ def test_pdf_table_positions_survive_import_and_restart(database):
         manual = session.post(url + "/parameters", json=body)
         assert manual.status_code == 200
         assert manual.json()["evidence"] == [row]
+
+
+def test_local_pdf_import_limit_is_inclusive_and_checked_on_file_size(client, monkeypatch):
+    assert MAX_PDF_BYTES == 256 * 1024**2
+    buf = BytesIO()
+    pdf = Canvas(buf, invariant=1)
+    pdf.drawString(100, 500, "Calibrated optical sensor.")
+    pdf.save()
+    data = buf.getvalue()
+    # Exercise the exact limit and +1 byte without allocating hundreds of MiB in CI.
+    monkeypatch.setattr(main, "MAX_PDF_BYTES", len(data))
+    r = client.post("/api/papers", files={"file": ("at-limit.pdf", data)})
+    assert r.status_code == 200
+    assert client.get(r.json()["storage_ref"]).content == data
+    r = client.post("/api/papers", files={"file": ("over-limit.pdf", data + b" ")})
+    assert r.status_code == 413
+    assert len(client.get("/api/papers").json()) == 2

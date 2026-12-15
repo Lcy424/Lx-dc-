@@ -28,6 +28,7 @@ EEP = "www.ecol-env-prot.com"
 BTR = "www.build-tech-res.com"
 OJS_FILES = (FRONT, VISER, OMNI, GMSM, EEP, BTR)
 MAX_METADATA = 1024 * 1024
+MAX_PDF_DOWNLOAD_BYTES = 12 * 1024**2
 SEARCH_TIMEOUT = 12
 DOWNLOAD_TIMEOUT = 40  # Connection or idle socket timeout, not the entire transfer.
 MAX_TRANSFER_SECONDS = 180

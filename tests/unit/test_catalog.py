@@ -7,7 +7,6 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from backend import catalog, online_http, pmc
-from backend.literature import MAX_PDF_BYTES
 from backend.online_http import CROSSREF, NCBI, PMC_FILES, OnlineError
 
 
@@ -165,7 +164,7 @@ def files(monkeypatch):
             assert parse_qs(urlsplit(path).query)["prefix"] == ["PMC42."]
             return state["listing"]
         assert path == "/PMC42.12/PMC42.12.pdf"
-        assert kwargs["limit"] == MAX_PDF_BYTES
+        assert kwargs["limit"] == 12 * 1024**2
         return state["pdf"]
 
     def meta(host, path):

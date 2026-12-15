@@ -14,7 +14,7 @@ from .pdf_text import page_text
 from .tables import MAX_LINE, Reading, selected_cell, table_readings
 from .units import MEASUREMENT, UNIT_END, UNITS, value_key
 
-MAX_PDF_BYTES = 12 * 1024**2
+MAX_PDF_BYTES = 256 * 1024**2
 MAX_PAGES = 100
 MAX_CHARS = 1_000_000
 MAX_CANDIDATES = 200

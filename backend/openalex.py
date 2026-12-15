@@ -7,7 +7,6 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from . import online_http as http
 from .catalog import Entry, clean_text, parse_doi
-from .literature import MAX_PDF_BYTES
 
 WORK = r"W[1-9][0-9]{0,14}"
 _FIELDS = (
@@ -66,7 +65,9 @@ class Article:
     def fetch(self):
         if not self.file:
             raise http.Missing("未找到可核验的开放文件，请打开原文。")
-        data = http.get(*self.file, limit=MAX_PDF_BYTES, timeout=http.DOWNLOAD_TIMEOUT)
+        data = http.get(
+            *self.file, limit=http.MAX_PDF_DOWNLOAD_BYTES, timeout=http.DOWNLOAD_TIMEOUT
+        )
         if not data.startswith(b"%PDF-"):
             raise http.OnlineError("期刊未返回有效 PDF，请打开原文查看。")
         return data

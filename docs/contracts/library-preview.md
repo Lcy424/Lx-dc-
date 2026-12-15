@@ -31,7 +31,7 @@
 
 1. 仅访问固定 HTTPS 主机。PMC 和 Crossref 的题录来自 `eutils.ncbi.nlm.nih.gov`、`api.crossref.org`。PMC 从 `pmc-oa-opendata.s3.amazonaws.com` 读取最新开放版本，按状态、对象名和来源提供的 MD5 验证传输完整性。arXiv 只从 `export.arxiv.org` 和 `arxiv.org` 读取官方记录和文件。
 2. OpenAlex 的期刊链接由本机拆分并按允许的主机、路径和参数重新构造。支持《发光学报》《遥感学报》、高教社期刊平台、上海有机所期刊以及部分采用 OJS 的期刊。具体范围见 [publisher_file](../../backend/openalex.py) 和[主机清单](../../backend/online_http.py)。只允许高教社期刊站向指定文件站的一次 PDF 跳转，仅取固定格式的文件名，丢弃查询参数。其他跳转均拒绝。
-3. 沿用本地 PDF 解析限制。最多 12 MiB、100 页，未加密且有可提取文字。新增下载来源还会在写入前比对首页题名或 DOI，无法确认时停止。原文件、原文页和待核验参数一起写入。同一文件重复导入沿用原记录，保留核验、实验和图表。不同字节的文件可能生成不同记录。
+3. 联网下载单文件最多 12 MiB（本地上传为 256 MiB），最多 100 页，未加密且有可提取文字。新增下载来源还会在写入前比对首页题名或 DOI，无法确认时停止。原文件、原文页和待核验参数一起写入。同一文件重复导入沿用原记录，保留核验、实验和图表。不同字节的文件可能生成不同记录。
 4. 编辑检索词或关窗会停止等待，已经发出的服务端请求可能仍在运行。下载中关窗后继续入库，工作台保留当前位置。请保持本机服务运行。
 
 单个服务进程同时最多处理一个搜索和一个下载。按来源串行限速，参考 [NCBI](https://www.ncbi.nlm.nih.gov/sites/books/NBK25499/)、[Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/) 和 [arXiv](https://info.arxiv.org/help/api/tou.html) 的访问指引。单次题录请求上限 1 MiB、12 秒。PDF 网络连接和读取停顿超时为 40 秒，文件传输另设 180 秒总时限。在读取数据块前后检查总时长。遇到限流或失败不自动重试。

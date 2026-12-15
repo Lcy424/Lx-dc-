@@ -30,7 +30,7 @@
 
 `{paper_id, title, authors: string[], year: number|null, storage_ref, status: "parsed", is_demo: boolean, page_count: number}`
 
-`storage_ref` 是原 PDF 地址。详情中每页为 `{page: number, text, image_url}`。首次启动生成的模拟 PDF 在第 2 页包含 Figure 1。单文件最多 12 MiB、100 页、100 万个 PDF 文字字符。加密或完全没有文字层的文件会被拒绝。
+`storage_ref` 是原 PDF 地址。详情中每页为 `{page: number, text, image_url}`。首次启动生成的模拟 PDF 在第 2 页包含 Figure 1。本地单文件最多 256 MiB、100 页、100 万个 PDF 文字字符。加密或完全没有文字层的文件会被拒绝。
 
 ### ParameterEvidence
 

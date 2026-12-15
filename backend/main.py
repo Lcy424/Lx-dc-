@@ -80,6 +80,8 @@ class Experiment(Input):
 
 
 def read_file(file: UploadFile, limit: int) -> bytes:
+    if file.size is not None and file.size > limit:
+        raise HTTPException(413, f"文件超过 {limit // 1024**2} MiB 限制。")
     data = file.file.read(limit + 1)
     if len(data) > limit:
         raise HTTPException(413, f"文件超过 {limit // 1024**2} MiB 限制。")
@@ -105,6 +107,7 @@ def create_app(database: Path | None = None) -> FastAPI:
     app = FastAPI(
         title="Paper2Lab", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None
     )
+    importing = Lock()
     searching = Lock()
     downloading = Lock()
     recognizing = Lock()
@@ -237,7 +240,10 @@ def create_app(database: Path | None = None) -> FastAPI:
     @app.post("/api/papers")
     def import_paper(file: UploadFile):
         name = Path((file.filename or "").replace("\\", "/")).stem
-        return store.import_paper(path, read_file(file, MAX_PDF_BYTES), name)
+        # Serialize before reading spooled uploads so multiple large PDF copies
+        # do not occupy memory at the same time during parsing and SQLite insertion.
+        with importing:
+            return store.import_paper(path, read_file(file, MAX_PDF_BYTES), name)
 
     @app.get("/api/papers/{paper_id}")
     def detail(paper_id: str):
