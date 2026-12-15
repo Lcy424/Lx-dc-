@@ -130,10 +130,11 @@ def exercise(page, other, urls, folder):
     expect(loc("#ai-profile option").first).to_contain_text("人文社科")
     loc(".ai-purpose-prompt-summary").click()
     prompt = loc(".ai-purpose-prompt-pre")
-    expect(prompt).to_have_text(ai_client.system_prompt("humanities"))
+    expect(prompt).to_have_text(ai_client.system_prompt("humanities", "literature"))
     loc("#ai-profile").select_option("science")
     expect(prompt).to_have_text(ai_client.system_prompt("science"))
     loc("#ai-profile").select_option("humanities")
+    expect(prompt).to_have_text(ai_client.system_prompt("humanities"))
     loc(".ai-purpose-prompt-summary").click()
     with patch.object(ai_client, "extract", model):
         loc("#ai-submit").click()

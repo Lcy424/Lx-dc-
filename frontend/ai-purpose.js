@@ -98,49 +98,80 @@
     promptBody.append(promptPre);
     promptDetails.append(promptSummary, promptBody);
 
-    const subject = createEl('label', 'ai-subject', '研读视角');
+    const subject = createEl('div', 'ai-subject');
+    const label = createEl('label', '', '学科');
     const profile = createEl('select', 'select');
+    const local = createEl('button', 'btn btn-secondary btn-sm', '本机查线索');
+    const names = {humanities: '人文社科', science: '理工科'};
     profile.id = 'ai-profile';
-    profile.append(new Option('自动建议', 'auto'), new Option('人文社科', 'humanities'), new Option('理工科', 'science'));
-    let suggested = 'humanities';
-    subject.hidden = true;
-    subject.append(profile);
+    label.htmlFor = profile.id;
+    local.type = 'button';
+    local.id = 'ai-local-clues';
+    local.addEventListener('click', () => options.onLocal());
+    subject.append(label, profile, local);
+    let catalog = {};
+    let suggested = {id: '', family: 'humanities', terms: []};
+    let contextKey = '';
+    let valid = false;
     profile.addEventListener('change', () => {
-      syncPrompt();
+      syncView();
       if (onChange) onChange(value());
     });
 
-    // A local suggestion only. The researcher can always override an ambiguous title or excerpt.
-    function setContext(title, pages) {
-      if (current !== 'reading') return;
-      const text = title + ' ' + pages.slice(0, 4).map(entry => entry.text.slice(0, 3000)).join(' ');
-      const human = text.match(/詩|诗|译|譯|文學|文学|史料|史學|历史|檔案|档案|社會|社会|儒家|叙事|哲学|法制|研究史|文本|话语|访谈|制度|histori\w*|philosoph\w*|poetry|literar\w*|translation|fiction|narrative|confuc\w*|housing|interviews?/gi);
-      const lab = text.match(/测量|温度|材料|光谱|试剂|制备|装置|实验|电压|电流|浓度|误差|晶体|\b(?:nm|mm|kg|mV|MPa|GHz)\b|[°℃]|measurements?|laboratory|instruments?|spectr\w*|experiment\w*|temperature|gravim\w*|uncertaint\w*|satellite|radiation/gi);
-      suggested = (lab?.length || 0) > (human?.length || 0) ? 'science' : 'humanities';
-      profile.options[0].textContent = '自动建议 · ' + (suggested === 'science' ? '理工科' : '人文社科');
-      syncPrompt();
+    function choices() {
+      const reading = current === 'reading';
+      const previous = profile.value;
+      profile.replaceChildren(new Option('自动建议', 'auto'));
+      if (!reading) profile.append(new Option('通用', 'general'));
+      for (const [family, name] of Object.entries(names)) {
+        const group = document.createElement('optgroup');
+        group.label = name;
+        if (reading) group.append(new Option(name + ' · 通用', family));
+        for (const [key, field] of Object.entries(catalog)) {
+          if (field.family === family) group.append(new Option(field.name, key));
+        }
+        profile.append(group);
+      }
+      profile.value = catalog[previous] ? previous : 'auto';
+    }
+
+    function discipline() {
+      if (profile.value === 'auto') return suggested.id;
+      return catalog[profile.value] ? profile.value : '';
+    }
+
+    function setContext(title, pages, isValid) {
+      valid = isValid;
+      const key = isValid ? title + ':' + pages[0]?.page + ':' + pages.length : '';
+      if (!key || key !== contextKey) {
+        suggested = global.AiReading.suggest(catalog, title, valid ? pages : []);
+        contextKey = key;
+      }
+      syncView();
     }
 
     container.append(fieldset, subject, noteEl, promptDetails);
     root.replaceChildren(container);
 
-    function syncPrompt() {
-      const text = promptMap[value()];
-      if (typeof text === 'string' && text.length > 0) {
-        promptPre.textContent = text;
-        promptDetails.hidden = false;
-      } else {
-        promptPre.textContent = '';
-        promptDetails.open = false;
-        promptDetails.hidden = true;
-      }
+    function syncView() {
+      const reading = current === 'reading';
+      const auto = catalog[suggested.id];
+      const fallback = reading ? names[suggested.family] : '通用';
+      const suffix = auto && reading ? ' · ' + names[auto.family] : '';
+      profile.options[0].textContent = '自动 · ' + (auto?.name || fallback) + suffix;
+      profile.title = profile.value === 'auto' && auto ? '匹配词　' + suggested.terms.slice(0, 4).join('、') : '';
+      local.hidden = !reading;
+      local.disabled = disabled || !valid;
+      const field = catalog[discipline()];
+      noteEl.textContent = field ? field.focus : MODE_MAP[current].note;
+      const base = promptMap[value()];
+      promptPre.textContent = base ? base + (field?.prompt || '') : '';
+      promptDetails.hidden = !base;
+      if (!base) promptDetails.open = false;
     }
 
-    function syncView() {
-      subject.hidden = current !== 'reading';
-      noteEl.textContent = MODE_MAP[current].note;
-      syncPrompt();
-    }
+    choices();
+    syncView();
 
     function handleRadioChange(event) {
       const input = event.target;
@@ -156,6 +187,7 @@
         return;
       }
       current = next;
+      choices();
       syncView();
       if (onChange) {
         onChange(current);
@@ -167,12 +199,15 @@
     }
 
     function value() {
-      return current === 'reading' ? (profile.value === 'auto' ? suggested : profile.value) : current;
+      if (current !== 'reading') return current;
+      return catalog[discipline()]?.family || (names[profile.value] ? profile.value : suggested.family);
     }
 
     function reset(next = DEFAULT_MODE) {
       current = next;
       profile.value = 'auto';
+      contextKey = '';
+      choices();
       for (const mode of MODES) {
         inputs[mode.key].checked = mode.key === current;
       }
@@ -184,13 +219,17 @@
       disabled = Boolean(flag);
       fieldset.disabled = disabled;
       profile.disabled = disabled;
+      local.disabled = disabled || !valid;
       for (const mode of MODES) {
         inputs[mode.key].disabled = disabled;
       }
       container.classList.toggle('is-disabled', disabled);
     }
 
-    function setPrompts(prompts) {
+    function setPrompts(prompts, fields) {
+      catalog = fields || {};
+      contextKey = '';
+      choices();
       const nextMap = Object.create(null);
       if (prompts && typeof prompts === 'object') {
         for (const key of ['extract', 'prelab', 'plot', 'humanities', 'science']) {
@@ -198,11 +237,13 @@
         }
       }
       promptMap = nextMap;
-      syncPrompt();
+      syncView();
     }
 
     return {
       value,
+      discipline,
+      field: () => catalog[discipline()],
       reset,
       setDisabled,
       setContext,

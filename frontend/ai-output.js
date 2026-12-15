@@ -46,7 +46,7 @@
     root.append(open, note, list);
   }
 
-  function plot(root, result) {
+  function plot(root, result, locate) {
     const charts = result.charts;
     if (!charts.length) {
       root.append(node('p', '缺少可配对的表格数据。请选择包含表名、列名、单位和至少两行完整数值的页面。不会从图像估读或补点。'));
@@ -68,6 +68,10 @@
     data.append(summary, table);
     let reversed = false;
     let drawing;
+    const find = button('定位首行', () => {
+      const chart = charts[choose.selectedIndex];
+      if (locate && chart.anchor) locate({page: chart.page, quote: chart.anchor});
+    });
 
     function source(chart) {
       return ['第 ' + chart.page + ' 页', '表 ' + chart.table, chart.group].filter(Boolean).join(' · ');
@@ -75,9 +79,11 @@
 
     function draw() {
       const chart = charts[choose.selectedIndex];
+      find.hidden = !chart.anchor;
       const [x, y] = reversed ? [chart.y, chart.x] : [chart.x, chart.y];
       const points = reversed ? chart.points.map(([a, b]) => [b, a]) : chart.points;
-      label.textContent = source(chart) + ' · ' + points.length + ' 对原值 · 仅预览，未建档';
+      label.textContent = source(chart) + ' · ' + points.length + ' 对原值 · 仅预览，未建档' +
+        (chart.literal_units ? ' · 小写单位沿用原表，请核对' : '');
       drawing = global.Paper2LabPlot.renderPlot(surface, {
         plot_id: result.paperId + '-P' + chart.page + '-T' + chart.table,
         source_figure_ref: source(chart) + ' · 表内行号 ' + chart.rows.join(', '),
@@ -106,50 +112,113 @@
         );
       })
     );
+    if (locate) controls.append(find);
     if (charts.length > 1) root.append(choose);
     root.append(label, surface, controls, data);
     draw();
   }
 
+  function sourceTable(root, result, {sourceCharts, current, locate}) {
+    const section = node('details');
+    section.className = 'ai-source-table';
+    const content = node('div');
+    section.append(node('summary', '原表绘图 · 本机配对'), content);
+    root.append(section);
+    let loading = false;
+    section.addEventListener('toggle', async () => {
+      if (!section.open || !current() || loading || content.querySelector('svg')) return;
+      loading = true;
+      content.textContent = '正在核对表格行…';
+      try {
+        const data = result.sourceData || await sourceCharts();
+        if (!current() || !section.isConnected) return;
+        result.sourceData = data;
+        content.replaceChildren();
+        if (data.limited) content.append(node('p', '仅展示前 ' + data.charts.length + ' 组坐标列，可缩小选页范围。'));
+        plot(content, {...result, charts: data.charts}, item => { if (current()) locate(item); });
+      } catch (_) {
+        content.textContent = '原表读取失败，收起后可重试。';
+      } finally {
+        loading = false;
+      }
+    });
+  }
+
+  function original(item, part, label = '') {
+    const el = node(part === 'quote' ? 'blockquote' : 'small', label);
+    const marks = item.highlights?.[part];
+    if (!Array.isArray(marks) || marks.join('') !== item[part]) el.append(item[part]);
+    else marks.forEach((text, i) => el.append(i % 2 ? node('mark', text) : text));
+    return el;
+  }
+
   function reading(root, result, locate, current, onReading) {
-    if (!result.passages.length) {
-      root.append(node('p', '本次没有可定位的研读要点。可换选正文页。'));
+    if (result.clues?.length) {
+      const clues = node('div');
+      global.AiClues.render(clues, result.clues, {
+        local: result.local,
+        locate: item => { if (current()) locate(item); },
+        save: item => { if (current()) onReading(item); }
+      });
+      root.append(clues);
+    }
+    if (result.local) {
+      if (!result.clues.length && !result.hasTable) root.append(node('p', '未找到原文线索，可改选正文页或学科。'));
       return;
     }
-    root.append(node('p', 'AI 解读 · 请对照原句后再加入课题。'));
+    if (!result.passages.length) {
+      root.append(node('p', '模型未返回可定位的要点。'));
+      return;
+    }
     for (const item of result.passages) {
       const row = node('article');
       row.className = 'ai-reading-note';
       const details = node('details');
-      const summary = node('summary', '第 ' + item.page + ' 页 · 原文依据');
+      const span = item.first === item.last ? item.first : item.first + '–' + item.last;
+      const heading = '原文 · 第 ' + span + ' 行';
+      const summary = node('summary', heading);
+      const side = item.context_side === 'before' ? '上文' : item.context_side === 'after' ? '下文' : '';
+      const message = side ? '请核对' + side + '中的相关内容。'
+        : item.broad ? '引文较长，仅显示原文。' : '量值待核对，仅显示原文。';
+      const explanation = node('p', item.point || message);
       const extend = node('input');
       extend.type = 'checkbox';
       details.append(summary);
-      if (item.before) details.append(node('small', '上文 · ' + item.before.trim()));
-      details.append(node('blockquote', item.quote));
-      if (item.after) details.append(node('small', '下文 · ' + item.after.trim()));
+      if (side) details.open = true;
+      if (item.before) details.append(original(item, 'before', '上文 · '));
+      details.append(original(item, 'quote'));
+      if (item.after) details.append(original(item, 'after', '下文 · '));
       if (item.before || item.after) {
         const label = node('label');
-        label.append(extend, document.createTextNode('定位与保存时包含上下文'));
+        label.append(extend, document.createTextNode(side ? '补入' + side + '并查看解读' : '定位与保存时包含上下文'));
         details.append(label);
         extend.addEventListener('change', () => {
-          summary.textContent = '第 ' + item.page + ' 页 · ' + (extend.checked ? '原文依据与上下文' : '原文依据');
+          summary.textContent = heading + (extend.checked ? '及' + (side || '上下文') : '');
+          if (side) explanation.textContent = extend.checked ? item.context_point : message;
         });
       }
-      const selected = () => extend.checked
-        ? {...item, quote: (item.before || '') + item.quote + (item.after || '')} : item;
-      const message = item.broad ? '引文较长，请精读后自行提炼。' : '请核对原文数字并补写要点。';
-      row.append(node('strong', item.label), node('p', item.point || message), details,
+      const selected = () => {
+        if (!extend.checked) return item;
+        const before = item.context_side === 'after' ? '' : item.before || '';
+        const after = item.context_side === 'before' ? '' : item.after || '';
+        return {...item, point: item.context_point || item.point, quote: before + item.quote + after};
+      };
+      const header = node('header');
+      header.append(node('strong', item.label), node('small', '第 ' + item.page + ' 页'),
         button('定位原句', () => { if (current()) locate(selected()); }),
         button('加入课题', () => { if (current()) onReading(selected()); }));
+      row.append(header, explanation, details);
       root.append(row);
     }
   }
 
-  function render(root, result, {locate, current, onMethods, onReading}) {
+  function render(root, result, actions) {
+    const {locate, current, onMethods, onReading} = actions;
     root.replaceChildren();
     root.hidden = true;
     if (!result) return;
+    root.classList.toggle('ai-reading-view', Boolean(result.reading));
+    if (result.reading && result.hasTable) sourceTable(root, result, actions);
     if (result.reading) reading(root, result, locate, current, onReading);
     else if (result.record.purpose === 'prelab') prelab(root, result, current, onMethods);
     else if (result.record.purpose === 'plot') plot(root, result);

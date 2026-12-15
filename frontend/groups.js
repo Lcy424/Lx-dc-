@@ -366,7 +366,7 @@
       ? 'AI 辅助研读 · 请核对摘录和解读后保存' : '摘录（可留空，仅定位页码）';
   }
 
-  async function loadPaper(key, number, quote = '', origin = 'manual') {
+  async function loadPaper(key, number, quote = '', origin = 'manual', entry = editor) {
     const paper = papers.find(item => item.paper_id === key);
     let steps = [];
     const detail = paper ? await api.getPaperDetail(key) : null;
@@ -382,10 +382,9 @@
         status('操作表暂时不可用，可继续从原文摘录。');
       }
     }
-    editor.detail = detail;
-    editor.steps = steps;
-    editor.origin = origin;
-    editor.paper = key;
+    // The previous dialog's delayed close event may run during the reads above.
+    // Publish the next editor only when it can be shown synchronously.
+    editor = {...entry, detail, steps, origin, paper: key};
     $('entry-paper').value = key;
     $('entry-page').max = paper?.page_count || current.sources[key].pages;
     $('entry-page').value = number || 1;
@@ -400,7 +399,6 @@
     const id = item?.paper_id || reading?.paper || bridge.activePaper() || papers[0]?.paper_id;
     if (!id) throw new Error('请先在工作台导入一篇论文。');
     const pageNumber = item?.page || reading?.note.page || (bridge.activePaper() === id ? bridge.activePage() : 1);
-    editor = {item, reading};
     const available = projects.filter(p => !p.archived);
     $('entry-destination').replaceChildren(...available.map(p => new Option(p.name, p.id)));
     $('entry-destination').value = current.project.id;
@@ -415,7 +413,8 @@
     $('entry-why').value = item?.why || reading?.note.point || '';
     for (const field of ['caution', 'next', 'owner', 'successor']) $('entry-' + field).value = item?.[field] || '';
     updatePeople();
-    await loadPaper(id, pageNumber, item?.excerpt || reading?.note.quote, reading ? 'reading' : item?.origin);
+    const origin = reading && !reading.note.local ? 'reading' : item?.origin;
+    await loadPaper(id, pageNumber, item?.excerpt || reading?.note.quote, origin, {item, reading});
     showForm(entryForm, item ? '编辑阅读条目' : '加入课题');
   }
 

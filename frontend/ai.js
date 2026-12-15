@@ -435,7 +435,7 @@
       gateways.forEach(function (entry) {
         suggestions.appendChild(createEl('option', { text: entry.name, attrs: { value: entry.url } }));
       });
-      purpose.setPrompts(res.payload.prompts);
+      purpose.setPrompts(res.payload.prompts, res.payload.disciplines);
       state.configLoaded = true;
       state.configError = '';
 
@@ -765,7 +765,7 @@
     if (!isCustom || state.trustedUrl !== connection.url) clearTrustHost();
 
     var range = evaluateRange();
-    purpose.setContext(paper?.title || '', range.pageEntries);
+    purpose.setContext(paper?.title || '', range.pageEntries, range.valid);
     guide.setPurpose(purpose.value());
     if (range.valid) {
       els.scopeSummary.textContent = formatRangeLabel(range.startPage, range.endPage) +
@@ -812,9 +812,11 @@
 
     var customBlocked = isCustom && (!urlCheck.valid || !els.trustHost.checked);
     els.submitBtn.hidden = els.parseForm.hidden || state.isParsing;
-    els.submitBtn.textContent = state.parseResult ? '重新解析' : '发送所选页并解析';
-    els.submitBtn.classList.toggle('btn-secondary', Boolean(state.parseResult));
-    els.submitBtn.classList.toggle('btn-primary', !state.parseResult);
+    const hasResult = state.parseResult && !state.parseResult.local;
+    if (hasResult) $('ai-local-clues').hidden = true;
+    els.submitBtn.textContent = hasResult ? '重新解析' : '发送所选页并解析';
+    els.submitBtn.classList.toggle('btn-secondary', Boolean(hasResult));
+    els.submitBtn.classList.toggle('btn-primary', !hasResult);
     els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy ||
       !connection || !range.valid || customBlocked || !guide.ready();
   }
@@ -834,7 +836,7 @@
   // Build on demand. No prompt text, raw responses, URL paths or credentials.
   function downloadUsage() {
     const result = state.parseResult;
-    if (!result || !result.record) return;
+    if (!result || result.local || !result.record) return;
     const record = result.record;
     const count = name => {
       const n = record.usage[name];
@@ -847,6 +849,7 @@
       '接收方  ' + record.host, '请求模型  ' + record.model,
       '文献编号  ' + result.paperId, '选页  ' + formatRangeLabel(result.startPage, result.endPage),
       '解析目的  ' + ({extract:'提取数据', prelab:'预实验报告', plot:'论文绘图', humanities:'人文社科研读', science:'理工研读'})[record.purpose],
+      '学科视角  ' + (record.field || '通用'),
       '解析方式  ' + (record.hasGuide ? '内置规则与人工要求' : '内置规则'),
       result.reading ? '已定位研读要点  ' + result.passages.length + ' 条' :
       record.purpose === 'prelab' ? '原文操作  ' + result.steps.length + ' 步' :
@@ -858,6 +861,10 @@
       '合计  ' + count('total_tokens'),
       '本记录仅描述预览。核验状态请查工作台，实际费用请查服务商账单。'
     ];
+    if (result.reading) {
+      lines.push('仅显示原文  ' + result.passages.filter(row => !row.point).length + ' 条',
+        '引文之外的本机线索  ' + result.clues.length + ' 条（最多列 12 条，不计为 AI 命中）');
+    }
     const file = new Blob(['\uFEFF' + lines.join('\r\n')], {type: 'text/plain;charset=utf-8'});
     const link = document.createElement('a');
     link.href = URL.createObjectURL(file);
@@ -871,6 +878,16 @@
     global.AiOutput.render($('ai-output'), res, {
       locate: handleLocateQuote,
       onReading: note => global.GroupLibrary.addReading(res.paperId, note),
+      sourceCharts: async () => {
+        const reply = await fetchSameOriginJson('/_ai/source-charts', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({paper_id: res.paperId, start_page: res.startPage, end_page: res.endPage})
+        });
+        const data = reply.payload;
+        if (!reply.ok || data?.paper_id !== res.paperId || data.start_page !== res.startPage ||
+            data.end_page !== res.endPage || !Array.isArray(data.charts)) throw new Error();
+        return data;
+      },
       onMethods: async result => {
         await bridge.onMethods(result.paperId, result.steps);
         if (result === state.parseResult) resetAndCloseDialog(false);
@@ -887,6 +904,7 @@
     }
 
     els.resultsSection.hidden = false;
+    $('ai-download-usage').hidden = Boolean(res.local);
     var items = res.items || [];
     var newCards = document.createDocumentFragment();
     var existingList = createEl('div', { className: 'ai-existing-list' });
@@ -900,8 +918,10 @@
     var wasOpen = Boolean(els.resultsList.querySelector('.ai-existing-group[open]'));
 
     var rangeText = formatRangeLabel(res.startPage, res.endPage);
-    if (res.reading) {
-      els.resultsSummary.textContent = rangeText + ' · ' + res.passages.length + ' 条研读要点';
+    if (res.local) {
+      els.resultsSummary.textContent = rangeText + ' · 本机筛选，未发送';
+    } else if (res.reading) {
+      els.resultsSummary.textContent = rangeText + ' · AI 研读 ' + res.passages.length + ' 条，待核对';
     } else if (res.record.purpose === 'prelab') {
       els.resultsSummary.textContent = rangeText + ' · ' + res.steps.length + ' 步操作';
     } else if (items.length === 0) {
@@ -1074,12 +1094,12 @@
     var count = state.selectedIndices.size;
     els.minimizedBar.appendChild(createEl('span', {
       className: 'ai-minimized-text',
-      text: '已定位第 ' + (state.minimizedPage || 1) + ' 页原句'
+      text: '原文 · 第 ' + (state.minimizedPage || 1) + ' 页'
     }));
     els.minimizedBar.appendChild(createEl('button', {
       type: 'button',
       className: 'btn btn-primary btn-xs',
-      text: '返回 AI 结果' + (count > 0 ? '（' + count + '）' : ''),
+      text: (state.parseResult.local ? '返回原文线索' : '返回 AI 结果') + (count > 0 ? '（' + count + '）' : ''),
       onClick: restoreFromMinimized
     }));
     els.minimizedBar.appendChild(createEl('button', {
@@ -1216,6 +1236,25 @@
   // Parse & Save Actions (Explicit User Click Only, No Auto-Retry)
   // =========================================================================
 
+  function showLocalClues() {
+    const paperId = state.activePaperId;
+    if (!state.dialogOpen || state.isParsing || state.isSaving || !isSameActivePaper(paperId)) return;
+    const range = evaluateRange();
+    const mode = purpose.value();
+    if (!range.valid || !['humanities', 'science'].includes(mode)) return;
+    // Local evidence can be read and handed on without a configured model.
+    state.parseResult = {
+      paperId, startPage: range.startPage, endPage: range.endPage,
+      local: true, reading: true, record: {purpose: mode},
+      items: [], passages: [], clues: global.AiReading.clues(range.pageEntries, purpose.field()),
+      demo: Boolean(getContext().paper?.is_demo), hasTable: global.AiReading.hasTable(range.pageEntries)
+    };
+    state.selectedIndices.clear();
+    setInlineError(els.parseError, '');
+    renderDialogAll();
+    els.resultsSection.scrollIntoView({block: 'nearest'});
+  }
+
   async function handleParseSubmit() {
     setInlineError(els.parseError, '');
     setInlineError(els.saveError, '');
@@ -1273,6 +1312,8 @@
       consent: true
     };
     if (purpose.value() !== "extract") payloadObj.purpose = purpose.value();
+    const field = purpose.field();
+    if (field) payloadObj.discipline = purpose.discipline();
     if (guide.instruction()) payloadObj.instruction = guide.instruction();
     var started = Date.now();
     if (isCustom) {
@@ -1351,6 +1392,8 @@
       normalizedItems.push(itemObj);
     }
 
+    const reading = ['humanities', 'science'].includes(payloadObj.purpose);
+    const passages = Array.isArray(data.passages) ? data.passages : [];
     state.parseResult = {
       paperId: reqPaperId,
       startPage: Number(data.start_page) || range.startPage,
@@ -1361,12 +1404,13 @@
         host: isCustom ? urlCheck.host : provider.host,
         model: model,
         purpose: payloadObj.purpose || "extract",
+        field: field?.name,
         hasGuide: Boolean(payloadObj.instruction),
         usage: data.usage || {}
       },
       items: normalizedItems,
-      reading: ['humanities', 'science'].includes(payloadObj.purpose),
-      passages: Array.isArray(data.passages) ? data.passages : [],
+      reading, passages, hasTable: reading && global.AiReading.hasTable(range.pageEntries),
+      clues: reading ? global.AiReading.clues(range.pageEntries, field, passages) : [],
       steps: Array.isArray(data.steps) ? data.steps : [],
       demo: Boolean(ctx.paper.is_demo),
       charts: Array.isArray(data.charts) ? data.charts : [],
@@ -1535,7 +1579,7 @@
   }
 
   function bindEvents() {
-    purpose = global.AiPurpose.mount($('ai-purpose'), {onChange: handleRangeChange});
+    purpose = global.AiPurpose.mount($('ai-purpose'), {onChange: handleRangeChange, onLocal: showLocalClues});
     guide = global.AiGuide.mount($('ai-guide'), {
       onChange: handleRangeChange,
       preview: async function (instruction) {

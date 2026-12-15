@@ -145,11 +145,7 @@
 
 .ai-purpose .ai-purpose-note {
   margin: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--border-subtle, #e6e1d7);
-  border-left: 2.5px solid var(--accent-primary, #145369);
-  border-radius: var(--radius-xs, 4px);
-  background: var(--bg-subtle, #f5f3ee);
+  padding: 1px 0 2px;
   color: var(--ink-secondary, #465663);
   font-size: 0.79rem;
   line-height: 1.45;
@@ -240,3 +236,8 @@
     transition: none;
   }
 }
+
+.ai-purpose .ai-subject { flex-wrap: wrap; gap: 6px 10px; }
+.ai-purpose .ai-subject label { font-size: .85rem; color: var(--ink-muted); }
+.ai-purpose .ai-subject select { flex: 1 1 175px; min-width: 0; }
+.ai-purpose .ai-subject button { margin-left: auto; }
