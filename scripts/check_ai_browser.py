@@ -205,14 +205,43 @@ def check_purposes(page, path, send):
     loc(".ai-purpose-prompt-summary").click()
     send("prelab")
     output = loc("#ai-output")
-    download = output.get_by_role("button", name="下载预实验报告草稿", exact=False)
-    expect(download).to_be_visible()
+    expect(output).to_contain_text("rotor")
+    expect(loc("#ai-results-list")).to_be_hidden()
     check(page, path, "prelab")
+    output.get_by_role("button", name="加入操作表").click()
+    expect(loc("#method-panel")).to_be_visible()
+    expect(loc(".method-step-desc")).to_contain_text("1430 rpm.")
+    loc(".method-source-btn").click()
+    expect(loc(".pdf-sentence").first).to_be_visible()
+    loc(".method-category-select").select_option("alternative")
+    loc(".method-note-input").fill("本地对照批注 <&>")
+    loc(".method-check-input").check()
+    expect(loc(".method-row-checked")).to_have_count(1)
+    check(page, path, "methods")
     with page.expect_download() as event:
-        download.click()
+        loc("#method-export").click()
     with ZipFile(event.value.path()) as archive:
         report = archive.read("word/document.xml").decode("utf-8")
-        assert "本人实测记录" in report and "1430" in report
+        assert "方法调整" in report and "1430" in report and "本地对照批注" in report
+    expect(loc("#method-status")).to_have_text("已保存到本机")
+    page.reload(wait_until="networkidle")
+    expect(loc("#method-panel")).to_be_visible()
+    expect(loc(".method-note-input")).to_have_value("本地对照批注 <&>")
+    expect(loc(".method-category-select")).to_have_value("alternative")
+    expect(loc(".method-check-input")).to_be_checked()
+    loc("#method-generate").click()
+    expect(loc("#ai-purpose input:checked")).to_have_value("prelab")
+    loc("#ai-provider").select_option("gemini")
+    send("prelab")
+    output.get_by_role("button", name="加入操作表").click()
+    expect(loc("#ai-dialog")).to_be_hidden()
+    expect(loc(".method-row")).to_have_count(1)
+    expect(loc(".method-note-input")).to_have_value("本地对照批注 <&>")
+    loc("#reader-review-tab").click()
+    loc("#btn-ai-parse").click()
+    loc("#ai-provider").select_option("gemini")
+    loc("#ai-end-page").fill("2")
+    loc("#ai-start-page").fill("2")
     label.filter(has_text="论文绘图").click()
     expect(output).to_be_hidden()
     expect(loc("#ai-results-section")).to_be_hidden()
@@ -245,7 +274,10 @@ def exercise(page, url, path):
         ):
             errors.append("key in URL or body")
         if "/_ai/" in request.url:
-            requests.append(request.url.split("/_ai/")[-1])
+            if "/_ai/methods/" not in request.url:
+                requests.append(request.url.split("/_ai/")[-1])
+            if request.url.endswith("/parse") and "本地对照批注" in request.post_data:
+                errors.append("note sent to provider")
             if not request.url.endswith("/parse") and "authorization" in request.headers:
                 errors.append("unexpected authorization")
 
@@ -277,7 +309,19 @@ def exercise(page, url, path):
             return {"items": [item], "usage": {"total_tokens": 138}}
         assert preferences is None
         power = dict(item, line=2, label="power", value="12", unit="mW")
-        if name in {"again", "prelab", "plot"}:
+        if name == "prelab":
+            return {
+                "items": [
+                    {
+                        "page": 2,
+                        "begin": "The simulated rotor",
+                        "end": "1430 rpm.",
+                        "subject": "rotor",
+                        "action": "simulated",
+                    }
+                ]
+            }
+        if name in {"again", "plot"}:
             return {"items": [power, item]}
         return {
             "items": [
@@ -415,6 +459,7 @@ def exercise(page, url, path):
             "empty",
             "chosen-model",
             "guided",
+            "prelab",
             "prelab",
             "plot",
             "again",

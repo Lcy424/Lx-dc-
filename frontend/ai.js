@@ -738,7 +738,8 @@
       '文献编号  ' + result.paperId, '选页  ' + formatRangeLabel(result.startPage, result.endPage),
       '解析目的  ' + ({extract:'提取数据', prelab:'预实验报告', plot:'论文绘图'})[record.purpose],
       '解析方式  ' + (record.hasGuide ? '内置规则与人工要求' : '内置规则'),
-      '候选  可新增 ' + added + ' 项，已有 ' + (result.items.length - added) + ' 项',
+      record.purpose === 'prelab' ? '原文操作  ' + result.steps.length + ' 步' :
+        '候选  可新增 ' + added + ' 项，已有 ' + (result.items.length - added) + ' 项',
       '排除重复或无依据结果  ' + result.discarded + ' 项',
       '模型报告省略  ' + (result.limited ? '是' : '否'),
       '服务商返回的 Token 用量',
@@ -758,6 +759,10 @@
     var res = state.parseResult;
     global.AiOutput.render($('ai-output'), res, {
       locate: handleLocateQuote,
+      onMethods: async result => {
+        await bridge.onMethods(result.paperId, result.steps);
+        if (result === state.parseResult) resetAndCloseDialog(false);
+      },
       current: () => res === state.parseResult && state.dialogOpen && isSameActivePaper(res.paperId)
     });
     if (!res) {
@@ -783,7 +788,9 @@
     var wasOpen = Boolean(els.resultsList.querySelector('.ai-existing-group[open]'));
 
     var rangeText = formatRangeLabel(res.startPage, res.endPage);
-    if (items.length === 0) {
+    if (res.record.purpose === 'prelab') {
+      els.resultsSummary.textContent = rangeText + ' · ' + res.steps.length + ' 步操作';
+    } else if (items.length === 0) {
       els.resultsSummary.textContent = rangeText + ' · 未提取到候选参数';
     } else if (newCount === 0) {
       els.resultsSummary.textContent = rangeText + ' · 无新增候选';
@@ -811,6 +818,11 @@
     els.resultsNotices.hidden = els.resultsNotices.childNodes.length === 0;
 
     clearEl(els.resultsList);
+    els.resultsList.hidden = res.record.purpose === 'prelab';
+    if (els.resultsList.hidden) {
+      updateSaveControls();
+      return;
+    }
     if (items.length === 0) {
       els.resultsList.appendChild(createEl('div', {
         className: 'empty-block',
@@ -1279,6 +1291,7 @@
         usage: data.usage || {}
       },
       items: normalizedItems,
+      steps: Array.isArray(data.steps) ? data.steps : [],
       demo: Boolean(ctx.paper.is_demo),
       charts: Array.isArray(data.charts) ? data.charts : [],
       others: Array.isArray(data.other_readings) ? data.other_readings : [],
@@ -1619,6 +1632,13 @@
       clearCredentialsAndTrust();
       bindEvents();
       syncTriggerButton();
+    },
+
+    openPrelab: function (trigger) {
+      if (!state.initialized || state.isParsing || state.isSaving) return;
+      if (state.minimized && state.parseResult?.record.purpose !== 'prelab') resetAndCloseDialog(false);
+      purpose.reset('prelab');
+      openDialog(trigger);
     },
 
     onContextChange: function (paperChanged) {

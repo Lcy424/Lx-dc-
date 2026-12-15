@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from backend import methods
 from backend.ai_client import messages, prompts
 from backend.ai_evidence import preview, source_lines
 from backend.ai_guide import organize
@@ -75,6 +76,24 @@ def score(case, pages, lines, answer):
     }
 
 
+def check_methods(case, pages, lines, reply):
+    """Check exact source spans. Never treat a successful replay as model recall."""
+    page = case["page"]
+    reference = {"items": [{"page": page, **case["operation"]}]}
+    target = methods.preview(pages, page, page, reference)["steps"]
+    excerpt = methods.compact("".join(lines.values()))
+    if len(target) != 1 or methods.compact(target[0]["description"]) not in excerpt:
+        raise ValueError(f"{case['id']}: reference operation has lost its source")
+    answer = reference if reply is None else reply
+    rows = methods.preview(pages, page, page, answer)["steps"]
+    return {
+        "anchors": 1,
+        "matched": int(any(r["id"] == target[0]["id"] for r in rows)),
+        "proposed": len(answer["items"]),
+        "accepted": len(rows),
+    }
+
+
 def main():
     cases = json.loads(MANIFEST.read_bytes())
     parser = argparse.ArgumentParser(description=__doc__)
@@ -89,6 +108,11 @@ def main():
     parser.add_argument("--instruction", default="", help="Optional local extraction preferences")
     parser.add_argument("--report", type=Path, help="Save counts and checkpoint indexes as JSON")
     args = parser.parse_args()
+    operations = args.purpose == "prelab"
+    if operations:
+        cases = [case for case in cases if "operation" in case]
+        if set(args.case or []) - {case["id"] for case in cases}:
+            parser.error("Prelab reference cases: " + ", ".join(case["id"] for case in cases))
     guide = organize(args.instruction)
     if guide["blocked"]:
         parser.error("Ambiguous instruction, please revise it")
@@ -100,9 +124,6 @@ def main():
         if args.case and name not in args.case:
             continue
         pages, lines = sample(case, args.pdf_dir)
-        expected = reference(case)
-        if score(case, pages, lines, expected)["missing"]:
-            raise ValueError(f"{name}: reference rejected, inspect parser or evidence rules")
         if args.requests:
             prompt = messages(
                 [[p, i, t] for (p, i), t in lines.items()],
@@ -111,11 +132,21 @@ def main():
             )
             with (args.requests / f"{name}.json").open("x", encoding="utf-8") as out:
                 json.dump(prompt, out, ensure_ascii=False, indent=2)
-        answer = expected
+        answer = None
         if args.responses:
             answer = json.loads((args.responses / f"{args.prefix}{name}.json").read_bytes())
-        report[name] = score(case, pages, lines, answer)
-    keys = ("expected", "raw", "kept", "proposed", "accepted")
+        if operations:
+            report[name] = check_methods(case, pages, lines, answer)
+        else:
+            expected = reference(case)
+            if score(case, pages, lines, expected)["missing"]:
+                raise ValueError(f"{name}: reference rejected, inspect parser or evidence rules")
+            report[name] = score(case, pages, lines, expected if answer is None else answer)
+    keys = (
+        ("anchors", "matched", "proposed", "accepted")
+        if operations
+        else ("expected", "raw", "kept", "proposed", "accepted")
+    )
     counts = {key: sum(row[key] for row in report.values()) for key in keys}
     mode = "replay" if args.responses else "reference"
     print(mode, len(report), "papers", counts)

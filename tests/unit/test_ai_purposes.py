@@ -12,7 +12,9 @@ def test_purposes_are_bounded():
     assert values["extract"] == SYSTEM
     assert "留空" in values["prelab"] and "文献依据" in values["prelab"]
     assert "同组同行" in values["plot"] and "禁止插值" in values["plot"]
-    assert all("不替人核验" in v and "不推测数据" in v for v in values.values())
+    assert all("不替人核验" in v for v in values.values())
+    assert all("不推测数据" in values[p] for p in ("extract", "plot"))
+    assert "不推算" in values["prelab"] and "研究人员批注留空" in values["prelab"]
     with pytest.raises(ValueError):
         system_prompt("custom prompt text")
 

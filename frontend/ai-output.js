@@ -16,34 +16,34 @@
     return el;
   }
 
-  function prelab(root, result, current) {
-    if (!result.items.length) {
-      root.append(node('p', '没有可引用的文献数据。请核对选页，或换一段包含条件或结果的原文。'));
+  function prelab(root, result, current, onMethods) {
+    if (!result.steps.length) {
+      root.append(node('p', '没有定位到明确操作。请选取描述实验方法的页面。'));
       return;
     }
-    const note = node('p', '引用本次预览，跳过已剔除的读数。计划与实测栏留空。');
+    const list = node('ol');
+    for (const step of result.steps) {
+      const item = node('li');
+      const detail = node('details');
+      detail.append(node('summary', step.title + ' · 第 ' + step.ref.page + ' 页'), node('p', step.description));
+      item.append(detail);
+      list.append(item);
+    }
+    const note = node('p', '将新步骤加入本机操作表，保留已有批注。');
     note.setAttribute('role', 'status');
-    const download = button('下载预实验报告草稿 · Word', async () => {
-      download.disabled = true;
+    const open = button('加入操作表', async () => {
+      if (!current()) return;
+      open.disabled = true;
       try {
-        const items = result.items.map(({existing, ...item}) => item);
-        const res = await fetch('/_ai/prelab', {
-          method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({paper_id: result.paperId, items})
-        });
-        if (!res.ok || !res.headers.get('Content-Type')?.includes('wordprocessingml.document')) {
-          throw new Error();
-        }
-        const file = await res.blob();
-        if (current()) global.Paper2LabPlot.triggerBlobDownload(file, 'Paper2Lab-预实验报告草稿.docx');
-      } catch (_) {
-        if (current()) note.textContent = '没有可导出的依据或引文已改变，请重新核对。';
+        await onMethods(result);
+      } catch (err) {
+        if (current()) note.textContent = err.message || '操作表未保存，请重试。';
       } finally {
-        download.disabled = false;
+        open.disabled = false;
       }
     });
-    root.append(download, note);
+    open.className = 'btn btn-primary btn-sm';
+    root.append(open, note, list);
   }
 
   function plot(root, result) {
@@ -111,11 +111,11 @@
     draw();
   }
 
-  function render(root, result, {locate, current}) {
+  function render(root, result, {locate, current, onMethods}) {
     root.replaceChildren();
     root.hidden = true;
     if (!result) return;
-    if (result.record.purpose === 'prelab') prelab(root, result, current);
+    if (result.record.purpose === 'prelab') prelab(root, result, current, onMethods);
     else if (result.record.purpose === 'plot') plot(root, result);
     else if (result.others.length) {
       const details = node('details');

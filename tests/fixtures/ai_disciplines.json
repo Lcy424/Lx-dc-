@@ -6,6 +6,7 @@
     "sha256": "85ddb74cbcbc1e3f110fec5e318a5b913a3c16283ad232de4fded30610d1cb35",
     "page": 3,
     "lines": [38, 42],
+    "operation": {"begin": "Lidar profiles", "end": "time of 1 min.", "action": "recorded", "subject": "Lidar profiles"},
     "expected": [[40, "35", "MHz"], [40, "100", "ns"], [40, "15", "m"], [41, "1", "min"], [42, "22", "ns"]]
   },
   {
@@ -15,6 +16,7 @@
     "sha256": "9229aa8043d6fe69dbe828f77bd862cd945d26cddba2808b3c28d94a76973f2b",
     "page": 6,
     "lines": [11, 14],
+    "operation": {"begin": "Prior to dye analysis", "end": "measured (3–12 mm).", "action": "weighed", "subject": "textile samples"},
     "expected": [[12, "0.3–2.0", "mg"], [12, "3–12", "mm"], [13, "0.15", "mg/mL"]]
   },
   {
@@ -24,6 +26,7 @@
     "sha256": "463e9c4248df8bb55ae10e2e818ef3d8531be79e95c17b4a95eee0a20dfdccee",
     "page": 3,
     "lines": [58, 60],
+    "operation": {"begin": "Water content (wci)", "end": "2.00, 2.48).", "action": "expressed", "subject": "Water content"},
     "expected": [[59, "1.00", ""], [59, "1.70", ""], [59, "2.00", ""], [59, "2.48", ""]]
   },
   {
@@ -33,6 +36,7 @@
     "sha256": "2a6804eacab4715182f42fa2de7bf830c5363193a5e784c6833da53d79c9c672",
     "page": 3,
     "lines": [50, 54],
+    "operation": {"begin": "With one-sided distances", "end": "and synchronous.", "action": "obtained", "subject": "shots"},
     "expected": [[51, "7", "m"], [53, "3.5", "m"], [53, "18", "shots"]]
   },
   {
@@ -42,6 +46,7 @@
     "sha256": "5818efafbf8d04c01997c9290fb4758573db196e94f5cdddb387287144159dc4",
     "page": 3,
     "lines": [47, 50],
+    "operation": {"begin": "Fiber Optics Reflectance spectroscopy was", "end": "halogen lamp.", "action": "performed", "subject": "spectroscopy"},
     "expected": [[48, "300", "lines/mm"], [49, "500", "nm"], [49, "300", "nm"], [49, "1100", "nm"], [50, "2048", "pixels"], [50, "0.8", "nm"]]
   },
   {
@@ -96,6 +101,7 @@
     "sha256": "af304fcda73db5f60dc7b078163c2194d4babbe5ef4a1dc1e655d810b13cfde1",
     "page": 6,
     "lines": [11, 13],
+    "operation": {"begin": "They were conditioned", "end": "content (~12%).", "action": "conditioned", "subject": ""},
     "expected": [[12, "120", "mm"], [12, "2.5", "mm"], [12, "12", "mm"], [12, "150", "mm"], [12, "20±1", "°C"], [12, "65±2", "%"], [12, "3", "weeks"], [13, "12", "%"]]
   },
   {

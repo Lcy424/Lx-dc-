@@ -191,5 +191,5 @@
     if (paper.is_demo) append(more, 'p', '仅用于流程演示，建档和图表均标注为模拟数据。');
   }
 
-  global.Paper2LabReader = { clear, locate, center, setStatus, quoteIndex, info, authors };
+  global.Paper2LabReader = { invalidate: () => { cached = null; }, clear, locate, center, setStatus, quoteIndex, info, authors };
 })(window);

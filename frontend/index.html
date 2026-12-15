@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="./photo-camera.css">
   <link rel="stylesheet" href="./review-report.css">
   <link rel="stylesheet" href="./reader.css">
+  <link rel="stylesheet" href="./method-table.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -267,11 +268,23 @@
           <article class="panel workbench-panel" aria-label="文献信息、核验与建档">
             <header class="reader-side-head" id="reader-side-head">
               <div class="reader-tabs" role="tablist" aria-label="阅读侧栏">
+                <button id="reader-method-tab" role="tab" aria-selected="false" aria-controls="method-panel" tabindex="-1" type="button">操作报告</button>
                 <button id="reader-review-tab" role="tab" aria-selected="true" aria-controls="tab-panel-params" type="button">实验核验</button>
                 <button id="reader-info-tab" role="tab" aria-selected="false" aria-controls="paper-info" tabindex="-1" type="button">文献信息</button>
               </div>
               <div id="review-export-slot"></div>
             </header>
+            <section id="method-panel" role="tabpanel" aria-labelledby="reader-method-tab" hidden>
+              <div class="method-toolbar">
+                <div class="method-toolbar-info">
+                  <strong id="method-count">实验操作表</strong>
+                  <span id="method-status" role="status"></span>
+                </div>
+                <button type="button" id="method-generate" class="btn btn-secondary btn-sm">AI 提取步骤</button>
+                <button type="button" id="method-export" class="btn btn-primary btn-sm" hidden>导出 Word</button>
+              </div>
+              <div id="method-rows"></div>
+            </section>
             <section id="paper-info" role="tabpanel" tabindex="0" aria-labelledby="reader-info-tab" hidden></section>
             <!-- PANEL 1: Parameter Verification -->
             <div id="tab-panel-params" class="tab-panel" role="tabpanel" aria-labelledby="reader-review-tab">
@@ -831,6 +844,8 @@
   <script defer src="./review-report.js"></script>
   <script defer src="./review-model.js"></script>
   <script defer src="./reader.js"></script>
+  <script defer src="./method-table.js"></script>
+  <script defer src="./methods.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

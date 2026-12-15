@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai_client, ai_gateway, ai_outputs, review_docx, store
+from . import ai_client, ai_gateway, ai_outputs, method_drafts, methods, review_docx, store
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
 from .ai_guide import MAX_INSTRUCTION, organize
 from .local_request import require_local_json
@@ -40,6 +40,11 @@ class Guide(BaseModel):
 
 class Save(LocalRequest):
     items: list[Selection] = Field(min_length=1, max_length=ai_client.MAX_ITEMS)
+
+
+class Draft(LocalRequest):
+    steps: list[methods.Step] = Field(min_length=1, max_length=ai_client.MAX_ITEMS)
+    revision: str = Field(pattern=r"^(?:[0-9a-f]{64})?$")
 
 
 def _read_paper(db, paper_id):
@@ -132,7 +137,11 @@ def router(path: Path) -> APIRouter:
             "paper_id": body.paper_id,
             "start_page": body.start_page,
             "end_page": body.end_page,
-            **preview(body.paper_id, pages, lines, parameters, result),
+            **(
+                methods.preview(pages, body.start_page, body.end_page, result)
+                if body.purpose == "prelab"
+                else preview(body.paper_id, pages, lines, parameters, result)
+            ),
         }
         if body.purpose == "plot":
             response["charts"] = ai_outputs.plot_options(pages, response["items"], parameters)
@@ -147,17 +156,33 @@ def router(path: Path) -> APIRouter:
             response["usage"] = result["usage"]
         return response
 
-    @routes.post("/prelab")
-    def prelab(body: Save, request: Request):
+    def draft_sources(body, request):
         require_local_json(request)
         if "authorization" in request.headers:
-            raise HTTPException(400, "生成预实验报告不需要密钥。")
+            raise HTTPException(400, "本地操作表无需密钥。")
         with store.transaction(path) as db:
-            paper, parameters = store.report_source(db, body.paper_id)
+            paper = json.loads(store.one(db, "SELECT paper FROM papers WHERE id=?", body.paper_id))
             pages = json.loads(store.one(db, "SELECT pages FROM papers WHERE id=?", body.paper_id))
-        data = ai_outputs.prelab_document(paper, pages, parameters, body.items)
+        return paper, pages
+
+    @routes.post("/methods/read")
+    def read_draft(body: LocalRequest, request: Request):
+        _, pages = draft_sources(body, request)
+        return method_drafts.read(path, body.paper_id, pages)
+
+    @routes.post("/methods/save")
+    def save_draft(body: Draft, request: Request):
+        _, pages = draft_sources(body, request)
+        return method_drafts.save(path, body.paper_id, pages, body.steps, body.revision)
+
+    @routes.post("/prelab")
+    def prelab(body: LocalRequest, request: Request):
+        paper, pages = draft_sources(body, request)
+        draft = method_drafts.read(path, body.paper_id, pages)
+        if not draft["steps"]:
+            raise ValueError("请先生成操作表。")
         return Response(
-            data,
+            review_docx.method_document(paper, draft["steps"]),
             media_type=review_docx.MIME + ".document",
             headers={"Content-Disposition": 'attachment; filename="Paper2Lab-prelab.docx"'},
         )

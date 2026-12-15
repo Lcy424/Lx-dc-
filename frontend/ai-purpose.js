@@ -12,7 +12,7 @@
     {
       key: 'prelab',
       label: '预实验报告',
-      note: '列出文献依据，计划与实测栏留空。'
+      note: '按原文列出操作和条件，逐步核对并批注。'
     },
     {
       key: 'plot',
@@ -141,10 +141,10 @@
       return current;
     }
 
-    function reset() {
-      current = DEFAULT_MODE;
+    function reset(next = DEFAULT_MODE) {
+      current = next;
       for (const mode of MODES) {
-        inputs[mode.key].checked = mode.key === DEFAULT_MODE;
+        inputs[mode.key].checked = mode.key === current;
       }
       promptDetails.open = false;
       syncView();

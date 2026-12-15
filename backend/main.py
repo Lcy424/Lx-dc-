@@ -14,7 +14,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai_local, catalog, charts, experiment_tools, openalex, pmc, sources, store
+from . import (
+    ai_local,
+    catalog,
+    charts,
+    experiment_tools,
+    method_drafts,
+    openalex,
+    pmc,
+    sources,
+    store,
+)
 from .demo import DEMO_CSV
 from .literature import MAX_PDF_BYTES, page_png
 from .local_request import require_local_json
@@ -279,6 +289,8 @@ def create_app(database: Path | None = None) -> FastAPI:
         with store.transaction(path) as db:
             _, parameters = store.report_source(db, paper_id)
             data = store.one(db, "SELECT pdf FROM papers WHERE id=?", paper_id)
+            pages = json.loads(store.one(db, "SELECT pages FROM papers WHERE id=?", paper_id))
+        parameters.extend(method_drafts.evidence(path, paper_id, pages, number))
         return page_anchors(data, number, parameters)
 
     @app.get("/_reviews/{paper_id}/review.{extension}", include_in_schema=False)

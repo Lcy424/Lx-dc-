@@ -5,7 +5,8 @@ import re
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from .review_report import MUTED, TEAL, Text, report_lines
+from .methods import CATEGORIES
+from .review_report import MUTED, TEAL, Line, Text, report_lines
 
 WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -111,34 +112,81 @@ def word_document(paper_id, title, paragraphs):
     return buf.getvalue()
 
 
-def worksheet(paper_id, opening, end):
-    """An editable record table with no literature data in the measurement cells."""
-    labels = ("样品或组别", "计划设定", "本人实测", "单位", "备注")
-    borders = "".join(
-        f'<w:{side} w:val="single" w:sz="5" w:color="B3CAD0"/>'
-        for side in ("top", "bottom", "left", "right", "insideH", "insideV")
+def _cell(width, paragraphs, fill):
+    props = f'<w:tcW w:w="{width}" w:type="dxa"/><w:shd w:val="clear" w:fill="{fill}"/>'
+    content = "".join(
+        '<w:p><w:pPr><w:spacing w:after="26" w:line="250" w:lineRule="auto"/></w:pPr>'
+        + "".join(_run(span, size) for span, size in paragraph)
+        + "</w:p>"
+        for paragraph in paragraphs
     )
-    grid = '<w:gridCol w:w="1920"/>' * len(labels)
+    return f"<w:tc><w:tcPr>{props}</w:tcPr>{content}</w:tc>"
 
-    def row(header):
-        shade = '<w:shd w:fill="E7F1F2"/>' if header else ""
-        cells = []
-        for label in labels:
-            content = _run(Text(label, TEAL, bold=True), 20) if header else ""
-            cells.append(
-                f'<w:tc><w:tcPr><w:tcW w:type="dxa" w:w="1920"/>{shade}</w:tcPr>'
-                f'<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{content}</w:p></w:tc>'
-            )
-        props = "<w:tblHeader/>" if header else ""
-        return (
-            f'<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="520"/>{props}</w:trPr>'
-            + "".join(cells)
+
+def method_document(paper, steps):
+    """Export paper text and local reviewer notes in separate, editable cells."""
+    title = "预实验报告"
+    info = ["、".join(paper.get("authors") or []), str(paper.get("year") or "")]
+    if paper.get("is_demo"):
+        info.insert(0, "模拟文献 · 模拟数据")
+    checked = sum(row["checked"] for row in steps)
+    body = _paragraph(Line("title", (Text(paper["title"], bold=True),)))
+    body += _paragraph(Line("source", (Text("  ·  ".join(filter(None, info)), MUTED),)))
+    body += _paragraph(
+        Line(
+            "counts",
+            (
+                Text("实验操作与批注", TEAL, bold=True),
+                Text(f"     {len(steps)} 步    已核对原文 {checked} 步", MUTED),
+            ),
+        )
+    )
+    left, right = 6000, 3600
+    borders = "".join(
+        f'<w:{name} w:val="single" w:sz="5" w:color="CCDDE0"/>'
+        for name in ("top", "left", "bottom", "right", "insideH", "insideV")
+    )
+    margins = "".join(
+        f'<w:{name} w:w="{n}" w:type="dxa"/>'
+        for name, n in (("top", 84), ("left", 140), ("bottom", 74), ("right", 140))
+    )
+    body += (
+        '<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/>'
+        f'<w:tblBorders>{borders}</w:tblBorders><w:tblLayout w:type="fixed"/>'
+        f"<w:tblCellMar>{margins}</w:tblCellMar></w:tblPr>"
+        f'<w:tblGrid><w:gridCol w:w="{left}"/><w:gridCol w:w="{right}"/></w:tblGrid>'
+        "<w:tr><w:trPr><w:tblHeader/></w:trPr>"
+        + _cell(left, [[(Text("论文操作", "FFFFFF", bold=True), 21)]], TEAL)
+        + _cell(right, [[(Text("研究人员批注", "FFFFFF", bold=True), 21)]], TEAL)
+        + "</w:tr>"
+    )
+    for i, row in enumerate(steps, 1):
+        page = row["ref"]["page"]
+        state = "已核对原文" if row["checked"] else "待核对"
+        color = "146841" if row["checked"] else TEAL
+        accent = "D0F1DC" if row["checked"] else "FFF0C7"
+        source = [
+            [
+                (Text(f"{i:02}   {row['title']}", color, bold=True), 21),
+                (Text(f"     第 {page} 页 · {state}", color if row["checked"] else MUTED), 17),
+            ],
+            [
+                (Text(part, fill=accent if j % 2 else ""), 20)
+                for j, part in enumerate(row["highlights"])
+                if part
+            ],
+        ]
+        notes = []
+        if row["category"]:
+            notes.append([(Text(CATEGORIES[row["category"]], TEAL, bold=True), 20)])
+        notes.extend([(Text(line), 20)] for line in row["note"].split("\n"))
+        body += (
+            "<w:tr><w:trPr><w:cantSplit/></w:trPr>"
+            + _cell(left, source, "EBF7F0" if row["checked"] else "F4F8FA")
+            + _cell(right, notes, "FFFFFF")
             + "</w:tr>"
         )
-
-    table = (
-        f"<w:tbl><w:tblPr><w:tblBorders>{borders}</w:tblBorders></w:tblPr>"
-        f"<w:tblGrid>{grid}</w:tblGrid>{row(True)}{row(False) * 3}</w:tbl>"
-    )
-    body = "".join(map(_paragraph, opening)) + table + "".join(map(_paragraph, end))
-    return word_document(paper_id, "预实验报告 · 草稿", body)
+    body += "</w:tbl>"
+    note = "左栏摘自论文。核对仅表示已与原文比对。右栏由研究人员记录实际操作和差异。"
+    body += _paragraph(Line("note", (Text(note, MUTED),)))
+    return word_document(paper["paper_id"], title, body)

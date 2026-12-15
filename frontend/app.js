@@ -4,6 +4,7 @@
   var API = global.Paper2LabAPI;
   var PlotEngine = global.Paper2LabPlot;
   const reader = global.Paper2LabReader;
+  const methods = global.Paper2LabMethods;
 
   // =========================================================================
   // Application State
@@ -27,6 +28,8 @@
     reportPage: 1, // Keep the list stable when following citations.
     pageDisplay: 'image', // 'image' | 'text'
     showInfo: false,
+    showMethods: false,
+    hasMethods: false,
     pageZoom: 100,
     highlightedQuote: '',
     highlightedQuotePage: null,
@@ -256,6 +259,7 @@
       page: isFinite(pageNum) && pageNum >= 1 ? pageNum : null,
       view: params.get('view') === 'compare' ? 'compare' : 'evidence',
       panel: tabVal === 'run' ? 'run' : 'params',
+      reader: tabVal,
       section: params.get('section') === 'trace' ? 'trace' : 'plot',
       run: params.get('run') || null,
       plot: params.get('plot') || null
@@ -268,7 +272,10 @@
     if (state.activePaperId) params.set('paper', state.activePaperId);
     if (state.activePage) params.set('page', String(state.activePage));
     if (state.viewMode) params.set('view', state.viewMode);
-    if (state.viewMode === 'evidence' && state.evidencePanel) params.set('tab', state.evidencePanel);
+    if (state.viewMode === 'evidence') {
+      const tab = state.showMethods ? 'methods' : state.hasMethods ? 'review' : 'params';
+      params.set('tab', state.evidencePanel === 'run' ? 'run' : tab);
+    }
     if (state.viewMode === 'compare' && state.compareSection) params.set('section', state.compareSection);
     if (state.selectedRunId) params.set('run', state.selectedRunId);
     if (state.selectedPlotId) params.set('plot', state.selectedPlotId);
@@ -300,7 +307,7 @@
     if (run) selectRunContext(run.experiment_id, { plotId: target.plot });
     if (target.page) jumpToPage(target.page);
     if (target.view === 'compare') openCompareView(target.section);
-    else openEvidencePanel(target.panel);
+    else openEvidencePanel(target.reader || target.panel);
   }
 
   // =========================================================================
@@ -570,7 +577,7 @@
       clearStagedCsv(true);
     }
     clearQuote();
-    if (opts.initialHash) state.showInfo = false;
+    if (opts.initialHash || !isSamePaper) state.showInfo = state.showMethods = false;
     state.activePaperId = String(paperId);
     state.isLoadingDetail = true;
     var seq = ++state.detailReqSeq;
@@ -580,6 +587,14 @@
     try {
       var detail = await API.getPaperDetail(paperId);
       if (seq !== state.detailReqSeq) return;
+      if (!isSamePaper || opts.initialHash || !state.detail || opts.reloadMethods) {
+        const hasSteps = await methods.load(String(paperId));
+        if (seq !== state.detailReqSeq) return;
+        state.hasMethods = hasSteps;
+        const target = opts.initialHash?.reader;
+        if (!opts.reloadMethods) state.showMethods = target === 'methods' || (hasSteps && target !== 'review');
+        reader.invalidate();
+      }
 
       state.detail = {
         paper: detail.paper,
@@ -777,13 +792,17 @@
     const params = state.evidencePanel === 'params';
     $('reader-side-head').hidden = !params;
     $('paper-info').hidden = !params || !state.showInfo;
-    $('review-export-slot').hidden = state.showInfo;
+    $('method-panel').hidden = !params || !state.showMethods;
+    dom.viewEvidence.classList.toggle('is-method-panel', params && state.showMethods);
+    $('review-export-slot').hidden = state.showInfo || state.showMethods;
+    dom.navMetaParams.hidden = !isCompare && params && state.showMethods;
+    const tabId = state.showMethods ? 'reader-method-tab' : state.showInfo ? 'reader-info-tab' : 'reader-review-tab';
     for (const tab of document.querySelectorAll('.reader-tabs [role=tab]')) {
-      const selected = (tab.id === 'reader-info-tab') === state.showInfo;
+      const selected = tab.id === tabId;
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
     }
-    dom.tabPanelParams.hidden = !params || state.showInfo;
+    dom.tabPanelParams.hidden = !params || state.showInfo || state.showMethods;
     dom.tabPanelRun.hidden = state.evidencePanel !== 'run';
 
     dom.plotBuilderSection.hidden = !isCompare || isTrace;
@@ -912,11 +931,11 @@
         '内置模拟 PDF，默认第 2 页 Figure 1，记录与图表仅限标注模拟数据'
       ));
     }
-    var hasAi = getParameters().some(function (param) { return param.name === 'ai'; });
+    var hasAi = state.hasMethods || getParameters().some(function (param) { return param.name === 'ai'; });
     dom.activePaperBadges.appendChild(createBadge(
       hasAi ? '含 AI 提取' : '本地规则识别',
       'badge-rule',
-      hasAi ? 'AI 提取的参数保留原句和页码，需人工核验' : '导入时只在本机提取，AI 解析需手动发起'
+      hasAi ? 'AI 摘录保留原句和页码，需人工核对' : '导入时只在本机提取，AI 解析需手动发起'
     ));
 
     // Only display non-empty metadata (no "年份未标明" or empty placeholders)
@@ -1108,9 +1127,10 @@
     const mark = dom.pageTextContent.querySelector('.quote-highlight');
     if (mark) mark.replaceWith(mark.textContent);
     dom.parameterList.querySelector('.is-current')?.classList.remove('is-current');
+    $('method-rows').querySelector('.is-current')?.classList.remove('is-current');
   }
 
-  function jumpToPage(pageNum, quoteToHighlight, parameterId) {
+  function jumpToPage(pageNum, quoteToHighlight, parameterId, source) {
     const paper = getCurrentPaper();
     if (!paper) return;
     const maxPage = Math.max(1, Number(paper.page_count) || getPages().length || 1);
@@ -1138,10 +1158,16 @@
       dom.parameterList.scrollTop = 0;
     }
     if (parameterId && quoteToHighlight) {
-      const item = getParameters().find(p => p.parameter_id === parameterId);
+      const item = source ? {parameter_id: source.id, evidence: [source]} :
+        getParameters().find(p => p.parameter_id === parameterId);
       const index = item?.evidence.findIndex(ref => ref.page === page && ref.quote === quoteToHighlight);
       dom.parameterList.querySelector('[data-parameter-id="' + CSS.escape(parameterId) + '"]')
         ?.classList.add('is-current');
+      if (source) {
+        const row = $('method-rows').querySelector('[data-row-id="' + CSS.escape(source.id) + '"]');
+        row?.classList.add('is-current');
+        reader.setStatus(row?.classList.contains('method-row-checked') ? 'verified' : 'pending_review');
+      }
       reader.locate(paper, page, item, index, clearQuote);
     }
     syncUrlHash();
@@ -2813,6 +2839,7 @@
   function openEvidencePanel(panel, shouldScroll) {
     state.viewMode = 'evidence';
     state.showInfo = false;
+    state.showMethods = panel === 'methods';
     state.evidencePanel = panel === 'run' ? 'run' : 'params';
     if (state.evidencePanel === 'run') {
       if (!state.runParamsTouched) initVerifiedSelectionDefault();
@@ -3174,7 +3201,7 @@
     }
 
     dom.btnRefreshAll.addEventListener('click', function () {
-      refreshActivePaper().then(function () { showToast('已同步最新数据', 'info'); });
+      refreshActivePaper({reloadMethods: true}).then(function () { showToast('已同步最新数据', 'info'); });
     });
     dom.btnRetryLoad.addEventListener('click', function () { loadPapersAndInit(true); });
 
@@ -3211,14 +3238,17 @@
     const tabs = Array.from(document.querySelectorAll('.reader-tabs [role=tab]'));
     function selectReaderTab(tab) {
       state.showInfo = tab.id === 'reader-info-tab';
+      state.showMethods = tab.id === 'reader-method-tab';
       renderViewVisibility();
+      syncUrlHash();
     }
     for (const tab of tabs) {
       tab.addEventListener('click', () => selectReaderTab(tab));
       tab.addEventListener('keydown', event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
-        const target = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[1] : tabs.find(t => t !== tab);
+        const index = (tabs.indexOf(tab) + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+        const target = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[index];
         selectReaderTab(target);
         target.focus();
       });
@@ -3535,11 +3565,20 @@
         openEvidencePanel('params');
         jumpToPage(pageNum, quote || '');
       },
+      onMethods: async function (paperId, steps) {
+        if (state.activePaperId !== paperId || state.isLoadingDetail) throw new Error('文献已切换。');
+        await methods.append(paperId, steps);
+        if (state.activePaperId !== paperId || state.isLoadingDetail) return;
+        state.hasMethods = true;
+        renderPaperHeader();
+        openEvidencePanel('methods');
+        if (global.matchMedia('(max-width: 739px)').matches) $('reader-side-head').scrollIntoView();
+      },
       onSaved: async function (paperId, result) {
         if (String(state.activePaperId || '') !== String(paperId || '')) return;
         state.viewMode = 'evidence';
         state.evidencePanel = 'params';
-        state.showInfo = false;
+        state.showInfo = state.showMethods = false;
         state.paramFilter = 'pending_review';
         state.paramCurrentPageOnly = false;
         dom.filterCurrentPageOnly.checked = false;
@@ -3562,6 +3601,7 @@
     cacheDom();
     bindEvents();
     global.addEventListener('hashchange', followPaperLink);
+    methods.init(source => jumpToPage(source.page, source.quote, source.id, source));
     initAiBridge();
     if (global.Paper2LabLibrary) global.Paper2LabLibrary.init(showImportedPaper, showToast);
     loadPapersAndInit(true);
