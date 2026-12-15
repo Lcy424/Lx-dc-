@@ -20,6 +20,9 @@ from .literature import MAX_PDF_BYTES, page_png
 from .local_request import require_local_json
 from .measurements import MAX_CSV_BYTES, export_csv, parse_csv
 from .online_http import OnlineError
+from .review_docx import MIME as WORD_MIME
+from .review_docx import docx_bytes
+from .review_pdf import pdf_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
 Name = Annotated[str, Field(min_length=1, max_length=200)]
@@ -132,7 +135,7 @@ def create_app(database: Path | None = None) -> FastAPI:
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
         if request.url.path.startswith(
-            ("/api/", "/_ai/", "/_library/", "/_charts/", "/_measurements/")
+            ("/api/", "/_ai/", "/_library/", "/_charts/", "/_measurements/", "/_reviews/")
         ):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -261,6 +264,21 @@ def create_app(database: Path | None = None) -> FastAPI:
     def review(parameter_id: str, body: Review):
         with store.transaction(path, write=True) as db:
             return store.review(db, parameter_id, body.verification_status)
+
+    @app.get("/_reviews/{paper_id}/review.{extension}", include_in_schema=False)
+    def export_review(paper_id: str, extension: Literal["pdf", "docx"], request: Request):
+        if request.headers.get("sec-fetch-site") not in (None, "none", "same-origin"):
+            raise HTTPException(403, "请从本机工作台导出报告。")
+        with store.transaction(path) as db:
+            paper, parameters = store.report_source(db, paper_id)
+        filename = f"{paper['paper_id']}-review.{extension}"
+        if extension == "pdf":
+            return download(pdf_bytes(paper, parameters), filename)
+        return Response(
+            docx_bytes(paper, parameters),
+            media_type=WORD_MIME + ".document",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.post("/api/runs")
     def create_run(body: Experiment):

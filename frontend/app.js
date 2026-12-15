@@ -27,6 +27,8 @@
     pageZoom: 100,
     highlightedQuote: '',
     highlightedQuotePage: null,
+    highlightedParameter: null,
+    reviewing: new Set(),
     selectedPageText: '',
 
     // Parameters Filter & Supplement
@@ -1078,6 +1080,7 @@
       activeQuoteForPage
     );
 
+    updateQuoteStatus();
     if (activeQuoteForPage) {
       dom.pageContextBar.hidden = false;
       dom.pageContextMessage.textContent = highlightRes.found
@@ -1098,7 +1101,22 @@
     notifyAiContext(false);
   }
 
-  function jumpToPage(pageNum, quoteToHighlight) {
+  function updateQuoteStatus() {
+    const mark = dom.pageTextContent.querySelector('.quote-highlight');
+    if (!mark) return;
+    const param = getParameters().find(p => p.parameter_id === state.highlightedParameter);
+    const ref = param?.evidence.find(ev => ev.page === state.activePage && ev.quote === state.highlightedQuote);
+    if (ref) {
+      const row = { value: param.value_text, unit: param.unit };
+      const fragment = window.Paper2LabReview.highlight(ref.quote, row, { place: ref.location }, true);
+      mark.replaceChildren(fragment);
+      mark.classList.add('review-linked-quote');
+    }
+    mark.classList.toggle('status-verified', param?.verification_status === 'verified');
+    mark.classList.toggle('status-rejected', param?.verification_status === 'rejected');
+  }
+
+  function jumpToPage(pageNum, quoteToHighlight, parameterId) {
     var paper = getCurrentPaper();
     if (!paper) return;
     var maxPage = Math.max(1, Number(paper.page_count) || getPages().length || 1);
@@ -1106,6 +1124,7 @@
     state.activePage = clamped;
 
     if (quoteToHighlight) {
+      state.highlightedParameter = parameterId || null;
       state.highlightedQuote = String(quoteToHighlight);
       state.highlightedQuotePage = clamped;
       if (state.pageDisplay === 'image') {
@@ -1129,14 +1148,7 @@
     return false;
   }
 
-  function formatConciseNote(rawNote) {
-    var s = typeof rawNote === 'string' ? rawNote.trim() : '';
-    if (!s) return '';
-    if (s === '同类量有不同数值，可能对应不同条件，请核对原文。') {
-      return '有不同数值，请对照原文确认条件';
-    }
-    return s;
-  }
+
 
   // =========================================================================
   // Candidate Parameters Verification & Manual Supplement
@@ -1185,187 +1197,110 @@
       filtered = onPage.concat(offPage);
     }
 
-    clearEl(dom.parameterList);
-
-    if (params.length === 0) {
-      dom.parameterList.appendChild(createEl('div', {
-        className: 'empty-block',
-        text: '暂未识别到候选参数，可点击右上角“+ 补录”从原文添加。'
-      }));
-    } else if (filtered.length === 0) {
-      dom.parameterList.appendChild(createEl('div', {
-        className: 'empty-block',
-        text: '当前筛选下无参数。'
-      }));
-    } else {
-      var frag = document.createDocumentFragment();
-      for (var k = 0; k < filtered.length; k++) {
-        frag.appendChild(buildParameterCard(filtered[k], usedSet.has(String(filtered[k].parameter_id))));
+    const report = window.Paper2LabReview;
+    const paper = getCurrentPaper();
+    const opened = new Set(Array.from(dom.parameterList.querySelectorAll('details[open]'),
+      el => el.closest('[data-parameter-id]').dataset.parameterId));
+    const model = {
+      title: paper.title,
+      source: paper.is_demo ? '模拟文献' : (paper.year || ''),
+      verified: counts.verified,
+      total: counts.all,
+      groups: report.groups(filtered, usedSet,
+        p => deduplicateEvidence(p.evidence, state.activePage), shouldShowConditionContext, state.activePage)
+    };
+    const sheet = report.render(model, {
+      review: handleParameterStatusChange,
+      locate: ref => jumpToPage(ref.page || 1, ref.quote, ref.id),
+      highlight: report.highlight,
+      exportReport: () => {
+        const dialog = $('review-export-dialog');
+        dialog.dataset.paperId = paper.paper_id;
+        $('review-export-scope').textContent = '整篇文献共 ' + counts.all + ' 项，含待核验和已剔除项。';
+        $('review-export-status').hidden = true;
+        dialog.showModal();
       }
-      dom.parameterList.appendChild(frag);
+    });
+    for (const entry of sheet.querySelectorAll('[data-parameter-id]')) {
+      if (opened.has(entry.dataset.parameterId)) {
+        const extra = entry.querySelector('details');
+        if (extra) extra.open = true;
+      }
     }
-
+    dom.parameterList.replaceChildren(sheet);
+    syncReviewBusy();
     dom.paramFooterSummary.textContent = counts.verified > 0
       ? ('已核验 ' + counts.verified + ' 项，可建档')
       : '核验至少 1 项参数后可建档';
   }
 
-  function buildEvidenceRow(ev) {
-    var row = createEl('div', { className: 'evidence-item' });
-    var quote = createEl('blockquote', {
-      className: 'evidence-quote',
-      text: ev.quote || ''
-    });
-    var footer = createEl('div', { className: 'evidence-meta' }, [
-      createEl('span', { className: 'evidence-loc', text: formatEvidenceLocation(ev) }),
-      createEl('button', {
-        type: 'button',
-        className: 'link-btn',
-        text: '定位原文',
-        onClick: function () {
-          jumpToPage(ev.page || 1, ev.quote || '');
-        }
-      })
-    ]);
-    row.appendChild(quote);
-    row.appendChild(footer);
-    return row;
-  }
-
-  function buildParameterCard(param, isLockedByRun) {
-    var statusMeta = API.getVerificationMeta(param.verification_status);
-    var card = createEl('article', {
-      className: 'param-card status-' + String(param.verification_status || 'pending_review')
-    });
-
-    // Row 1: Parameter Name + Value/Unit + Status Badge (Single scannable line)
-    var header = createEl('div', { className: 'param-card-header' });
-    var idTitleParts = [];
-    if (param.name) idTitleParts.push('字段：' + param.name);
-    if (param.parameter_id) idTitleParts.push('编号：' + param.parameter_id);
-
-    var valStr = (param.value_text !== undefined && param.value_text !== null && String(param.value_text) !== '')
-      ? String(param.value_text)
-      : '未识别';
-    var unitStr = (typeof param.unit === 'string' && param.unit.trim() !== '') ? param.unit.trim() : '';
-
-    var valueChildren = [
-      createEl('h4', {
-        className: 'param-name',
-        text: param.display_name || param.name || '未命名参数',
-        title: idTitleParts.join(' · ')
-      }),
-      createEl('span', { className: 'param-value-inline' }, [
-        createEl('span', { className: 'param-value-num', text: valStr }),
-        unitStr
-          ? document.createTextNode(' ')
-          : null,
-        unitStr
-          ? createEl('span', { className: 'param-unit', text: unitStr })
-          : createEl('span', { className: 'param-unit-empty', text: '无单位' })
-      ])
-    ];
-    var leftGroup = createEl('div', { className: 'param-main-line' }, valueChildren);
-
-    var badgesWrap = createEl('div', { className: 'param-status-group' }, [
-      createBadge(statusMeta.label, statusMeta.badgeClass),
-      isLockedByRun ? createBadge('已锁定', 'badge-locked', '已用于实验记录，不可撤销核验') : null
-    ]);
-
-    header.appendChild(leftGroup);
-    header.appendChild(badgesWrap);
-    card.appendChild(header);
-
-    // Optional concise discrepancy note (retaining verification meaning)
-    var conciseNote = formatConciseNote(param.notes);
-    if (conciseNote) {
-      card.appendChild(createEl('div', {
-        className: 'param-note-callout',
-        text: conciseNote,
-        title: String(param.notes || '').trim()
-      }));
+  function syncReviewBusy() {
+    const exportBtn = $('btn-export-review');
+    if (!exportBtn) return;
+    exportBtn.disabled = !getParameters().length || state.reviewing.size > 0;
+    for (const entry of dom.parameterList.querySelectorAll('[data-parameter-id]')) {
+      const busy = state.reviewing.has(entry.dataset.parameterId);
+      entry.setAttribute('aria-busy', String(busy));
+      for (const action of entry.querySelectorAll('.review-act')) action.disabled = busy;
     }
-
-    // Deduplicated Evidence & Context (identical context/quote appears only once)
-    var uniqueEvidence = deduplicateEvidence(param.evidence, state.activePage);
-    if (shouldShowConditionContext(param.condition_context, uniqueEvidence)) {
-      card.appendChild(createEl('div', {
-        className: 'param-context-line',
-        text: param.condition_context.trim()
-      }));
-    }
-
-    if (uniqueEvidence.length > 0) {
-      var evWrap = createEl('div', { className: 'evidence-list' });
-      evWrap.appendChild(buildEvidenceRow(uniqueEvidence[0]));
-      if (uniqueEvidence.length > 1) {
-        var extraWrap = createEl('details', { className: 'more-evidence' });
-        extraWrap.appendChild(createEl('summary', {
-          text: '其余 ' + (uniqueEvidence.length - 1) + ' 条证据'
-        }));
-        var extraBody = createEl('div', { className: 'more-evidence-body' });
-        for (var e = 1; e < uniqueEvidence.length; e++) {
-          extraBody.appendChild(buildEvidenceRow(uniqueEvidence[e]));
-        }
-        extraWrap.appendChild(extraBody);
-        evWrap.appendChild(extraWrap);
-      }
-      card.appendChild(evWrap);
-    }
-
-    // Row 3: Necessary Actions Only (核验 / 剔除 / 撤销)
-    var actionRow = createEl('div', { className: 'param-actions' });
-    if (isLockedByRun) {
-      actionRow.appendChild(createEl('span', {
-        className: 'micro-label',
-        text: '已用于实验记录，不可更改'
-      }));
-    } else {
-      var btnGroup = createEl('div', { className: 'param-action-buttons' });
-      var st = param.verification_status;
-
-      if (st !== 'verified') {
-        btnGroup.appendChild(createEl('button', {
-          type: 'button',
-          className: 'btn btn-xs btn-verified',
-          text: '核验',
-          onClick: function () { handleParameterStatusChange(param.parameter_id, 'verified'); }
-        }));
-      }
-      if (st !== 'pending_review') {
-        btnGroup.appendChild(createEl('button', {
-          type: 'button',
-          className: 'btn btn-xs btn-secondary',
-          text: '撤销',
-          onClick: function () { handleParameterStatusChange(param.parameter_id, 'pending_review'); }
-        }));
-      }
-      if (st !== 'rejected') {
-        btnGroup.appendChild(createEl('button', {
-          type: 'button',
-          className: 'btn btn-xs btn-danger-soft',
-          text: '剔除',
-          onClick: function () { handleParameterStatusChange(param.parameter_id, 'rejected'); }
-        }));
-      }
-      actionRow.appendChild(btnGroup);
-    }
-    card.appendChild(actionRow);
-
-    return card;
   }
 
   async function handleParameterStatusChange(parameterId, targetStatus) {
+    const paperId = state.activePaperId;
+    if (state.reviewing.has(parameterId) || state.isLoadingDetail) return;
+    const original = dom.parameterList.querySelector('[data-parameter-id="' + CSS.escape(parameterId) + '"]');
+    const hadFocus = original && original.contains(document.activeElement);
+    state.reviewing.add(parameterId);
+    syncReviewBusy();
     try {
-      await API.updateParameterStatus(parameterId, targetStatus);
-      var meta = API.getVerificationMeta(targetStatus);
-      showToast('已标记为「' + meta.label + '」', 'success');
-      await refreshActivePaper();
-    } catch (err) {
-      showToast(err.message || '更新状态失败', 'error');
-      if (err && err.status === 409) {
-        await refreshActivePaper();
+      const saved = await API.updateParameterStatus(parameterId, targetStatus);
+      if (paperId !== state.activePaperId) return;
+      if (saved.parameter_id !== parameterId || saved.verification_status !== targetStatus) {
+        throw new Error('未确认核验结果，请刷新后重试。');
       }
+      const index = getParameters().findIndex(p => p.parameter_id === parameterId);
+      if (index < 0) return;
+      getParameters()[index] = saved;
+      state.reviewing.delete(parameterId);
+      reconcileVerifiedSelection();
+      renderTopNav();
+      renderParametersPanel();
+      renderRunFormPanel();
+      updateQuoteStatus();
+      if (hadFocus && document.activeElement === document.body) {
+        const row = dom.parameterList.querySelector('[data-parameter-id="' + CSS.escape(parameterId) + '"]');
+        const focus = row ? row.querySelector('.review-value-trigger') : dom.parameterList.querySelector('.review-value-trigger');
+        if (focus) focus.focus({ preventScroll: true });
+      }
+      showToast('已标记为「' + API.getVerificationMeta(targetStatus).label + '」', 'success');
+    } catch (err) {
+      if (paperId !== state.activePaperId) return;
+      showToast(err.message || '更新状态失败', 'error');
+      if (err && err.status === 409) await refreshActivePaper();
+    } finally {
+      state.reviewing.delete(parameterId);
+      syncReviewBusy();
+    }
+  }
+
+  async function downloadReview(format) {
+    const dialog = $('review-export-dialog');
+    const message = $('review-export-status');
+    const buttons = dialog.querySelectorAll('[data-report-format]');
+    const paper = getCurrentPaper();
+    if (!paper || dialog.dataset.paperId !== paper.paper_id) return dialog.close();
+    for (const btn of buttons) btn.disabled = true;
+    message.textContent = '正在生成报告…';
+    message.hidden = false;
+    try {
+      const result = await API.exportReview(paper.paper_id, format);
+      const file = '实验核验报告-' + (paper.is_demo ? '模拟文献-' : '') + paper.title.slice(0, 60) + '.' + format;
+      PlotEngine.triggerBlobDownload(result.file, sanitizeFilename(file, result.filename));
+      dialog.close();
+    } catch (err) {
+      message.textContent = err.message || '导出失败，请重试。';
+    } finally {
+      for (const btn of buttons) btn.disabled = false;
     }
   }
 
@@ -3337,6 +3272,9 @@
         state.paramFilter = evt.currentTarget.getAttribute('data-param-filter') || 'all';
         renderParametersPanel();
       });
+    }
+    for (const btn of document.querySelectorAll('[data-report-format]')) {
+      btn.addEventListener('click', () => downloadReview(btn.dataset.reportFormat));
     }
     dom.filterCurrentPageOnly.addEventListener('change', function () {
       state.paramCurrentPageOnly = Boolean(dom.filterCurrentPageOnly.checked);

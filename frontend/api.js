@@ -401,6 +401,13 @@
       return requestJson('/_measurements/photo', { method: 'POST', body: form, signal: signal, redirect: 'error' });
     },
 
+    exportReview: function (paperId, format) {
+      var filename = 'review.' + format;
+      return requestFileBlob('/_reviews/' + encodeURIComponent(paperId) + '/' + filename, filename, {
+        cache: 'no-store', redirect: 'error'
+      });
+    },
+
     exportOrigin: function (plotId, mode, grid) {
       return requestFileBlob('/_charts/' + encodeURIComponent(plotId) + '/origin', 'chart.opju', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',

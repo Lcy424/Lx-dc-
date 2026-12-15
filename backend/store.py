@@ -128,8 +128,14 @@ def import_document(
     return paper, False
 
 
-def paper_detail(db, paper_id: str) -> dict:
+def report_source(db, paper_id: str) -> tuple[dict, list[dict]]:
     paper = json.loads(one(db, "SELECT paper FROM papers WHERE id=?", paper_id))
+    rows = db.execute("SELECT detail FROM parameters WHERE paper_id=? ORDER BY rowid", (paper_id,))
+    return paper, [json.loads(row[0]) for row in rows]
+
+
+def paper_detail(db, paper_id: str) -> dict:
+    paper, parameters = report_source(db, paper_id)
     pages = json.loads(one(db, "SELECT pages FROM papers WHERE id=?", paper_id))
 
     def items(query):
@@ -141,7 +147,7 @@ def paper_detail(db, paper_id: str) -> dict:
             {"page": i, "text": text, "image_url": f"/api/papers/{paper_id}/pages/{i}.png"}
             for i, text in enumerate(pages, 1)
         ],
-        "parameters": items("SELECT detail FROM parameters WHERE paper_id=? ORDER BY rowid"),
+        "parameters": parameters,
         "runs": items("SELECT detail FROM runs WHERE paper_id=? ORDER BY rowid DESC"),
         "plots": items(
             "SELECT p.detail FROM plots p JOIN runs r ON p.run_id=r.id "

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="./series-form.css">
   <link rel="stylesheet" href="./photo.css">
   <link rel="stylesheet" href="./photo-camera.css">
+  <link rel="stylesheet" href="./review-report.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -617,6 +618,19 @@
   </div>
 
   <!-- AI Parse Dialog -->
+  <dialog id="review-export-dialog" class="review-export-dialog" aria-labelledby="review-export-title">
+    <form method="dialog">
+      <button class="icon-btn" aria-label="关闭导出窗口">×</button>
+      <h3 id="review-export-title">导出实验核验报告</h3>
+    </form>
+    <p id="review-export-scope"></p>
+    <div class="review-export-actions">
+      <button type="button" class="btn btn-primary" data-report-format="pdf">下载 PDF</button>
+      <button type="button" class="btn btn-secondary" data-report-format="docx">下载 Word</button>
+    </div>
+    <p id="review-export-status" role="status" hidden></p>
+  </dialog>
+
   <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-dialog-title">
     <div class="ai-dialog-shell">
       <header class="ai-dialog-header">
@@ -797,6 +811,8 @@
   <script defer src="./plot.js"></script>
   <script defer src="./ai.js"></script>
   <script defer src="./library.js"></script>
+  <script defer src="./review-report.js"></script>
+  <script defer src="./review-model.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>
