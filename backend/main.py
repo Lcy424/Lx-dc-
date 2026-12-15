@@ -4,6 +4,7 @@ import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response, UploadFile
@@ -13,10 +14,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai_local, store
+from . import ai_local, catalog, pmc, store
 from .demo import DEMO_CSV
 from .literature import MAX_PDF_BYTES, page_png
+from .local_request import require_local_json
 from .measurements import MAX_CSV_BYTES, export_csv, parse_csv
+from .online_http import OnlineError
 
 ROOT = Path(__file__).resolve().parents[1]
 Name = Annotated[str, Field(min_length=1, max_length=200)]
@@ -24,6 +27,14 @@ Name = Annotated[str, Field(min_length=1, max_length=200)]
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+
+
+class Search(Input):
+    query: str = Field(min_length=1, max_length=240)
+
+
+class ImportPMC(Input):
+    pmcid: str = Field(pattern=f"^{catalog.PMCID}$")
 
 
 class ManualEvidence(Input):
@@ -76,6 +87,8 @@ def create_app(database: Path | None = None) -> FastAPI:
     app = FastAPI(
         title="Paper2Lab", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None
     )
+    searching = Lock()
+    downloading = Lock()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     @app.middleware("http")
@@ -83,19 +96,23 @@ def create_app(database: Path | None = None) -> FastAPI:
         if request.method not in ("GET", "HEAD"):
             origin = request.headers.get("origin")
             if origin and origin != str(request.base_url).rstrip("/"):
-                return JSONResponse({"detail": "仅允许同源操作。"}, 403)
+                return JSONResponse(
+                    {"detail": "仅允许同源操作。"}, 403, headers={"Cache-Control": "no-store"}
+                )
             length = request.headers.get("content-length")
             # Allow room for the multipart envelope. Also check each file when reading it.
             limit = MAX_PDF_BYTES if request.url.path == "/api/papers" else MAX_CSV_BYTES
             if length and int(length) > limit + 65536:
-                return JSONResponse({"detail": "请求内容过大。"}, 413)
+                return JSONResponse(
+                    {"detail": "请求内容过大。"}, 413, headers={"Cache-Control": "no-store"}
+                )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
-        if request.url.path.startswith(("/api/", "/_ai/")):
+        if request.url.path.startswith(("/api/", "/_ai/", "/_library/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -103,6 +120,8 @@ def create_app(database: Path | None = None) -> FastAPI:
     async def invalid_request(request, exc):
         if request.url.path.startswith("/_ai/"):
             return JSONResponse({"detail": "请检查模型、页码和参数格式。"}, 422)
+        if request.url.path.startswith("/_library/"):
+            return JSONResponse({"detail": "请检查搜索词或 PMC 编号。"}, 422)
         field = exc.errors()[0]["loc"][-1]
         return JSONResponse({"detail": f"请检查必填项、类型和取值范围（{field}）。"}, 422)
 
@@ -118,6 +137,45 @@ def create_app(database: Path | None = None) -> FastAPI:
             else 422
         )
         return JSONResponse({"detail": str(exc)}, code)
+
+    @app.exception_handler(OnlineError)
+    async def online_error(_, exc):
+        return JSONResponse({"detail": str(exc)}, 502)
+
+    def library_request(request: Request):
+        require_local_json(request)
+        if "authorization" in request.headers:
+            raise HTTPException(400, "联网找论文不需要 API 密钥。")
+
+    @app.post("/_library/search", include_in_schema=False)
+    def search(body: Search, request: Request):
+        library_request(request)
+        if not searching.acquire(blocking=False):
+            raise HTTPException(409, "上次检索仍在进行，请稍后重试。")
+        try:
+            return catalog.search(body.query)
+        finally:
+            searching.release()
+
+    @app.post("/_library/import", include_in_schema=False)
+    def import_online(body: ImportPMC, request: Request):
+        library_request(request)
+        if not downloading.acquire(blocking=False):
+            raise HTTPException(409, "已有下载正在进行，请稍后重试。")
+        try:
+            doc = pmc.download(body.pmcid)
+            paper, existing = store.import_document(
+                path, doc.pdf, body.pmcid, title=doc.title, authors=doc.authors, year=doc.year
+            )
+            return {
+                "paper": paper,
+                "already_present": existing,
+                "pmcid": body.pmcid,
+                "version": doc.version,
+                "license": doc.license,
+            }
+        finally:
+            downloading.release()
 
     @app.get("/api/papers")
     def list_papers():

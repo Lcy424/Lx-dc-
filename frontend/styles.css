@@ -697,6 +697,7 @@ body {
 }
 
 .paper-card-meta {
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -815,6 +816,7 @@ body {
 }
 
 .paper-meta-row {
+  overflow-wrap: anywhere;
   margin-top: 4px;
   display: flex;
   flex-wrap: wrap;
@@ -844,6 +846,8 @@ body {
 }
 
 .disclosure-popover {
+  max-height: 48vh;
+  overflow-y: auto;
   position: absolute;
   right: 0;
   top: calc(100% + 6px);

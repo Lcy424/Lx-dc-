@@ -25,6 +25,14 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 4. 载入模拟 CSV，检查 11 行数据，选择 `illuminance_lx` 与 `voltage_mV` 绘图。左右对照参考页和本次曲线，导出 CSV 查看 `data_origin`。
 5. 刷新后从记录回查图表、数据和原文。已用于记录的参数不能撤销核验，换用另一份 CSV 需要新建记录。
 
+## 联网找论文
+
+1. 在文献库点击 **联网找论文**。输入标题、关键词、DOI 或 PMC 编号，按回车搜索。可用 `10.1038/s41467-020-15016-2` 试查[这篇公开论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC7055291/)。
+2. 核对标题、作者和年份，点击 **下载并入库**。工作台会核对 PMC 开放文件，将原 PDF 存入本地库并提取待核验参数。下载时可以关掉弹窗继续阅读，请保持本机服务运行。
+3. 若只有 **打开原文**，说明本次未匹配到可下载的 PMC 开放 PDF。可在原文页面查询获取方式，有权使用的 PDF 仍可从本地导入。
+
+文献库顶部的搜索框只查本地。提交联网搜索才向 PMC 或 Crossref 发送检索词，无需密钥，不上传本地文献，也不会自动调用 AI。中文检索覆盖面有限，可改用 DOI 或英文标题。详见[检索来源与下载规则](docs/contracts/library-preview.md)。
+
 ## 用自己的模型解析
 
 1. 打开一篇文献，点击 **AI 解析**。先用内置模拟文献试一页即可。
@@ -55,9 +63,10 @@ uv run --locked ruff format --check backend tests scripts
 ```powershell
 uv run --locked --group browser python -m scripts.check_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_ai_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_library_browser --channel chrome
 ```
 
-使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。AI 脚本使用自建 PDF、随机测试字符串和模拟服务商，无需真实密钥。
+使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。AI 和联网检索脚本使用自建 PDF 与模拟服务，无需真实密钥，也不访问外部文献库。
 
 ## 协作与来源
 

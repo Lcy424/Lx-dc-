@@ -761,6 +761,10 @@
   // Literature Library Sidebar
   // =========================================================================
 
+  function shortAuthors(authors) {
+    return authors.length > 3 ? authors.slice(0, 3).join('、') + ' 等' : authors.join('、');
+  }
+
   function renderPaperList() {
     var container = dom.paperListContainer;
     clearEl(container);
@@ -837,7 +841,7 @@
           metaParts.push(createBadge('模拟', 'badge-simulated'));
         }
         if (Array.isArray(paper.authors) && paper.authors.length > 0) {
-          metaParts.push(createEl('span', { text: paper.authors.join('、') }));
+          metaParts.push(createEl('span', { text: shortAuthors(paper.authors) }));
         }
         if (paper.year !== null && paper.year !== undefined) {
           metaParts.push(createEl('span', { text: String(paper.year) }));
@@ -883,7 +887,7 @@
     clearEl(dom.activePaperMeta);
     var metaItems = [];
     if (Array.isArray(paper.authors) && paper.authors.length > 0) {
-      metaItems.push(paper.authors.join('、'));
+      metaItems.push(shortAuthors(paper.authors));
     }
     if (paper.year !== null && paper.year !== undefined) {
       metaItems.push(String(paper.year) + ' 年');
@@ -898,6 +902,12 @@
 
     // On-demand Details popover (ID, rule notes, format limits)
     clearEl(dom.paperInfoPopover);
+    if (Array.isArray(paper.authors) && paper.authors.length > 3) {
+      dom.paperInfoPopover.appendChild(createEl('div', {
+        className: 'popover-row',
+        text: '作者　' + paper.authors.join('、')
+      }));
+    }
     dom.paperInfoPopover.appendChild(createEl('div', {
       className: 'popover-row',
       text: '文献编号：' + String(paper.paper_id || '')
@@ -2609,6 +2619,25 @@
   // PDF Upload Workflow
   // =========================================================================
 
+  async function showImportedPaper(paper, existing, open, source) {
+    var selection = state.detailReqSeq;
+    var list = await API.listPapers();
+    if (Array.isArray(list)) state.papers = list;
+    var message = existing ? '文件已在库中' : 'PDF 已入库，请核验候选参数';
+    showToast(source ? source + ' · ' + message : message, 'success');
+    // A background download must not replace the paper the reader switched to.
+    if (open === false || selection !== state.detailReqSeq) {
+      renderPaperList();
+      return;
+    }
+    state.searchQuery = '';
+    dom.paperSearchInput.value = '';
+    state.viewMode = 'evidence';
+    state.evidencePanel = 'params';
+    closeMobileSidebar();
+    await selectPaper(paper.paper_id, { preserveSelection: existing });
+  }
+
   async function handlePdfUpload(file) {
     if (!file) return;
     var validationError = API.validatePdfFile(file);
@@ -2625,16 +2654,8 @@
       var doc = await API.uploadPaper(file);
       var isDuplicate = existingIds.has(String(doc.paper_id));
 
-      var list = await API.listPapers();
-      if (Array.isArray(list)) state.papers = list;
-
+      await showImportedPaper(doc, isDuplicate);
       setPdfUploadStatus('', false);
-      showToast(isDuplicate ? '文件已存在，已打开原文献' : 'PDF 导入完成，请核验候选参数', 'success');
-
-      state.viewMode = 'evidence';
-      state.evidencePanel = 'params';
-      closeMobileSidebar();
-      await selectPaper(doc.paper_id, { preserveSelection: false });
     } catch (err) {
       setPdfUploadStatus(err.message || '导入失败', true);
       showToast('导入失败：' + err.message, 'error');
@@ -3269,6 +3290,7 @@
 
     document.addEventListener('keydown', function (evt) {
       if (evt.key === 'Escape') {
+        if (document.querySelector('#online-dialog[open]')) return;
         if (!dom.lightboxModal.hidden) closeLightbox();
         else if (dom.librarySidebar.classList.contains('is-open')) closeMobileSidebar();
       }
@@ -3352,6 +3374,7 @@
     cacheDom();
     bindEvents();
     initAiBridge();
+    if (global.Paper2LabLibrary) global.Paper2LabLibrary.init(showImportedPaper, showToast);
     loadPapersAndInit(true);
   }
 

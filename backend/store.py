@@ -81,12 +81,33 @@ def save_parameter(db, paper_id, item):
 
 
 def import_paper(path: Path, data: bytes, filename: str, *, is_demo=False) -> dict:
+    paper, _ = import_document(path, data, filename, is_demo=is_demo)
+    return paper
+
+
+def import_document(
+    path: Path,
+    data: bytes,
+    filename: str,
+    *,
+    is_demo=False,
+    title: str = "",
+    authors: list[str] | None = None,
+    year: int | None = None,
+) -> tuple[dict, bool]:
+    """Return (paper, already_present). Only a new document can receive catalog metadata."""
     key = paper_key(data)
     with transaction(path) as db:
         existing = db.execute("SELECT paper FROM papers WHERE id=?", (key,)).fetchone()
     if existing:
-        return json.loads(existing[0])
+        return json.loads(existing[0]), True
     paper, pages = parse_pdf(data, filename, is_demo=is_demo)
+    if title:
+        paper["title"] = title
+    if authors:
+        paper["authors"] = authors
+    if year:
+        paper["year"] = year
     candidates = extract_candidates(key, pages)
     with transaction(path, write=True) as db:
         inserted = db.execute(
@@ -94,10 +115,10 @@ def import_paper(path: Path, data: bytes, filename: str, *, is_demo=False) -> di
             (key, encode(paper), encode(pages), data),
         )
         if not inserted.rowcount:
-            return json.loads(one(db, "SELECT paper FROM papers WHERE id=?", key))
+            return json.loads(one(db, "SELECT paper FROM papers WHERE id=?", key)), True
         for item in candidates:
             save_parameter(db, key, item)
-    return paper
+    return paper, False
 
 
 def paper_detail(db, paper_id: str) -> dict:

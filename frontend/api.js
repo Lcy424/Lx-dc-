@@ -314,6 +314,25 @@
     validatePdfFile: validatePdfFile,
     validateCsvFile: validateCsvFile,
 
+    searchOnline: function (query, signal) {
+      return requestJson('/_library/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: query }),
+        redirect: 'error',
+        signal: signal
+      });
+    },
+
+    importOnline: function (pmcid) {
+      return requestJson('/_library/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pmcid: pmcid }),
+        redirect: 'error'
+      });
+    },
+
     listPapers: function () {
       return requestJson('/api/papers', { method: 'GET' });
     },

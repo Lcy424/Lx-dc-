@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import ai_client, ai_gateway, store
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
+from .local_request import require_local_json
 
 
 class LocalRequest(BaseModel):
@@ -29,14 +30,6 @@ class Parse(LocalRequest):
 
 class Save(LocalRequest):
     items: list[Selection] = Field(min_length=1, max_length=ai_client.MAX_ITEMS)
-
-
-def _local_write(request: Request):
-    expected = str(request.base_url).rstrip("/")
-    if request.headers.getlist("origin") != [expected]:
-        raise HTTPException(403, "请从本机工作台发起操作。")
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-        raise HTTPException(415, "请使用 JSON 请求。")
 
 
 def _read_paper(db, paper_id):
@@ -70,7 +63,7 @@ def router(path: Path) -> APIRouter:
 
     @routes.post("/parse")
     def parse(body: Parse, request: Request):
-        _local_write(request)
+        require_local_json(request)
         if not body.consent:
             raise HTTPException(403, "请先确认所选页和接收方。")
         provider = body.provider
@@ -116,7 +109,7 @@ def router(path: Path) -> APIRouter:
 
     @routes.post("/save")
     def save(body: Save, request: Request):
-        _local_write(request)
+        require_local_json(request)
         if "authorization" in request.headers:
             raise ValueError("加入待核验时不需要密钥。")
         added = 0

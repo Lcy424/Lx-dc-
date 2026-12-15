@@ -8,6 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect x='1.5' y='1.5' width='33' height='33' rx='7' fill='%23145369' stroke='%230E3E4F' stroke-width='1.5'/%3E%3Cpath d='M8 25.5 C12 24.5, 13.5 14, 18 14 C22.5 14, 24 22, 28.5 10.5' fill='none' stroke='%23FDFCFA' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='18' cy='14' r='2.5' fill='%23F2B866'/%3E%3Ccircle cx='28.5' cy='10.5' r='2.3' fill='%23FDFCFA'/%3E%3Cline x1='7.5' y1='28.5' x2='28.5' y2='28.5' stroke='%239AC2D1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./ai.css">
+  <link rel="stylesheet" href="./library.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -109,10 +110,27 @@
           type="search"
           id="paper-search-input"
           class="input search-input"
-          placeholder="搜索文献…"
+          placeholder="搜索本地文献…"
           autocomplete="off"
         >
         <button type="button" id="btn-clear-search" class="clear-search-btn" aria-label="清空搜索" hidden>×</button>
+      </div>
+
+      <div class="online-entry">
+        <button
+          type="button"
+          id="btn-online-search"
+          class="btn btn-secondary btn-sm online-search-btn"
+          aria-haspopup="dialog"
+          aria-controls="online-dialog"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path>
+          </svg>
+          <span>联网找论文</span>
+        </button>
       </div>
 
       <div id="pdf-dropzone" class="pdf-dropzone" role="region" aria-label="导入 PDF">
@@ -717,9 +735,42 @@
 
   <div id="ai-minimized-bar" class="ai-minimized-bar" role="region" aria-label="返回 AI 解析结果" hidden></div>
 
+  <!-- Online Literature Search Dialog -->
+  <dialog id="online-dialog" class="online-dialog" aria-labelledby="online-dialog-title">
+    <div class="online-dialog-shell">
+      <header class="online-dialog-header">
+        <h3 id="online-dialog-title" class="online-dialog-title">联网找论文</h3>
+        <button type="button" id="btn-online-close" class="icon-btn" aria-label="关闭联网检索">×</button>
+      </header>
+
+      <div class="online-dialog-body">
+        <form id="online-search-form" class="online-search-form" novalidate>
+          <label class="sr-only" for="online-query">搜索词</label>
+          <input
+            type="search"
+            id="online-query"
+            class="input"
+            maxlength="240"
+            autocomplete="off" spellcheck="false"
+            placeholder="标题、关键词、DOI 或 PMC 编号"
+          >
+          <button type="submit" id="btn-online-submit" class="btn btn-primary btn-sm">搜索</button>
+        </form>
+
+        <p class="online-privacy-note">
+          搜索词会发给 PMC 和 Crossref。仅从 PMC 下载开放 PDF，不上传本地文献。
+        </p>
+
+        <div id="online-status" class="online-status" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="online-results" class="online-results" aria-label="检索结果"></div>
+      </div>
+    </div>
+  </dialog>
+
   <script defer src="./api.js"></script>
   <script defer src="./plot.js"></script>
   <script defer src="./ai.js"></script>
+  <script defer src="./library.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>
