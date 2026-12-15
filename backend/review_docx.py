@@ -77,6 +77,10 @@ def _rels(parts):
 
 def docx_bytes(paper, parameters):
     paragraphs = "".join(_paragraph(line) for line in report_lines(paper, parameters))
+    return word_document(paper["paper_id"], "实验核验报告", paragraphs)
+
+
+def word_document(paper_id, title, paragraphs):
     document = f"""<w:document xmlns:w="{WORD}" xmlns:r="{OFFICE}"><w:body>{paragraphs}
         <w:sectPr><w:headerReference w:type="default" r:id="rId1"/>
         <w:footerReference w:type="default" r:id="rId2"/>
@@ -90,11 +94,9 @@ def docx_bytes(paper, parameters):
         <Override PartName="/word/document.xml" ContentType="{MIME}.document.main+xml"/>
         <Override PartName="/word/header.xml" ContentType="{MIME}.header+xml"/>
         <Override PartName="/word/footer.xml" ContentType="{MIME}.footer+xml"/></Types>"""
-    header = _furniture(
-        "hdr", Text("Paper2Lab", TEAL, bold=True), _run(Text("实验核验报告", TEAL), 18)
-    )
+    header = _furniture("hdr", Text("Paper2Lab", TEAL, bold=True), _run(Text(title, TEAL), 18))
     page = '<w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple>'
-    footer = _furniture("ftr", Text(paper["paper_id"], MUTED), page)
+    footer = _furniture("ftr", Text(paper_id, MUTED), page)
     buf = io.BytesIO()
     with ZipFile(buf, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr("[Content_Types].xml", types)
@@ -107,3 +109,36 @@ def docx_bytes(paper, parameters):
             _rels([("header", "header.xml"), ("footer", "footer.xml")]),
         )
     return buf.getvalue()
+
+
+def worksheet(paper_id, opening, end):
+    """An editable record table with no literature data in the measurement cells."""
+    labels = ("样品或组别", "计划设定", "本人实测", "单位", "备注")
+    borders = "".join(
+        f'<w:{side} w:val="single" w:sz="5" w:color="B3CAD0"/>'
+        for side in ("top", "bottom", "left", "right", "insideH", "insideV")
+    )
+    grid = '<w:gridCol w:w="1920"/>' * len(labels)
+
+    def row(header):
+        shade = '<w:shd w:fill="E7F1F2"/>' if header else ""
+        cells = []
+        for label in labels:
+            content = _run(Text(label, TEAL, bold=True), 20) if header else ""
+            cells.append(
+                f'<w:tc><w:tcPr><w:tcW w:type="dxa" w:w="1920"/>{shade}</w:tcPr>'
+                f'<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{content}</w:p></w:tc>'
+            )
+        props = "<w:tblHeader/>" if header else ""
+        return (
+            f'<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="520"/>{props}</w:trPr>'
+            + "".join(cells)
+            + "</w:tr>"
+        )
+
+    table = (
+        f"<w:tbl><w:tblPr><w:tblBorders>{borders}</w:tblBorders></w:tblPr>"
+        f"<w:tblGrid>{grid}</w:tblGrid>{row(True)}{row(False) * 3}</w:tbl>"
+    )
+    body = "".join(map(_paragraph, opening)) + table + "".join(map(_paragraph, end))
+    return word_document(paper_id, "预实验报告 · 草稿", body)

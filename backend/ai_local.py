@@ -4,11 +4,12 @@ import json
 import re
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai_client, ai_gateway, store
+from . import ai_client, ai_gateway, ai_outputs, review_docx, store
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
 from .ai_guide import MAX_INSTRUCTION, organize
 from .local_request import require_local_json
@@ -29,6 +30,7 @@ class Parse(LocalRequest):
     end_page: int
     consent: bool
     instruction: str = Field(default="", max_length=MAX_INSTRUCTION)
+    purpose: Literal["extract", "prelab", "plot"] = "extract"
 
 
 class Guide(BaseModel):
@@ -65,6 +67,7 @@ def router(path: Path) -> APIRouter:
                 }
                 for spec, name in ai_gateway.PRESETS.items()
             ],
+            "prompts": ai_client.prompts(),
             "max_chars": ai_client.MAX_CHARS,
             "max_items": ai_client.MAX_ITEMS,
         }
@@ -106,6 +109,8 @@ def router(path: Path) -> APIRouter:
         if guide["blocked"]:
             raise ValueError("请先修改提取要求，或清空后按默认规则解析。")
         options = {"preferences": guide["sections"]} if guide["sections"] else {}
+        if body.purpose != "extract":
+            options["purpose"] = body.purpose
         with store.transaction(path) as db:
             pages, parameters = _read_paper(db, body.paper_id)
         lines = source_lines(pages, body.start_page, body.end_page)
@@ -129,9 +134,33 @@ def router(path: Path) -> APIRouter:
             "end_page": body.end_page,
             **preview(body.paper_id, pages, lines, parameters, result),
         }
+        if body.purpose == "plot":
+            response["charts"] = ai_outputs.plot_options(pages, response["items"], parameters)
+        elif body.purpose == "extract" and not options:
+            others = ai_outputs.uncovered(
+                response["items"], parameters, body.start_page, body.end_page
+            )
+            if others:
+                response["other_count"] = len(others)
+                response["other_readings"] = others[: ai_client.MAX_ITEMS]
         if result.get("usage"):
             response["usage"] = result["usage"]
         return response
+
+    @routes.post("/prelab")
+    def prelab(body: Save, request: Request):
+        require_local_json(request)
+        if "authorization" in request.headers:
+            raise HTTPException(400, "生成预实验报告不需要密钥。")
+        with store.transaction(path) as db:
+            paper, parameters = store.report_source(db, body.paper_id)
+            pages = json.loads(store.one(db, "SELECT pages FROM papers WHERE id=?", body.paper_id))
+        data = ai_outputs.prelab_document(paper, pages, parameters, body.items)
+        return Response(
+            data,
+            media_type=review_docx.MIME + ".document",
+            headers={"Content-Disposition": 'attachment; filename="Paper2Lab-prelab.docx"'},
+        )
 
     @routes.post("/save")
     def save(body: Save, request: Request):

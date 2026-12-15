@@ -697,3 +697,24 @@
     animation: none;
   }
 }
+
+
+/* Local, read-only supplements to a model preview. */
+#ai-output {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  background: var(--bg-elevated, #f6f8f7);
+  border: 1px solid var(--border-soft, #d7e1df);
+  border-radius: 7px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#ai-output p { margin: 5px 0; }
+#ai-output summary { cursor: pointer; color: var(--accent, #12586a); }
+#ai-output details { max-height: 204px; overflow: auto; }
+#ai-output details button { margin: 3px; }
+#ai-output .ai-scatter svg { display: block; width: 100%; height: auto; }
+#ai-output .ai-plot-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+#ai-output table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#ai-output td, #ai-output th { padding: 4px; text-align: right; border-bottom: 1px solid #ccd7da; }

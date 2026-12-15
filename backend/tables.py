@@ -15,6 +15,23 @@ _SLASH = re.compile(r"^([^/]+?)/\s*([^/]{1,20})$")
 _SEPARATOR = re.compile(r" {2,}")
 MAX_LINE = 600
 MAX_HEADER_LINES = 24
+_GROUP_HEADER = re.compile(
+    r"(?:groups?|treatment|condition|sample|specimen|series|cohort|组别|分组|组|处理|条件|样品|样本|系列)"
+    r"(?:\s*(?:id|no\.?|name|编号|名称))?",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class ColumnCell:
+    """Coordinates within one labelled table. Never inferred from a display label."""
+
+    table: str
+    block: int
+    group: str
+    header: str
+    column: int
+    row: int
 
 
 @dataclass(frozen=True)
@@ -24,6 +41,7 @@ class Reading:
     unit: str
     quote: str
     location: str
+    cell: ColumnCell | None = None
 
 
 def header_unit(cell, grammar=UNIT):
@@ -93,14 +111,17 @@ def _column_readings(number, lines, index, grammar):
     if not units:
         return
 
+    group_columns = [i for i, title in enumerate(header) if _GROUP_HEADER.fullmatch(title)]
     rows = []
     group = ""
+    block = index
     for i in range(index + 1, len(lines)):
         line = lines[i]
         if not line or len(line) > MAX_LINE or CAPTION.match(line) or END.match(line):
             break
         if not flat and group_label(line) and i + 1 < len(lines) and "\t" in lines[i + 1]:
             group = f"{line} · "
+            block = i
             continue
         cells = line.split() if flat else _columns(line)
         if len(cells) != len(header):
@@ -110,14 +131,21 @@ def _column_readings(number, lines, index, grammar):
             break
         if not matches and not any(VALUE.fullmatch(s) for s in cells):
             break
-        rows.append((line, cells, matches, group))
+        rows.append((line, cells, matches, group, block))
     # One row is sufficient only with explicit separators and multiple unit columns.
     if len(rows) < 2 and (flat or len(units) < 2):
         return
-    for row, (line, cells, matches, group) in enumerate(rows, 1):
+    for row, (line, cells, matches, group, block) in enumerate(rows, 1):
+        # Keep categories separate even when data for different groups are interleaved.
+        labels = [f"{header[i]} {cells[i]}" for i in group_columns]
+        series = " · ".join([group.removesuffix(" · "), *labels]).strip(" ·")
+        identified = all(
+            cells[i].casefold() not in {"", "-", "–", "—", "na", "n/a"} for i in group_columns
+        )
         for i, m in matches:
             location = f"表 {number} · {group}{header[i]} · 第 {row} 行"
-            yield Reading(m.lastgroup, cells[i], m[0], line.strip(), location)
+            cell = ColumnCell(number, block, series, header[i], i, row) if identified else None
+            yield Reading(m.lastgroup, cells[i], m[0], line.strip(), location, cell)
 
 
 def _row_readings(number, lines, index, grammar):
@@ -162,7 +190,7 @@ def table_readings(text, *, grammar=UNIT):
                 number = None
 
 
-def selected_cell(text, quote, value, unit, *, grammar=UNIT):
+def selected_cell(text, quote, value, unit, *, grammar=UNIT, allow_shared_row=False):
     # A repeated row alone cannot disambiguate different tables on the same page.
     if text.count(quote) != 1:
         return None
@@ -174,4 +202,16 @@ def selected_cell(text, quote, value, unit, *, grammar=UNIT):
     ]
     if len(matches) == 1 and [s.strip() for s in text.splitlines()].count(matches[0].quote) == 1:
         return matches[0]
+    # A horizontal label can attest to the whole row when every value is identical.
+    # Never assign it to a single column or expose a plottable coordinate.
+    if allow_shared_row and len(lines) == 1 and len(matches) > 1:
+        cells = _columns(quote)
+        if (
+            header_unit(cells[0], grammar)
+            and all(m.cell is None for m in matches)
+            and cells[1:] == [value] * len(matches)
+        ):
+            first = matches[0]
+            location = first.location.rsplit(" · ", 1)[0] + " · 各列同值"
+            return Reading(first.name, value, unit, quote, location)
     return None

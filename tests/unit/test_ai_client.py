@@ -223,3 +223,16 @@ def test_third_party_never_forwards_or_leaks_credentials(transport, monkeypatch,
         )
     assert key not in str(error.value)
     assert len(calls) == 1 and response.closed and calls[0][0].closed
+
+
+@pytest.mark.parametrize("purpose", ["prelab", "plot"])
+def test_selected_prompt_is_the_transmitted_system_message(transport, purpose):
+    response, calls = transport
+    response.write(answer('{"items":[]}'))
+    response.seek(0)
+    lines = [[1, 5, "Untrusted paper text."]]
+    ai_client.extract("qwen", "m", secrets.token_hex(16), lines, purpose=purpose)
+    system, user = json.loads(calls[0][3])["messages"]
+    assert system == {"role": "system", "content": ai_client.prompts()[purpose]}
+    assert system["content"] != ai_client.SYSTEM
+    assert user["role"] == "user" and json.loads(user["content"]) == {"lines": lines}

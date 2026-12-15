@@ -7,6 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 from reportlab.pdfgen.canvas import Canvas
@@ -193,6 +194,40 @@ def check_guide(page, path, key, requests, calls):
     expect(loc(".ai-guide-preview")).to_be_hidden()
 
 
+def check_purposes(page, path, send):
+    loc = page.locator
+    label = loc("#ai-purpose label")
+    label.filter(has_text="预实验报告").click()
+    prompt = loc(".ai-purpose-prompt-pre")
+    loc(".ai-purpose-prompt-summary").click()
+    expect(prompt).to_have_text(ai_client.system_prompt("prelab"))
+    check(page, path, "prompt")
+    loc(".ai-purpose-prompt-summary").click()
+    send("prelab")
+    output = loc("#ai-output")
+    download = output.get_by_role("button", name="下载预实验报告草稿", exact=False)
+    expect(download).to_be_visible()
+    check(page, path, "prelab")
+    with page.expect_download() as event:
+        download.click()
+    with ZipFile(event.value.path()) as archive:
+        report = archive.read("word/document.xml").decode("utf-8")
+        assert "本人实测记录" in report and "1430" in report
+    label.filter(has_text="论文绘图").click()
+    expect(output).to_be_hidden()
+    expect(loc("#ai-results-section")).to_be_hidden()
+    send("plot")
+    expect(output).to_contain_text("缺少可配对")
+    expect(output.locator("svg")).to_have_count(0)
+    check(page, path, "plot-empty")
+    loc("#ai-close").click()
+    loc("#btn-ai-parse").click()
+    expect(loc("#ai-purpose input:checked")).to_have_value("extract")
+    expect(prompt).to_be_hidden()
+    loc("#ai-end-page").fill("2")
+    loc("#ai-start-page").fill("2")
+
+
 def exercise(page, url, path):
     loc = page.locator
     errors, requests, calls = [], [], []
@@ -216,7 +251,7 @@ def exercise(page, url, path):
 
     page.on("request", observe)
 
-    def model(provider, name, credential, lines, *, preferences=None):
+    def model(provider, name, credential, lines, *, preferences=None, purpose="extract"):
         if name == "org/model:tag":
             assert provider == ai_client.Gateway("gateway.example.com", "/api/v1/chat/completions")
         else:
@@ -224,6 +259,7 @@ def exercise(page, url, path):
         assert credential == key
         assert len(lines) == 3 and {line[0] for line in lines} == {2}
         assert "Local only" not in str(lines)
+        assert purpose == (name if name in {"prelab", "plot"} else "extract")
         calls.append(name)
         if name == "fail":
             raise ai_client.InferenceError("请检查模型名称。")
@@ -241,7 +277,7 @@ def exercise(page, url, path):
             return {"items": [item], "usage": {"total_tokens": 138}}
         assert preferences is None
         power = dict(item, line=2, label="power", value="12", unit="mW")
-        if name == "again":
+        if name in {"again", "prelab", "plot"}:
             return {"items": [power, item]}
         return {
             "items": [
@@ -354,6 +390,7 @@ def exercise(page, url, path):
         loc("#ai-end-page").fill("2")
         loc("#ai-start-page").fill("2")
         check_guide(page, path, key, requests, calls)
+        check_purposes(page, path, send)
         send("again")
         expect(old).to_have_count(2)
         expect(summary).to_contain_text("2")
@@ -378,6 +415,8 @@ def exercise(page, url, path):
             "empty",
             "chosen-model",
             "guided",
+            "prelab",
+            "plot",
             "again",
             "delayed",
         ]

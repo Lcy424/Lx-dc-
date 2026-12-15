@@ -303,7 +303,7 @@
     }));
 
     // Header title (left)
-    var chartHeading = truncateLabel(yLabel + ' 随 ' + xLabel + ' 变化', 30);
+    var chartHeading = truncateLabel(opts.heading || (yLabel + ' 随 ' + xLabel + ' 变化'), 30);
     svg.appendChild(createSvgEl('text', {
       x: 18,
       y: 26,

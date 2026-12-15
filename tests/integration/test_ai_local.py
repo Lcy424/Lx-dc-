@@ -7,6 +7,8 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -399,3 +401,84 @@ def test_custom_preview_uses_the_same_evidence_gate_and_is_ephemeral(
             and private not in caplog.text
             and private.encode() not in before
         )
+
+
+@pytest.mark.parametrize("purpose", ["plot", "prelab"])
+def test_scenario_prompt_and_preview_are_read_only(client, paper, database, monkeypatch, purpose):
+    before = database.read_bytes()
+    prompts = client.get("/_ai/config").json()["prompts"]
+    assert set(prompts) == {"extract", "prelab", "plot"}
+    assert prompts[purpose] == ai_client.system_prompt(purpose)
+
+    def simulated(provider, model, key, lines, **options):
+        assert options == {"purpose": purpose}
+        assert lines[1] == [2, 2, SECOND]
+        return {"items": [{"page": 2, "line": 2, "label": "", "value": "1430", "unit": "rpm"}]}
+
+    monkeypatch.setattr(ai_client, "extract", simulated)
+    body = {**args(paper), "purpose": purpose}
+    r = client.post("/_ai/parse", json=body, headers=auth())
+    assert r.status_code == 200
+    assert r.json()["items"][0]["value_text"] == "1430"
+    assert "other_readings" not in r.json()
+    if purpose == "plot":
+        assert r.json()["charts"] == []
+    else:
+        assert "charts" not in r.json()
+    for extra in ({"purpose": "custom"}, {"system": "override"}):
+        assert client.post("/_ai/parse", json={**body, **extra}, headers=auth()).status_code == 422
+    assert database.read_bytes() == before
+
+
+def test_prelab_is_a_local_evidence_export_with_blank_measurements(client, paper, database):
+    original = database.read_bytes()
+    body = {"paper_id": paper, "items": [selection(), selection()]}
+    assert client.post("/_ai/prelab", json=body).status_code == 403
+    assert client.post("/_ai/prelab", json=body, headers=auth()).status_code == 400
+    for extra in ({"quote": "Invented 1430 rpm."}, {"value_text": "430"}, {"verified": True}):
+        forged = {**body, "items": [dict(selection(), **extra)]}
+        assert client.post("/_ai/prelab", json=forged, headers=ORIGIN).status_code == 422
+    r = client.post("/_ai/prelab", json=body, headers=ORIGIN)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert "wordprocessingml.document" in r.headers["content-type"]
+    with ZipFile(BytesIO(r.content)) as archive:
+        root = ElementTree.fromstring(archive.read("word/document.xml"))
+    text = "".join(root.itertext())
+    assert "文献依据" in text and "待核验" in text and text.count(SECOND) == 1
+    rows = root.findall(".//{*}tr")
+    assert len(rows) == 4
+    for row in rows[1:]:
+        assert len(row.findall("{*}tc")) == 5
+        assert not "".join(row.itertext()).strip()
+    assert database.read_bytes() == original
+
+
+def test_other_readings_are_optional_cross_checks_not_extra_ai_items(client, paper, monkeypatch):
+    monkeypatch.setattr(ai_client, "extract", lambda *a, **kw: {"items": []})
+    r = client.post("/_ai/parse", json=args(paper), headers=auth()).json()
+    assert r["items"] == [] and r["other_count"] == 1
+    assert r["other_readings"][0]["quote"] == FIRST
+    scoped = {**args(paper), "instruction": "只看转速"}
+    r = client.post("/_ai/parse", json=scoped, headers=auth()).json()
+    assert "other_readings" not in r
+
+
+def test_prelab_reads_live_review_status_and_does_not_restore_a_rejection(client, paper):
+    body = {"paper_id": paper, "items": [selection()]}
+    assert client.post("/_ai/save", json=body, headers=ORIGIN).json()["added"] == 1
+    original = client.get(f"/api/papers/{paper}").json()
+    entry = next(p for p in original["parameters"] if p["name"] == "ai")
+    path = f"/api/parameters/{entry['parameter_id']}"
+    assert client.patch(path, json={"verification_status": "verified"}).status_code == 200
+    result = client.post("/_ai/prelab", json=body, headers=ORIGIN)
+    assert result.status_code == 200
+    with ZipFile(BytesIO(result.content)) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+        assert "已核验" in xml and "待核验" not in xml
+    assert client.patch(path, json={"verification_status": "rejected"}).status_code == 200
+    assert client.post("/_ai/prelab", json=body, headers=ORIGIN).status_code == 422
+    after = client.get(f"/api/papers/{paper}").json()
+    assert all(
+        p["verification_status"] == "rejected" for p in after["parameters"] if p["name"] == "ai"
+    )
+    assert not after["runs"] and not after["plots"]

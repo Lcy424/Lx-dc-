@@ -10,6 +10,7 @@
 
   var bridge = null;
   var guide = null;
+  var purpose = null;
   var els = {};
 
   var state = {
@@ -433,6 +434,7 @@
       gateways.forEach(function (entry) {
         suggestions.appendChild(createEl('option', { text: entry.name, attrs: { value: entry.url } }));
       });
+      purpose.setPrompts(res.payload.prompts);
       state.configLoaded = true;
       state.configError = '';
 
@@ -675,6 +677,7 @@
 
     var busy = state.isParsing || state.isSaving;
     guide.setDisabled(busy || !state.configLoaded);
+    purpose.setDisabled(busy || !state.configLoaded);
     els.providerSelect.disabled = busy || !state.configLoaded;
     els.modelInput.disabled = busy || !state.configLoaded;
     els.baseUrlInput.disabled = busy || !state.configLoaded;
@@ -733,6 +736,7 @@
       new Date(record.started).toLocaleString('zh-CN') + ' · 用时 ' + record.seconds + ' 秒',
       '接收方  ' + record.host, '请求模型  ' + record.model,
       '文献编号  ' + result.paperId, '选页  ' + formatRangeLabel(result.startPage, result.endPage),
+      '解析目的  ' + ({extract:'提取数据', prelab:'预实验报告', plot:'论文绘图'})[record.purpose],
       '解析方式  ' + (record.hasGuide ? '内置规则与人工要求' : '内置规则'),
       '候选  可新增 ' + added + ' 项，已有 ' + (result.items.length - added) + ' 项',
       '排除重复或无依据结果  ' + result.discarded + ' 项',
@@ -752,6 +756,10 @@
 
   function renderResultsSection() {
     var res = state.parseResult;
+    global.AiOutput.render($('ai-output'), res, {
+      locate: handleLocateQuote,
+      current: () => res === state.parseResult && state.dialogOpen && isSameActivePaper(res.paperId)
+    });
     if (!res) {
       clearEl(els.resultsList);
       els.resultsSection.hidden = true;
@@ -1065,6 +1073,7 @@
     abortInFlight();
     clearCredentialsAndTrust();
     guide.reset();
+    purpose.reset();
 
     state.dialogOpen = false;
     state.minimized = false;
@@ -1177,6 +1186,7 @@
       end_page: range.endPage,
       consent: true
     };
+    if (purpose.value() !== "extract") payloadObj.purpose = purpose.value();
     if (guide.instruction()) payloadObj.instruction = guide.instruction();
     var started = Date.now();
     if (isCustom) {
@@ -1264,10 +1274,15 @@
         seconds: ((Date.now() - started) / 1000).toFixed(1),
         host: isCustom ? urlCheck.host : provider.host,
         model: model,
+        purpose: payloadObj.purpose || "extract",
         hasGuide: Boolean(payloadObj.instruction),
         usage: data.usage || {}
       },
       items: normalizedItems,
+      demo: Boolean(ctx.paper.is_demo),
+      charts: Array.isArray(data.charts) ? data.charts : [],
+      others: Array.isArray(data.other_readings) ? data.other_readings : [],
+      otherCount: Number(data.other_count) || 0,
       discarded: Math.max(0, Number(data.discarded) || 0),
       limited: Boolean(data.limited)
     };
@@ -1431,6 +1446,7 @@
   }
 
   function bindEvents() {
+    purpose = global.AiPurpose.mount($('ai-purpose'), {onChange: handleRangeChange});
     guide = global.AiGuide.mount($('ai-guide'), {
       onChange: handleRangeChange,
       preview: async function (instruction) {

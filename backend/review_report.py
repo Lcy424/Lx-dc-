@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
 
-from .units import UNIT_END
+from .units import UNIT_END, is_currency
 
 INK = "192F39"
 TEAL = "12586A"
@@ -51,6 +51,10 @@ def _reading(item, table):
         number = r"(?<![a-zA-Z0-9_.+−±-])(?<!\d,)" + number
     if value[-1].isdigit():
         number += r"(?!\d|[.,]\d)"
+    if is_currency(item["unit"]):
+        symbol = re.escape(item["unit"])
+        space = r"[^\S\t\r\n]*"
+        return re.compile(rf"{symbol}{space}{number}{UNIT_END}|{number}{space}{symbol}{UNIT_END}")
     if item["unit"]:
         number += r"[^\S\t\r\n]*" + re.escape(item["unit"]) + UNIT_END
     return re.compile(number)

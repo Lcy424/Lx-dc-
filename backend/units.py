@@ -1,6 +1,7 @@
 """Case-sensitive unit grammar shared by inline readings and explicit table headers."""
 
 import re
+from unicodedata import category
 
 _SPACE = r"[^\S\r\n]"
 _MICRO = r"[μµu]"
@@ -34,6 +35,10 @@ _EXP = rf"(?:[eE]{_SIGN}\d+|{_SPACE}*[×·]{_SPACE}*10(?:\^?{_SIGN}\d+|[⁺⁻]?
 _NUMBER = _DECIMAL + _EXP
 _RANGE = rf"(?:{_SPACE}*(?:[-−–—~～至到±]|to){_SPACE}*{_SIGN}{_NUMBER})?"
 VALUE = re.compile(r"[+−±-]?" + _NUMBER + _RANGE)
+
+
+def is_currency(unit: str) -> bool:
+    return len(unit) == 1 and category(unit) == "Sc"
 
 
 def value_key(value: str) -> str:
