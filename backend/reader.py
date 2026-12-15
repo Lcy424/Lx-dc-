@@ -7,7 +7,7 @@ from math import isfinite
 import pypdfium2 as pdf
 
 from .literature import _pdf_lock
-from .pdf_text import indexed_text
+from .pdf_text import indexed_text, raw_line_indices
 from .review_report import quote_spans
 
 
@@ -85,11 +85,18 @@ def page_anchors(data, number, parameters):
                     key = _compact(ref["quote"])
                     if not key:
                         continue
-                    positions = (
-                        starts.get(ref["quote"].strip())
-                        if ref["location"] in ("页面文本", "图注")
-                        else None
-                    )
+                    quote = ref["quote"].strip()
+                    whole = starts.get(quote)
+                    mapping = indices
+                    positions = None
+                    if ref["location"] in ("页面文本", "图注"):
+                        positions = whole
+                    elif ref["location"] == "研读摘录" and whole and text.count(quote) == 1:
+                        # A heading may also be reprinted with different line breaks.
+                        positions = whole
+                        if whole[0] + len(key) > len(indices):
+                            mapping = raw_line_indices(textpage, quote)
+                            positions = [0]
                     if not positions:
                         start = plain.find(key)
                         if start < 0 or plain.find(key, start + 1) >= 0:
@@ -98,7 +105,7 @@ def page_anchors(data, number, parameters):
                     spans = quote_spans(item, ref)
                     occurrences = []
                     for start in positions:
-                        lines = _boxes(textpage, converter, indices, start, start + len(key))
+                        lines = _boxes(textpage, converter, mapping, start, start + len(key))
                         if not lines:
                             continue
                         readings = []
@@ -106,7 +113,7 @@ def page_anchors(data, number, parameters):
                         for span in spans:
                             stop = cursor + len(_compact(span.value))
                             if span.fill:
-                                readings.extend(_boxes(textpage, converter, indices, cursor, stop))
+                                readings.extend(_boxes(textpage, converter, mapping, cursor, stop))
                             cursor = stop
                         occurrences.append({"lines": lines, "readings": readings})
                     if occurrences:

@@ -7,6 +7,7 @@ import pytest
 from PIL import Image, ImageOps
 from reportlab.pdfgen.canvas import Canvas
 
+from backend import reader
 from backend.literature import extract_candidates, page_png, parameter, parse_pdf
 from backend.reader import page_anchors
 
@@ -56,6 +57,24 @@ def test_anchor_agrees_with_rendered_ink(rotation, crop):
         assert corners == pytest.approx(ink, abs=2.1)
 
 
+def test_off_page_figure_rows_cannot_hide_a_later_sentence():
+    stream = BytesIO()
+    canvas = Canvas(stream, pagesize=(480, 330))
+    canvas.drawString(60, 210, "Prior to the figure.")
+    canvas.drawString(60, -45, "Phantom 7 V.")
+    canvas.drawString(60, 90, "Measured 26 V here.")
+    canvas.save()
+    data = stream.getvalue()
+    with pdf.PdfDocument(data) as doc:
+        text = doc[0].get_textpage()
+        assert "Phantom" in text.get_text_range() and "Phantom" not in text.get_text_bounded()
+    item = evidence("Measured 26 V here.", "26", "V", "研读摘录")
+    (anchor,) = page_anchors(data, 1, [item])
+    (box,) = anchor["occurrences"][0]["lines"]
+    assert 60 < box[1] / 100 < 75
+    assert not page_anchors(data, 1, [evidence("Phantom 7 V.", "7", "V")])
+
+
 def test_duplicate_figure_labels_exclude_substrings_and_opposite_signs():
     data = document("300 mV", "-300 mV", "1300 mV", "300 mV")
     params = readings(data)
@@ -83,6 +102,43 @@ def test_multiline_quote_matches_without_highlighting_the_gap():
     assert len(hit["lines"]) == 2
     assert len(hit["readings"]) == 1
     assert hit["readings"][0][1] > hit["lines"][0][1] + hit["lines"][0][3]
+
+
+def test_passage_disambiguates_only_a_unique_exact_whole_line():
+    quote = "A note on two sources"
+    item = evidence(quote, "", "", "研读摘录")
+    data = document("A note on two", "sources", quote)
+    (anchor,) = page_anchors(data, 1, [item])
+    (hit,) = anchor["occurrences"]
+    assert hit["lines"][0][1] > 4800
+    for other in (quote, quote + " and more"):
+        assert not page_anchors(document(quote, other), 1, [item])
+
+
+def test_exact_passage_beyond_an_index_gap_is_rechecked_for_clipping(monkeypatch):
+    quote = "Identical text."
+    stream = BytesIO()
+    canvas = Canvas(stream, pagesize=(480, 330))
+    canvas.saveState()
+    clip = canvas.beginPath()
+    clip.rect(20, 280, 100, 35)
+    canvas.clipPath(clip, stroke=0)
+    canvas.drawString(60, 210, quote)
+    canvas.restoreState()
+    canvas.drawString(60, 90, quote)
+    canvas.save()
+    original = reader.indexed_text
+
+    def interrupted(textpage):
+        text, offsets = original(textpage)
+        return text, offsets[:2]
+
+    monkeypatch.setattr(reader, "indexed_text", interrupted)
+    item = evidence(quote, "", "", "研读摘录")
+    (anchor,) = page_anchors(stream.getvalue(), 1, [item])
+    (hit,) = anchor["occurrences"]
+    assert 60 < hit["lines"][0][1] / 100 < 75
+    assert not page_anchors(document(quote, quote), 1, [item])
 
 
 def test_same_passage_marks_only_the_requested_value():

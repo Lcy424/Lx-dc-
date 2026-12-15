@@ -282,6 +282,31 @@ def test_pdfium_positions_stop_at_unknown_mismatch():
     assert pdf_text._indices(Text(), "𝜆3)nm\r\nend") == [0, 2, 5, 6, 7, 8, 9]
 
 
+def test_pdfium_rejects_visible_or_ambiguous_missing_lines():
+    class Text:
+        def __init__(self, hidden, top):
+            self.raw = "𝜆\r\n" + hidden + "\r\nend"
+            self.top = top
+            self.page = self
+
+        def get_text_range(self):
+            return self.raw
+
+        def count_chars(self):
+            return len(self.raw.encode("utf-16-le")) // 2
+
+        def get_bbox(self):
+            return 0, 0, 200, 200
+
+        def get_charbox(self, index):
+            return 2, -2, 5, self.top
+
+    prefix = [0, 2, 3]
+    assert pdf_text._indices(Text("off", 1), "𝜆\r\nend") == prefix
+    assert pdf_text._indices(Text("off end", -1), "𝜆\r\nend") == prefix
+    assert pdf_text._indices(Text("off𝜆", -1), "𝜆\r\nend") == prefix + [11, 12, 13]
+
+
 def test_units_can_label_rows_without_being_applied_to_the_next_row():
     page = "Table 4. Overview\nMetric\tA\tB\nPitch [nm]\t380\t430\nSignal (mV)\t6\t11"
     items = extract_candidates("P", [page])

@@ -5,7 +5,9 @@ from dataclasses import dataclass
 
 from .units import UNIT, VALUE
 
-CAPTION = re.compile(r"^(?:Table|Tab\.?|表)\s*(\d+)(?![a-zA-Z0-9])", re.IGNORECASE)
+CAPTION = re.compile(
+    r"^(?:Table|Tab\.?|表)\s*(\d+(?![a-z0-9])(?:\([a-z]\)|（[a-z]）)?)", re.IGNORECASE
+)
 END = re.compile(
     r"^(?:Fig(?:ure)?\.?\s*\d|图\s*\d|Notes?\b|Source:|注[：:]|\[[a-z]\])", re.IGNORECASE
 )

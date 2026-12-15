@@ -19,6 +19,28 @@ _SUSPECT = re.compile(
 _SYMBOL = dict(zip("\uf02d\uf057\uf06d\uf0b0\uf0b1\uf0b4", "−Ωμ°±×", strict=True))
 
 
+def _off_page_gap(page, raw, start, offset, suffix):
+    """Resume only after whole, demonstrably off-page lines and an exact unique tail."""
+    end = len(raw) - len(suffix)
+    if (
+        end <= start
+        or (start and raw[start - 1] != "\n")
+        or raw[end - 1] != "\n"
+        or not raw.endswith(suffix)
+        or raw.find(suffix, start) != end
+        or not suffix.strip()
+    ):
+        return None
+    left, bottom, right, top = page.page.get_bbox()
+    for char in raw[start:end]:
+        if not char.isspace():
+            x0, y0, x1, y1 = page.get_charbox(offset)
+            if not (x1 < left or x0 > right or y1 < bottom or y0 > top):
+                return None
+        offset += 2 if ord(char) > 0xFFFF else 1
+    return end, offset
+
+
 def _indices(page, text):
     """Translate Python offsets to PDFium UTF-16 indices, only while text agrees."""
     count = page.count_chars()
@@ -36,7 +58,10 @@ def _indices(page, text):
             j += 2
             offset += 2
         if j >= len(raw) or raw[j] != ch:
-            break
+            resume = _off_page_gap(page, raw, j, offset, text[len(positions) :])
+            if resume is None:
+                break
+            j, offset = resume
         positions.append(offset)
         j += 1
         offset += 2 if ord(ch) > 0xFFFF else 1
@@ -98,6 +123,19 @@ def _mask_clipped(page, text, indices):
         return match[0]
 
     return re.sub(r"\S+", mask, text)
+
+
+def raw_line_indices(page, quote):
+    """Independently map a unique, unclipped line after a bounded-text index gap."""
+    raw = page.get_text_range().replace("\ufffe", "\x02")
+    indices = _indices(page, raw)
+    if len(indices) != len(raw):
+        return []
+    visible = _mask_clipped(page, raw, indices)
+    if visible.count(quote) != 1 or not any(line.strip() == quote for line in visible.splitlines()):
+        return []
+    start = visible.index(quote)
+    return [indices[start + i] for i, char in enumerate(quote) if not char.isspace()]
 
 
 def _font(page, i):
