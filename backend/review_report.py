@@ -47,8 +47,8 @@ def _reading(item, table):
     number = re.sub(r"\\-|−", "[-−]", re.escape(value))
     if table:
         return re.compile(r"(?<![^\s|])" + number + r"(?![^\s|])")
-    if value[0] in "0123456789.-+−":
-        number = r"(?<![a-zA-Z0-9_.+−-])(?<!\d,)" + number
+    if value[0] in "0123456789.-+−±":
+        number = r"(?<![a-zA-Z0-9_.+−±-])(?<!\d,)" + number
     if value[-1].isdigit():
         number += r"(?!\d|[.,]\d)"
     if item["unit"]:

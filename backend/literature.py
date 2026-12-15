@@ -12,7 +12,7 @@ import pypdfium2 as pdf
 
 from .pdf_text import page_text
 from .tables import MAX_LINE, Reading, selected_cell, table_readings
-from .units import MEASUREMENT, UNIT_END, UNITS
+from .units import MEASUREMENT, UNIT_END, UNITS, value_key
 
 MAX_PDF_BYTES = 12 * 1024**2
 MAX_PAGES = 100
@@ -126,10 +126,10 @@ def extract_candidates(paper_id: str, pages: list[str]) -> list[dict]:
     found = {}
     for page, text in enumerate(pages, 1):
         for reading in _readings(text):
-            key = (reading.name, reading.value, reading.unit)
+            key = (reading.name, value_key(reading.value), reading.unit)
             if key not in found and len(found) >= MAX_CANDIDATES:
                 continue
-            evidence = found.setdefault(key, [])
+            _, evidence = found.setdefault(key, (reading.value, []))
             item = {
                 "paper_id": paper_id,
                 "page": page,
@@ -140,8 +140,8 @@ def extract_candidates(paper_id: str, pages: list[str]) -> list[dict]:
                 evidence.append(item)
 
     candidates = []
-    for (name, value, unit), evidence in found.items():
-        differs = any(n == name and u == unit and v != value for n, v, u in found)
+    for (name, normalized, unit), (value, evidence) in found.items():
+        differs = any(n == name and u == unit and v != normalized for n, v, u in found)
         note = "同类量有不同数值，可能对应不同条件，请核对原文。" if differs else ""
         candidates.append(parameter(name, UNITS[name][0], value, unit, evidence, note))
     return candidates
@@ -162,7 +162,7 @@ def manual_candidate(
         raise ValueError("引文与所选页不一致，请直接复制该页文字。")
     value_pattern = re.escape(value_text)
     if value_text[0].isdigit():
-        value_pattern = r"(?<![\d.+−-])" + value_pattern
+        value_pattern = r"(?<![\d.+−±-])" + value_pattern
     if value_text[-1].isdigit():
         value_pattern += r"(?!\d|\.\d)"
     if not re.search(value_pattern, quote):

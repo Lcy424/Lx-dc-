@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .ai_client import MAX_CHARS, MAX_ITEMS
 from .literature import parameter
 from .tables import selected_cell, table_readings
-from .units import UNIT, UNIT_END, UNITS, VALUE
+from .units import UNIT, UNIT_END, UNITS, VALUE, value_key
 
 MAX_QUOTE = 2000
 # Explicit table headers can establish a derived unit even when inline rules
@@ -18,7 +18,7 @@ _FACTOR = rf"(?:{_SYMBOL}|h)(?:[²³]|\^[23])?"
 _TABLE_UNIT = re.compile(UNIT.pattern + rf"|(?P<derived>rpm|dB|ppm|ppb|{_FACTOR}(?:/{_FACTOR})?)")
 
 # An identifier's final digit cannot start a range and consume the reading after it.
-_NUMBER_TOKEN = re.compile(r"(?<![A-Za-z0-9_.+−-])(?<!\d,)" + VALUE.pattern)
+_NUMBER_TOKEN = re.compile(r"(?<![A-Za-z0-9_.+−±-])(?<!\d,)" + VALUE.pattern)
 
 
 class Fields(BaseModel):
@@ -58,7 +58,7 @@ def source_lines(pages: list[str], start: int, end: int) -> dict:
 
 def existing_keys(parameters: list[dict]) -> set:
     return {
-        (e["page"], e["quote"], p["value_text"], p["unit"])
+        (e["page"], e["quote"], value_key(p["value_text"]), p["unit"])
         for p in parameters
         for e in p["evidence"]
     }
@@ -158,7 +158,7 @@ def preview(paper_id, pages, lines, parameters, result):
             selection.display_name = checked["display_name"]
         except (KeyError, ValueError):
             continue
-        key = (p.page, quote, p.value, p.unit)
+        key = (p.page, quote, value_key(p.value), p.unit)
         if key not in seen:
             seen.add(key)
             items.append({**selection.model_dump(), "existing": key in known})

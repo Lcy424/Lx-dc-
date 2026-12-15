@@ -11,7 +11,7 @@
   function matchesFor(quote, row, ref) {
     if (!row.value) return [];
     const value = escapeRx(row.value).replace(/[-−]/g, '[-−]');
-    const left = /^[0-9.+−-]/.test(row.value) ? '(?<![a-zA-Z0-9_.+−-])(?<!\\d,)' : '';
+    const left = /^[0-9.+−±-]/.test(row.value) ? '(?<![a-zA-Z0-9_.+−±-])(?<!\\d,)' : '';
     const right = /\d$/.test(row.value) ? '(?!\\d|[.,]\\d)' : '';
     const table = ref && /^表\s/.test(ref.place);
     const unit = row.unit && !table

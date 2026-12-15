@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import ai_client, ai_gateway, store
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
 from .local_request import require_local_json
+from .units import value_key
 
 
 class LocalRequest(BaseModel):
@@ -118,7 +119,7 @@ def router(path: Path) -> APIRouter:
             known = existing_keys(parameters)
             for item in body.items:
                 data = validated(body.paper_id, pages, item)
-                key = (item.page, item.quote, item.value_text, item.unit)
+                key = (item.page, item.quote, value_key(item.value_text), item.unit)
                 if key not in known:
                     store.save_parameter(db, body.paper_id, data)
                     known.add(key)

@@ -9,7 +9,7 @@ from statistics import median
 import pypdfium2 as pdf
 
 from .tables import CAPTION, END, MAX_HEADER_LINES, MAX_LINE, group_label, header_unit
-from .units import VALUE
+from .units import UNIT, UNIT_END, VALUE
 
 # Only inspect characters with a known legacy encoding. Never fold case across the page.
 _SUSPECT = re.compile(
@@ -429,6 +429,129 @@ def _temperature_breaks(page, text, indices):
     return re.sub(r"(?<=\d) *\r\n *(?=([°◦∘º˚] *C|℃))", join, text)
 
 
+# PDFium can insert a blank after a narrowly set decimal point. Some journals
+# also group *fractional* digits by threes. Never compact an entire page: the
+# same blanks can be table boundaries, a list number or a sentence break.
+_FRACTION = re.compile(
+    r"(?<!\d)(?P<whole>\d{1,3}(?: \d{3}){1,3}|\d+)"
+    r"(?P<point> ?\. ?)(?P<digits>\d+)(?: \d{1,3}(?!\d|\. ?\d))*"
+)
+_ORDINAL = re.compile(
+    r"(?:\b(?:fig(?:ure)?|table|eq(?:uation)?|step|item|no|section|ref|part|sample)"
+    r"\.?|[图表式第])\s*$",
+    re.IGNORECASE,
+)
+
+
+def _tight_number(page, indices, start, end, dot=None):
+    """Compare ink gaps to the local digit height, independent of the PDF scale."""
+    left, base, right, top = page.get_charbox(indices[start])
+    x, y, _, high = page.get_charbox(indices[end])
+    height = min(top - base, high - y)
+    if height <= 0 or abs(base - y) > height / 5 or x <= left:
+        return False
+    # A decimal point must be near the baseline and between the two digits.
+    # A gap nearly as tall as a digit may separate adjacent table cells.
+    if dot is not None:
+        a, b, c, d = page.get_charbox(indices[dot])
+        if abs(b - base) > height / 4 or d - b > height / 3 or not right <= a < c <= x:
+            return False
+        if a - right >= height * 0.8:
+            return False
+        right = c
+    return 0 <= x - right < height * 0.8
+
+
+def _reflow(text, indices, omit, spaces=()):
+    if not omit:
+        return text, indices
+    # The character map is shared by the table layout and PDF highlights.
+    return (
+        "".join(" " if i in spaces else c for i, c in enumerate(text) if i not in omit),
+        [pos for i, pos in enumerate(indices) if i not in omit],
+    )
+
+
+def _decimal_spacing(page, text, indices):
+    omit = set()
+    for match in _FRACTION.finditer(text):
+        if " " not in match[0] or match.end() > len(indices):
+            continue
+        if _ORDINAL.search(text[max(0, match.start() - 24) : match.start()]):
+            continue
+        left, right = match.start("point") - 1, match.end("point")
+        dot = text.index(".", left, right)
+        spaces = [i for i in range(left + 1, right) if i != dot]
+        if spaces and (
+            not all(pdf.raw.FPDFText_IsGenerated(page, indices[i]) == 1 for i in spaces)
+            or not _tight_number(page, indices, left, right, dot)
+        ):
+            continue
+        omit.update(spaces)
+        # Reject an entire sequence if a grouping blank is a real separator.
+        gaps = [match.start() + i for i, c in enumerate(match["whole"]) if c == " "]
+        if len(match["digits"]) == 3:
+            gaps.extend(range(match.end("digits"), match.end(), 4))
+        if all(
+            pdf.raw.FPDFText_IsGenerated(page, indices[i]) == 1
+            and _tight_number(page, indices, i - 1, i + 1)
+            for i in gaps
+        ):
+            omit.update(gaps)
+    return _reflow(text, indices, omit)
+
+
+def _raised_exponents(page, text, indices):
+    """A raised 2 or 3 after a length changes the dimension. Keep it with the unit."""
+    omit = set()
+    for m in re.finditer(r"(?<=\d) *(?:[nμµucm]?m)(\r\n)([23])(?!\d)", text):
+        if m.end() <= len(indices):
+            _, bottom, edge, top = page.get_charbox(indices[m.start(1) - 1])
+            x, base, _, cap = page.get_charbox(indices[m.start(2)])
+            height = top - bottom
+            if (
+                height > 0
+                and -height / 4 < x - edge < height / 2
+                and base > bottom + height / 2
+                and cap > top
+            ):
+                omit.update(range(*m.span(1)))
+    return _reflow(text, indices, omit)
+
+
+_WRAPPED_DECIMAL = re.compile(r"(?<!\d)\d+\.\d+(?: ([mnμµu]?(?:mol|g)))?( *\r\n *)(?=\S)")
+_UNIT_START = re.compile(UNIT.pattern + UNIT_END)
+
+
+def _wrapped_units(page, text, indices):
+    """Recover a decimal's unit on the next physical line in the same prose column."""
+    omit = set()
+    spaces = set()
+    for m in _WRAPPED_DECIMAL.finditer(text):
+        first = text.rfind("\n", 0, m.start()) + 1
+        last, following = m.start(2) - 1, m.end(2)
+        if following >= len(indices) or not any(c.isalpha() for c in text[first : m.start()]):
+            continue
+        # Test the complete unit, e.g. "mg" + "mL-1", not a mass followed
+        # by a second unrelated unit. A lone initial is not sufficient.
+        unit = _UNIT_START.match((m[1] + " " if m[1] else "") + text[following : following + 64])
+        if not unit or len(unit[0]) <= len(m[1] or "") + 1:
+            continue
+        x, _, _, _ = page.get_charbox(indices[first])
+        right, base, _, top = page.get_charbox(indices[last])
+        left, below, _, _ = page.get_charbox(indices[following])
+        height = top - base
+        if (
+            height > 0
+            and abs(left - x) < 2 * height
+            and right - left > 4 * height
+            and height < base - below < 3.5 * height
+        ):
+            spaces.add(last + 1)
+            omit.update(range(last + 2, following))
+    return _reflow(text, indices, omit, spaces)
+
+
 def indexed_text(page):
     """Decoded page before table reconstruction, with its PDFium character offsets."""
     text = page.get_text_bounded()
@@ -449,6 +572,9 @@ def indexed_text(page):
         text = _mask_clipped(page, text, indices)
         text = _SUSPECT.sub(decode, text)
         text = _temperature_breaks(page, text, indices)
+        text, indices = _decimal_spacing(page, text, indices)
+        text, indices = _raised_exponents(page, text, indices)
+        text, indices = _wrapped_units(page, text, indices)
     return text, indices
 
 

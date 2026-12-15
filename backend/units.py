@@ -8,7 +8,7 @@ _PER_LITRE = rf"(?:{_SPACE}*/{_SPACE}*m?L|(?:{_SPACE}+|[·⋅])m?L(?:[−-]1|⁻
 # Keep the spelling in the evidence. A prefix alone cannot distinguish mM from mm.
 UNITS = {
     "temperature": ("温度", rf"[°∘◦º˚]{_SPACE}*C|℃|K"),
-    "time": ("时间", rf"{_MICRO}s|ms|min|s|h|小时|分钟|秒"),
+    "time": ("时间", rf"{_MICRO}s|ns|ms|min|s|h|小时|分钟|秒"),
     "concentration": (
         "浓度",
         rf"(?:{_MICRO}|[mnp])?M|(?:{_MICRO}|[mn])?(?:mol|g){_PER_LITRE}",
@@ -29,11 +29,17 @@ UNITS = {
 UNIT = re.compile("|".join(f"(?P<{key}>{pattern})" for key, (_, pattern) in UNITS.items()))
 
 _SIGN = r"[+−-]?"
-_DECIMAL = rf"{_SIGN}(?:(?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?|\.\d+)"
+_DECIMAL = r"(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)"
 _EXP = rf"(?:[eE]{_SIGN}\d+|{_SPACE}*[×·]{_SPACE}*10(?:\^?{_SIGN}\d+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))?"
 _NUMBER = _DECIMAL + _EXP
-_RANGE = rf"(?:{_SPACE}*(?:[-−–—~～至到±]|to){_SPACE}*{_NUMBER})?"
-VALUE = re.compile(_NUMBER + _RANGE)
+_RANGE = rf"(?:{_SPACE}*(?:[-−–—~～至到±]|to){_SPACE}*{_SIGN}{_NUMBER})?"
+VALUE = re.compile(r"[+−±-]?" + _NUMBER + _RANGE)
+
+
+def value_key(value: str) -> str:
+    """Group minus glyph variants without rounding or changing any source quote."""
+    return value.replace("−", "-")
+
 
 # Do not shorten unsupported compound units (e.g. mA/cm², m s⁻¹) to a simple one.
 UNIT_END = (
@@ -41,6 +47,6 @@ UNIT_END = (
     rf"(?!{_SPACE}*[/·⋅]|{_SPACE}+[a-zA-Zμµ]{{1,4}}(?:[−–-]\d|⁻))"
 )
 MEASUREMENT = re.compile(
-    rf"(?<![a-zA-Z0-9_.+−-])(?<!\d,)(?P<number>{VALUE.pattern})"
+    rf"(?<![a-zA-Z0-9_.+−±-])(?<!\d,)(?P<number>{VALUE.pattern})"
     rf"{_SPACE}*(?:{UNIT.pattern}){UNIT_END}"
 )
