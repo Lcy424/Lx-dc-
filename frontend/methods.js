@@ -32,7 +32,7 @@
     line.classList.toggle('is-error', error);
     const count = doc.steps.filter(row => row.checked).length;
     $('method-count').textContent = doc.steps.length
-      ? '实验操作  ·  已核对 ' + count + '/' + doc.steps.length + ' 步'
+      ? '已核对 ' + count + '/' + doc.steps.length + ' 步'
       : '实验操作表';
   }
 

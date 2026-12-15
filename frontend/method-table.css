@@ -70,7 +70,7 @@
 }
 
 .method-th {
-  padding: 9px 12px;
+  padding: 7px 12px;
   text-align: left;
   font-size: 12.5px;
   font-weight: 600;
@@ -102,7 +102,7 @@
 }
 
 .method-cell {
-  padding: 12px 12px 13px;
+  padding: 10px 12px;
   vertical-align: top;
   border-bottom: 1px solid var(--method-rule);
   min-width: 0;
@@ -210,6 +210,8 @@
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
+.method-step-head .method-step-meta { flex-shrink: 0; margin: 0; }
+.method-source-btn:not(:hover) { border-color: transparent; background: transparent; padding-inline: 3px; }
 .method-source-btn:hover {
   color: #ffffff;
   background-color: var(--method-accent);
@@ -330,9 +332,9 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  min-height: 74px;
+  min-height: 32px;
   max-height: 240px;
-  padding: 7px 9px;
+  padding: 5px 8px;
   font-family: inherit;
   font-size: 13px;
   line-height: 1.55;
@@ -345,6 +347,11 @@
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
+.method-note-input:placeholder-shown:not(:focus):not(:hover) {
+  border-color: transparent transparent var(--method-rule);
+  border-radius: 0;
+  background: transparent;
+}
 .method-note-input::placeholder {
   color: var(--method-ink-muted);
 }
@@ -354,6 +361,7 @@
 }
 
 .method-note-input:focus {
+  min-height: 68px;
   outline: none;
   border-color: var(--method-accent);
   box-shadow: 0 0 0 2px rgba(14, 116, 144, 0.16);
@@ -457,7 +465,7 @@
   }
 
   .method-note-input {
-    min-height: 66px;
+    min-height: 34px;
   }
 }
 

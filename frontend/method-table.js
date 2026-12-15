@@ -117,13 +117,15 @@
       const meta = createEl('div', 'method-step-meta');
       for (const src of sources) {
         const label = '第 ' + src.page + ' 页';
-        const btn = createEl('button', 'method-source-btn', label + ' · 定位原文');
+        const btn = createEl('button', 'method-source-btn', label);
+        btn.title = '定位原文';
         btn.type = 'button';
         btn.setAttribute('aria-label', stepPrefix + '定位原文' + label);
         btn.addEventListener('click', () => onLocate(src));
         meta.append(btn);
       }
-      tdOp.append(meta);
+      if (sources.length === 1) stepHead.append(meta);
+      else tdOp.append(meta);
       if (sources.length === 1) {
         tdOp.addEventListener('click', event => {
           if (!event.target.closest('button') && !global.getSelection().toString()) onLocate(sources[0]);
@@ -159,7 +161,7 @@
     checkbox.type = 'checkbox';
     checkbox.checked = state.checked;
     checkbox.setAttribute('aria-label', stepPrefix + '已核对原文');
-    var checkText = createEl('span', 'method-check-text', '已核对原文');
+    var checkText = createEl('span', 'method-check-text', '已核对');
     checkLabel.appendChild(checkbox);
     checkLabel.appendChild(checkText);
 
@@ -175,10 +177,10 @@
     noteBox.appendChild(controls);
 
     var textarea = createEl('textarea', 'method-note-input');
-    textarea.rows = 3;
+    textarea.rows = 1;
     textarea.maxLength = MAX_NOTE_LENGTH;
     textarea.setAttribute('maxlength', String(MAX_NOTE_LENGTH));
-    textarea.placeholder = '写下观察或改进建议';
+    textarea.placeholder = '添加批注';
     textarea.value = state.note;
     textarea.setAttribute('aria-label', stepPrefix + '研究人员批注');
 
@@ -231,7 +233,7 @@
 
     var thOp = createEl('th', 'method-th method-th-op', '论文操作');
     thOp.scope = 'col';
-    var thNote = createEl('th', 'method-th method-th-note', '研究人员批注');
+    var thNote = createEl('th', 'method-th method-th-note', '研究批注');
     thNote.scope = 'col';
 
     headRow.appendChild(thOp);
