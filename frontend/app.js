@@ -279,6 +279,9 @@
     if (state.viewMode === 'compare' && state.compareSection) params.set('section', state.compareSection);
     if (state.selectedRunId) params.set('run', state.selectedRunId);
     if (state.selectedPlotId) params.set('plot', state.selectedPlotId);
+    const groupId = global.GroupLibrary?.active();
+    if (groupId) params.set('group', groupId);
+    if (document.getElementById('ai-settings-page').open) params.set('settings', 'ai');
     var nextHash = '#' + params.toString();
     if (global.location.hash !== nextHash) {
       try {
@@ -289,6 +292,15 @@
 
   // replaceState above does not fire hashchange. Pasted links and Back/Forward do.
   function followPaperLink() {
+    const view = new URLSearchParams(global.location.hash.slice(1));
+    if (view.has('group')) {
+      global.GroupLibrary.open(view.get('group') === 'library' ? null : view.get('group'));
+      return;
+    }
+    if (view.get('settings') === 'ai') {
+      global.Paper2LabAI.openSettings();
+      return;
+    }
     var target = parseHashState();
     if (!target.paper || !state.papers.some(function (p) { return p.paper_id === target.paper; })) return;
     closeMobileSidebar();
@@ -1147,7 +1159,7 @@
       state.highlightedParameter = parameterId || null;
       state.highlightedQuote = String(quoteToHighlight);
       state.highlightedQuotePage = page;
-      // Unsaved AI suggestions are only in the transcript, not the evidence index.
+      // Numeric candidates without stored coordinates use the transcript.
       state.pageDisplay = parameterId ? 'image' : 'text';
     }
     renderPageViewer();
@@ -3546,6 +3558,8 @@
     if (!global.Paper2LabAI || typeof global.Paper2LabAI.init !== 'function') return;
     global.Paper2LabAI.init({
       triggerBtn: dom.btnAiParse,
+      syncUrl: syncUrlHash,
+      notify: showToast,
       getContext: function () {
         var paper = getCurrentPaper();
         var ready = Boolean(
@@ -3561,7 +3575,8 @@
           activePage: state.activePage
         };
       },
-      jumpToQuote: function (pageNum, quote) {
+      jumpToQuote: function (pageNum, quote, reading) {
+        if (reading) return showPassage(pageNum, quote);
         openEvidencePanel('params');
         jumpToPage(pageNum, quote || '');
       },
@@ -3597,14 +3612,44 @@
     });
   }
 
+  function showPassage(page, excerpt) {
+    openEvidencePanel('params');
+    const passage = {id: 'passage', page, quote: excerpt};
+    jumpToPage(page, excerpt, excerpt ? passage.id : null, passage);
+  }
+
+  function initGroupLibrary() {
+    global.GroupLibrary.init({
+      activePaper: () => state.activePaperId,
+      activePage: () => state.activePage,
+      syncUrl: syncUrlHash,
+      setPapers: papers => { state.papers = papers; renderPaperList(); },
+      async openPaper(id, page, excerpt) {
+        if (state.activePaperId !== id || !getCurrentPaper()) {
+          await selectPaper(id, {preserveSelection: false});
+        }
+        if (getCurrentPaper()?.paper_id !== id) throw new Error('无法打开文献，请刷新课题。');
+        global.Paper2LabAI.minimizeForReader(page);
+        showPassage(page, excerpt);
+      }
+    });
+  }
+
   function boot() {
     cacheDom();
     bindEvents();
     global.addEventListener('hashchange', followPaperLink);
     methods.init(source => jumpToPage(source.page, source.quote, source.id, source));
     initAiBridge();
+    initGroupLibrary();
+    const initial = new URLSearchParams(global.location.hash.slice(1));
     if (global.Paper2LabLibrary) global.Paper2LabLibrary.init(showImportedPaper, showToast);
-    loadPapersAndInit(true);
+    loadPapersAndInit(true).then(() => {
+      if (initial.has('group')) {
+        const id = initial.get('group');
+        global.GroupLibrary.open(id === 'library' ? null : id);
+      } else if (initial.get('settings') === 'ai') global.Paper2LabAI.openSettings();
+    });
   }
 
   if (document.readyState === 'loading') {

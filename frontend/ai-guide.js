@@ -21,6 +21,7 @@
     let composing = false;
     let available = true;
     let reviewed = '';
+    let example = EXAMPLE_TEXT;
     const head = createEl('div', 'ai-guide-head');
     const label = createEl('label', 'ai-guide-label');
     label.setAttribute('for', 'ai-instruction');
@@ -117,7 +118,7 @@
     textarea.addEventListener('compositionend', () => { composing = false; update(); });
     textarea.addEventListener('input', update);
     exampleBtn.addEventListener('click', () => {
-      textarea.value = EXAMPLE_TEXT;
+      textarea.value = example;
       update();
       textarea.focus();
     });
@@ -129,6 +130,17 @@
 
     return {
       reset,
+      setPurpose(purpose) {
+        example = ({
+          humanities: '对比作者观点和被引观点，重点关注史料依据，排除参考文献',
+          science: '重点关注研究方法和不确定性，排除前人结果',
+          plot: '只看表格里的时间和电压，区分实验组和对照组',
+          prelab: '只看方法中的操作和条件，略过背景介绍'
+        })[purpose] || EXAMPLE_TEXT;
+        const reading = purpose === 'humanities' || purpose === 'science';
+        label.firstChild.textContent = reading ? '研读要求' : '提取要求';
+        textarea.placeholder = purpose === 'extract' ? '可直接说想找什么，如“退火多少度，持续多久？”' : example;
+      },
       ready: () => available && textarea.value.trim() === reviewed,
       instruction: () => reviewed,
       setDisabled(flag) {

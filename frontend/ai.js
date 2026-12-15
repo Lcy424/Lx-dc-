@@ -11,6 +11,7 @@
   var bridge = null;
   var guide = null;
   var purpose = null;
+  var connection = null;
   var els = {};
 
   var state = {
@@ -618,6 +619,127 @@
     els.parseForm.hidden = !state.configLoaded;
   }
 
+  // The active destination and its secret move together. Editing never changes a live request.
+  function settingsTarget() {
+    const provider = getSelectedProvider();
+    const custom = isCustomProvider(provider);
+    const url = custom ? els.baseUrlInput.value.trim() : '';
+    const model = els.modelInput.value.trim();
+    const sameTarget = connection && provider && provider.id === connection.provider.id && url === connection.url;
+    return {provider, custom, url, model, sameTarget};
+  }
+
+  function renderSettings() {
+    const {provider, custom, url, model, sameTarget} = settingsTarget();
+    const check = custom && evaluateBaseUrl(url);
+    const invalidUrl = custom && !check.valid && !check.empty;
+    const invalidModel = Boolean(model && !isValidModelId(model));
+    els.modelInput.placeholder = custom ? 'org/model:tag' : '模型名称';
+    els.modelInput.setAttribute('aria-invalid', String(invalidModel));
+    setInlineError(els.modelError, invalidModel ? '请填写服务商给出的模型 ID。' : '');
+    els.customUrlField.hidden = !custom;
+    setInlineError(els.baseUrlError, invalidUrl ? check.error : '');
+    els.baseUrlInput.setAttribute('aria-invalid', String(invalidUrl));
+    els.baseUrlHint.hidden = !check.valid;
+    els.baseUrlHint.textContent = check.valid ? '请求路径 ' + check.resolvedPath : '';
+    $('ai-settings-host').textContent = custom ? check.host || '请填写有效地址' : provider?.host || '';
+    $('ai-settings-clear').hidden = !connection;
+    els.keyInput.placeholder = sameTarget ? '已配置，留空沿用' : '输入当前服务商的 API 密钥';
+    $('ai-settings-save').disabled = !provider || (custom && !check.valid) || !isValidModelId(model) ||
+      !(sameTarget || els.keyInput.value.trim());
+    setInlineError($('ai-settings-error'), '');
+  }
+
+  async function openSettings() {
+    if (state.isParsing || state.isSaving) return;
+    const page = $('ai-settings-page');
+    $('ai-settings-back').textContent = state.dialogOpen ? '← 返回解析' : '← 返回工作台';
+    $('ai-settings-form').hidden = true;
+    $('ai-settings-retry').hidden = true;
+    $('ai-settings-status').textContent = '正在读取本机配置…';
+    clearCredentialsAndTrust();
+    if (!page.open) showDialogModal(page);
+    bridge.syncUrl();
+    const ok = await ensureConfigLoaded();
+    if (!page.open) return;
+    if (!ok || !state.providers.length) {
+      $('ai-settings-status').textContent = state.configError || '暂无可用服务商。';
+      $('ai-settings-retry').hidden = false;
+      return;
+    }
+    $('ai-settings-status').textContent = connection ? '本页已配置 · ' + connection.provider.name : '';
+    const provider = connection?.provider || state.providers[0];
+    state.selectedProviderId = provider.id;
+    els.providerSelect.value = provider.id;
+    els.modelInput.value = connection?.model || provider.model;
+    els.baseUrlInput.value = connection?.url || '';
+    $('ai-settings-form').hidden = false;
+    renderSettings();
+    els.providerSelect.focus();
+  }
+
+  function forgetConnection() {
+    connection = null;
+    clearCredentialsAndTrust();
+    els.baseUrlInput.value = '';
+    els.modelInput.value = '';
+    if (state.dialogOpen) renderFormState();
+  }
+
+  function bindSettings() {
+    const page = $('ai-settings-page');
+    ['btn-ai-settings', 'ai-configure', 'ai-settings-retry'].forEach(id => {
+      $(id).addEventListener('click', openSettings);
+    });
+    $('ai-settings-back').addEventListener('click', () => page.close());
+    page.addEventListener('close', () => {
+      clearCredentialsAndTrust();
+      bridge.syncUrl();
+      if (state.dialogOpen) renderFormState();
+    });
+    $('ai-settings-clear').addEventListener('click', () => {
+      forgetConnection();
+      openSettings().then(() => { $('ai-settings-status').textContent = '已清除本页配置'; });
+    });
+    els.providerSelect.addEventListener('change', () => {
+      state.selectedProviderId = els.providerSelect.value;
+      els.baseUrlInput.value = '';
+      els.modelInput.value = getSelectedProvider()?.model || '';
+      clearCredentialsAndTrust();
+      renderSettings();
+    });
+    els.baseUrlInput.addEventListener('input', () => {
+      clearCredentialsAndTrust();
+      renderSettings();
+    });
+    els.keyInput.addEventListener('input', renderSettings);
+    els.modelInput.addEventListener('input', renderSettings);
+    $('ai-settings-form').addEventListener('submit', event => {
+      event.preventDefault();
+      renderSettings();
+      if (!page.open || $('ai-settings-save').disabled) return;
+      const {provider, model, url, sameTarget} = settingsTarget();
+      const key = els.keyInput.value.trim() || (sameTarget && connection.key);
+      if (!key || !/^[!-~]{8,2048}$/.test(key) ||
+          [key, connection?.key].some(secret => secret &&
+            [model, url].some(value => value.toLowerCase().includes(secret.toLowerCase())))) {
+        setInlineError($('ai-settings-error'), '请检查密钥格式，勿将密钥放进模型名称或地址。');
+        return;
+      }
+      connection = {provider, model, url, key};
+      clearCredentialsAndTrust();
+      page.close();
+      if (!state.dialogOpen) bridge.notify('已应用 AI 配置，仅当前标签页有效。');
+    });
+    global.addEventListener('pagehide', forgetConnection);
+    global.addEventListener('pageshow', event => {
+      if (!event.persisted) return;
+      forgetConnection();
+      if (page.open) openSettings();
+    });
+  }
+
+
   function renderFormState() {
     var ctx = getContext();
     var paper = ctx.paper;
@@ -631,28 +753,20 @@
     els.startPage.max = String(totalPages);
     els.endPage.max = String(totalPages);
 
-    var provider = getSelectedProvider();
+    var provider = connection?.provider;
     var isCustom = isCustomProvider(provider);
-    var urlCheck = isCustom ? evaluateBaseUrl(els.baseUrlInput.value) : null;
-    var invalidUrl = isCustom && !urlCheck.valid && !urlCheck.empty;
-    var model = els.modelInput.value.trim();
-    var modelValid = isValidModelId(model);
-    els.modelInput.placeholder = isCustom ? 'org/model:tag' : '模型名称';
-    els.modelInput.setAttribute('aria-invalid', String(Boolean(model && !modelValid)));
-    setInlineError(els.modelError, model && !modelValid ? '请填写服务商给出的模型 ID。' : '');
-    els.customUrlField.hidden = els.trustHostWrap.hidden = !isCustom;
+    var urlCheck = isCustom ? evaluateBaseUrl(connection.url) : null;
+    $('ai-connection-name').textContent = connection
+      ? provider.name + ' · ' + connection.model : '请先配置 AI 服务';
+    els.trustHostWrap.hidden = !isCustom;
     els.targetStrip.classList.toggle('is-custom', isCustom);
-    setInlineError(els.baseUrlError, invalidUrl ? urlCheck.error : '');
-    els.baseUrlInput.setAttribute('aria-invalid', String(invalidUrl));
-    els.baseUrlHint.hidden = !isCustom || !urlCheck.valid;
-    els.baseUrlHint.textContent = isCustom && urlCheck.valid ? '请求路径 ' + urlCheck.resolvedPath : '';
-    els.trustHostName.textContent = isCustom && urlCheck.valid ? urlCheck.host : '';
-    els.targetHost.textContent = isCustom
-      ? (urlCheck.host || (invalidUrl ? '地址无效' : '请填写接口地址'))
-      : (provider ? provider.host : '未选择');
-    if (!isCustom || !urlCheck.valid || state.trustedUrl !== urlCheck.trimmed) clearTrustHost();
+    els.trustHostName.textContent = isCustom ? urlCheck.host : '';
+    els.targetHost.textContent = isCustom ? urlCheck.host + urlCheck.resolvedPath : provider?.host || '未配置';
+    if (!isCustom || state.trustedUrl !== connection.url) clearTrustHost();
 
     var range = evaluateRange();
+    purpose.setContext(paper?.title || '', range.pageEntries);
+    guide.setPurpose(purpose.value());
     if (range.valid) {
       els.scopeSummary.textContent = formatRangeLabel(range.startPage, range.endPage) +
         ' · ' + formatInt(range.charCount) + ' / ' + formatInt(range.maxChars) + ' 字符';
@@ -678,14 +792,11 @@
     var busy = state.isParsing || state.isSaving;
     guide.setDisabled(busy || !state.configLoaded);
     purpose.setDisabled(busy || !state.configLoaded);
-    els.providerSelect.disabled = busy || !state.configLoaded;
-    els.modelInput.disabled = busy || !state.configLoaded;
-    els.baseUrlInput.disabled = busy || !state.configLoaded;
+    $('ai-configure').disabled = busy;
     els.startPage.disabled = busy || !state.configLoaded;
     els.endPage.disabled = busy || !state.configLoaded;
     els.btnRangeCurrent.disabled = busy || !state.configLoaded;
     els.btnRangeAll.disabled = busy || !state.configLoaded;
-    els.keyInput.disabled = busy || !state.configLoaded;
 
     var trustDisabled = busy || !state.configLoaded || !isCustom || !urlCheck.valid;
     els.trustHost.disabled = trustDisabled;
@@ -699,14 +810,13 @@
         formatRangeLabel(range.startPage, range.endPage) + '…';
     }
 
-    var customBlocked = isCustom && (!urlCheck.valid || !modelValid || !els.trustHost.checked);
+    var customBlocked = isCustom && (!urlCheck.valid || !els.trustHost.checked);
     els.submitBtn.hidden = els.parseForm.hidden || state.isParsing;
     els.submitBtn.textContent = state.parseResult ? '重新解析' : '发送所选页并解析';
     els.submitBtn.classList.toggle('btn-secondary', Boolean(state.parseResult));
     els.submitBtn.classList.toggle('btn-primary', !state.parseResult);
     els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy ||
-      !range.valid || customBlocked || !guide.ready();
-    els.submitBtn.textContent = state.isParsing ? '解析中…' : '发送所选页并解析';
+      !connection || !range.valid || customBlocked || !guide.ready();
   }
 
   function syncCheckboxesFromState() {
@@ -736,8 +846,9 @@
       new Date(record.started).toLocaleString('zh-CN') + ' · 用时 ' + record.seconds + ' 秒',
       '接收方  ' + record.host, '请求模型  ' + record.model,
       '文献编号  ' + result.paperId, '选页  ' + formatRangeLabel(result.startPage, result.endPage),
-      '解析目的  ' + ({extract:'提取数据', prelab:'预实验报告', plot:'论文绘图'})[record.purpose],
+      '解析目的  ' + ({extract:'提取数据', prelab:'预实验报告', plot:'论文绘图', humanities:'人文社科研读', science:'理工研读'})[record.purpose],
       '解析方式  ' + (record.hasGuide ? '内置规则与人工要求' : '内置规则'),
+      result.reading ? '已定位研读要点  ' + result.passages.length + ' 条' :
       record.purpose === 'prelab' ? '原文操作  ' + result.steps.length + ' 步' :
         '候选  可新增 ' + added + ' 项，已有 ' + (result.items.length - added) + ' 项',
       '排除重复或无依据结果  ' + result.discarded + ' 项',
@@ -759,6 +870,7 @@
     var res = state.parseResult;
     global.AiOutput.render($('ai-output'), res, {
       locate: handleLocateQuote,
+      onReading: note => global.GroupLibrary.addReading(res.paperId, note),
       onMethods: async result => {
         await bridge.onMethods(result.paperId, result.steps);
         if (result === state.parseResult) resetAndCloseDialog(false);
@@ -788,7 +900,9 @@
     var wasOpen = Boolean(els.resultsList.querySelector('.ai-existing-group[open]'));
 
     var rangeText = formatRangeLabel(res.startPage, res.endPage);
-    if (res.record.purpose === 'prelab') {
+    if (res.reading) {
+      els.resultsSummary.textContent = rangeText + ' · ' + res.passages.length + ' 条研读要点';
+    } else if (res.record.purpose === 'prelab') {
       els.resultsSummary.textContent = rangeText + ' · ' + res.steps.length + ' 步操作';
     } else if (items.length === 0) {
       els.resultsSummary.textContent = rangeText + ' · 未提取到候选参数';
@@ -818,7 +932,7 @@
     els.resultsNotices.hidden = els.resultsNotices.childNodes.length === 0;
 
     clearEl(els.resultsList);
-    els.resultsList.hidden = res.record.purpose === 'prelab';
+    els.resultsList.hidden = res.reading || res.record.purpose === 'prelab';
     if (els.resultsList.hidden) {
       updateSaveControls();
       return;
@@ -997,11 +1111,8 @@
 
   function focusInitialInput() {
     if (!state.configLoaded || !state.providers.length) return els.closeBtn.focus();
-    if (isCustomProvider(getSelectedProvider())) {
-      if (!evaluateBaseUrl(els.baseUrlInput.value).valid) return els.baseUrlInput.focus();
-      if (!isValidModelId(els.modelInput.value.trim())) return els.modelInput.focus();
-    }
-    els.keyInput.focus();
+    if (!connection) return $('ai-configure').focus();
+    els.startPage.focus();
   }
 
   function openDialog(triggerEl) {
@@ -1051,13 +1162,8 @@
 
   function handleLocateQuote(item) {
     if (!bridge || typeof bridge.jumpToQuote !== 'function') return;
-    clearCredentialsAndTrust();
-    state.minimized = true;
-    state.minimizedPage = Number(item.page) || 1;
-    state.dialogOpen = false;
-    closeDialogModal(els.dialog);
-    renderMinimizedBar();
-    bridge.jumpToQuote(item.page || 1, item.quote || '');
+    aiModule.minimizeForReader(item.page || 1);
+    bridge.jumpToQuote(item.page || 1, item.quote || '', state.parseResult?.reading);
   }
 
   function restoreFromMinimized() {
@@ -1122,37 +1228,17 @@
       return;
     }
 
-    var provider = getSelectedProvider();
-    if (!provider) {
-      setInlineError(els.parseError, '请先选择可用的 AI 服务商。');
+    if (!connection) {
+      setInlineError(els.parseError, '请先配置 AI 服务。');
       return;
     }
-
+    var provider = connection.provider;
+    var model = connection.model;
     var isCustom = isCustomProvider(provider);
-    var urlCheck = isCustom ? evaluateBaseUrl(els.baseUrlInput.value) : null;
-    if (isCustom) {
-      renderFormState();
-      if (!urlCheck.valid) {
-        setInlineError(els.parseError, urlCheck.error || '请输入有效的 HTTPS 域名地址。');
-        els.baseUrlInput.focus();
-        return;
-      }
-      if (!els.trustHost.checked || state.trustedUrl !== urlCheck.trimmed) {
-        setInlineError(els.parseError, '请确认接收密钥和文字的域名。');
-        els.trustHost.focus();
-        return;
-      }
-    }
-
-    var model = String(els.modelInput.value || '').trim();
-    if (!model) {
-      setInlineError(els.parseError, '请填写模型名称。');
-      els.modelInput.focus();
-      return;
-    }
-    if (!isValidModelId(model)) {
-      setInlineError(els.parseError, '请检查模型 ID。');
-      els.modelInput.focus();
+    var urlCheck = isCustom ? evaluateBaseUrl(connection.url) : null;
+    if (isCustom && (!urlCheck.valid || !els.trustHost.checked || state.trustedUrl !== connection.url)) {
+      setInlineError(els.parseError, '请确认接收密钥和文字的域名。');
+      els.trustHost.focus();
       return;
     }
 
@@ -1164,21 +1250,9 @@
       return;
     }
 
-    var apiKey = String(els.keyInput.value || '').trim();
-    if (!apiKey) {
-      setInlineError(els.parseError, '请输入当前服务商的 API 密钥。');
-      els.keyInput.focus();
-      return;
-    }
-    if (!/^[!-~]{8,2048}$/.test(apiKey) ||
-        guide.instruction().toLowerCase().includes(apiKey.toLowerCase()) ||
-        model.toLowerCase().includes(apiKey.toLowerCase()) ||
-        (isCustom && urlCheck.trimmed.toLowerCase().includes(apiKey.toLowerCase()))) {
-      setInlineError(
-        els.parseError,
-        isCustom ? '请检查密钥格式、模型名称和接口地址。' : '请检查密钥格式和模型名称。'
-      );
-      els.keyInput.focus();
+    var apiKey = connection.key;
+    if (guide.instruction().toLowerCase().includes(apiKey.toLowerCase())) {
+      setInlineError(els.parseError, '请从解析要求中移除密钥。');
       return;
     }
 
@@ -1207,7 +1281,7 @@
     }
     var bodyStr = JSON.stringify(payloadObj);
 
-    // Clear user key and custom trust confirmation immediately upon dispatching request
+    // Discard the temporary copy and require fresh third-party consent for every request.
     apiKey = '';
     clearCredentialsAndTrust();
 
@@ -1291,6 +1365,8 @@
         usage: data.usage || {}
       },
       items: normalizedItems,
+      reading: ['humanities', 'science'].includes(payloadObj.purpose),
+      passages: Array.isArray(data.passages) ? data.passages : [],
       steps: Array.isArray(data.steps) ? data.steps : [],
       demo: Boolean(ctx.paper.is_demo),
       charts: Array.isArray(data.charts) ? data.charts : [],
@@ -1463,10 +1539,10 @@
     guide = global.AiGuide.mount($('ai-guide'), {
       onChange: handleRangeChange,
       preview: async function (instruction) {
-        var key = els.keyInput.value.trim();
-        if ((key.length >= 8 && instruction.includes(key)) ||
+        var key = connection?.key || '';
+        if ((key.length >= 8 && instruction.toLowerCase().includes(key.toLowerCase())) ||
             /sk-[\w-]{8,}|AIza[\w-]{10,}|bearer\s+\S{5,}/i.test(instruction)) {
-          return {sections: [], blocked: true, warnings: ['请将密钥移到 API 密钥栏。']};
+          return {sections: [], blocked: true, warnings: ['请只在 AI 配置页填写密钥。']};
         }
         var res = await fetchSameOriginJson('/_ai/guide', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -1528,16 +1604,7 @@
       ensureConfigLoaded();
     });
 
-    // Provider switch clears API key, trust confirmation, results & updates model/recipient
-    els.providerSelect.addEventListener('change', function () {
-      if (state.isParsing || state.isSaving) return;
-      state.selectedProviderId = els.providerSelect.value;
-      els.baseUrlInput.value = '';
-      clearCredentialsAndTrust();
-      var provider = getSelectedProvider();
-      els.modelInput.value = provider ? provider.model : '';
-      handleRangeChange();
-    });
+    bindSettings();
 
     function handleRangeChange() {
       if (state.isParsing || state.isSaving) return;
@@ -1548,17 +1615,12 @@
       renderDialogAll();
     }
 
-    els.baseUrlInput.addEventListener('input', function () {
-      clearCredentialsAndTrust();
-      handleRangeChange();
-    });
     els.trustHost.addEventListener('change', function () {
-      var check = evaluateBaseUrl(els.baseUrlInput.value);
+      var check = evaluateBaseUrl(connection?.url || '');
       state.trustedUrl = check.valid && els.trustHost.checked ? check.trimmed : '';
       setInlineError(els.parseError, '');
       renderFormState();
     });
-    els.modelInput.addEventListener('input', handleRangeChange);
     els.startPage.addEventListener('input', handleRangeChange);
     els.startPage.addEventListener('change', handleRangeChange);
     els.endPage.addEventListener('input', handleRangeChange);
@@ -1613,10 +1675,6 @@
       syncCheckboxesFromState();
     });
 
-    // Clear API key & trust confirmation on page refresh / unload / bfcache restore
-    global.addEventListener('beforeunload', clearCredentialsAndTrust);
-    global.addEventListener('pagehide', clearCredentialsAndTrust);
-    global.addEventListener('pageshow', clearCredentialsAndTrust);
   }
 
   // =========================================================================
@@ -1632,6 +1690,18 @@
       clearCredentialsAndTrust();
       bindEvents();
       syncTriggerButton();
+    },
+
+    openSettings,
+
+    minimizeForReader: function (page) {
+      if (!state.dialogOpen || !state.parseResult) return;
+      clearCredentialsAndTrust();
+      state.minimized = true;
+      state.minimizedPage = page;
+      state.dialogOpen = false;
+      closeDialogModal(els.dialog);
+      renderMinimizedBar();
     },
 
     openPrelab: function (trigger) {

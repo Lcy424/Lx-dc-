@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="./ai.css">
   <link rel="stylesheet" href="./ai-guide.css">
   <link rel="stylesheet" href="./ai-purpose.css">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./group-list.css">
+  <link rel="stylesheet" href="./groups.css">
   <link rel="stylesheet" href="./library.css">
   <link rel="stylesheet" href="./series-form.css">
   <link rel="stylesheet" href="./photo.css">
@@ -73,6 +76,14 @@
     </nav>
 
     <div class="topbar-actions">
+      <button type="button" id="btn-group-library" class="btn btn-secondary btn-sm" title="课题组文献库">课题组</button>
+      <button type="button" id="btn-ai-settings" class="btn btn-secondary btn-sm" title="AI 配置" aria-label="AI 配置">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 6h6m6 0h4M4 12h12m4 0h0M4 18h2m6 0h8"/>
+          <circle cx="13" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="9" cy="18" r="2.5"/>
+        </svg>
+        <span>AI 配置</span>
+      </button>
       <button type="button" id="btn-refresh-all" class="icon-btn" title="刷新同步" aria-label="刷新同步">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="23 4 23 10 17 10"></polyline>
@@ -656,23 +667,184 @@
     <p id="review-export-status" role="status" hidden></p>
   </dialog>
 
-  <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-dialog-title">
-    <div class="ai-dialog-shell">
-      <header class="ai-dialog-header">
-        <div class="ai-dialog-title-wrap">
-          <h3 id="ai-dialog-title" class="ai-dialog-title">AI 解析</h3>
-          <span id="ai-dialog-paper" class="ai-dialog-paper"></span>
+  <dialog id="group-page" class="workspace-page" aria-labelledby="group-title">
+    <header class="workspace-head">
+      <div class="group-tools">
+        <button type="button" id="group-back" class="link-btn">← 返回工作台</button>
+        <h2 id="group-title">课题组文献库</h2>
+      </div>
+      <div class="group-tools">
+        <button type="button" id="group-example" class="link-btn">体验示例</button>
+        <input id="group-file" type="file" accept=".zip,application/zip" hidden>
+        <button type="button" id="group-import" class="btn btn-secondary btn-sm">导入交接包</button>
+        <button type="button" id="group-create" class="btn btn-primary btn-sm">＋ 新建课题</button>
+      </div>
+    </header>
+    <div class="group-layout">
+      <aside class="group-nav">
+        <div class="group-space">
+          <strong>本机课题</strong>
+          <button type="button" id="group-refresh" class="link-btn">刷新</button>
         </div>
-        <button type="button" id="ai-close" class="icon-btn" aria-label="关闭">×</button>
-      </header>
-
-      <div class="ai-dialog-body">
-        <div id="ai-config-state" class="ai-config-state" role="status" aria-live="polite" hidden>
-          <span id="ai-config-state-text">正在加载 AI 服务配置…</span>
-          <button type="button" id="ai-reload-config" class="btn btn-secondary btn-xs" hidden>重新加载</button>
+        <input id="group-find" type="search" class="input" aria-label="搜索全组文献与经验" placeholder="查论文、成员或经验" maxlength="100">
+        <div class="group-tools group-shortcuts">
+          <button type="button" id="group-pending" class="link-btn" aria-pressed="false">全组待接手</button>
+          <button type="button" id="group-cautions" class="link-btn" aria-pressed="false">注意事项</button>
         </div>
+        <nav id="group-projects" aria-label="切换课题"></nav>
+        <details id="group-archive-list" hidden>
+          <summary>已归档</summary>
+          <nav id="group-archived" aria-label="已归档课题"></nav>
+        </details>
+      </aside>
+      <section class="group-work">
+        <div id="group-status" role="status"></div>
+        <div id="group-results" hidden>
+          <div class="group-space">
+            <h3 id="group-matches" aria-live="polite"></h3>
+            <button id="group-search-close" type="button" class="link-btn">返回课题</button>
+          </div>
+          <div id="group-hits"></div>
+        </div>
+        <div id="group-welcome" hidden>
+          <div class="group-welcome-body">
+            <span class="group-eyebrow">课题交接</span>
+            <h3>让下一位成员知道从哪篇读起</h3>
+            <p>把关键原文、前人的经验和待办放在一起，带到另一台电脑继续做。</p>
+            <div class="group-tools">
+              <button type="button" id="group-try" class="btn btn-primary">试用离线示例</button>
+              <button type="button" id="group-start" class="btn btn-secondary">从本机文献开始</button>
+            </div>
+            <small>无需联网或配置 AI。示例只使用模拟文献，确认导入后写入本机。</small>
+          </div>
+        </div>
+        <div id="group-current" hidden>
+          <div class="group-space">
+            <div>
+              <div id="group-origin" class="group-eyebrow"></div>
+              <h3 id="group-name"></h3>
+            </div>
+            <div class="group-tools">
+              <button type="button" id="group-edit" class="link-btn">编辑课题</button>
+              <button type="button" id="group-restore" class="link-btn" hidden>恢复课题</button>
+              <button type="button" id="group-report" class="btn btn-secondary btn-sm">下载清单</button>
+              <button type="button" id="group-export" class="btn btn-secondary btn-sm">导出交接包</button>
+            </div>
+          </div>
+          <p id="group-goal"></p>
+          <div id="group-summary" class="group-tools">
+            <strong id="group-people"></strong>
+            <span id="group-progress"></span>
+            <progress id="group-meter" aria-label="接手进度"></progress>
+          </div>
+          <p id="group-note" hidden></p>
+          <div id="group-absent" hidden>
+            <span id="group-warning"></span>
+            <button type="button" class="link-btn" id="group-relink">补入原文</button>
+            <input type="file" id="group-original" accept=".pdf,application/pdf" hidden>
+          </div>
+          <div class="group-space group-list-head">
+            <h4>阅读顺序</h4>
+            <div class="group-tools">
+              <input id="group-search" type="search" class="input" placeholder="文献、交接人、笔记" aria-label="搜索阅读条目">
+              <select id="group-filter" class="select" aria-label="阅读状态">
+                <option value="all">全部</option>
+                <option value="pending">待接手</option>
+                <option value="checked">已接手</option>
+                <option value="missing">缺原文</option>
+                <option value="todo">有待办</option>
+              </select>
+              <button type="button" id="group-add" class="btn btn-primary btn-sm">＋ 添加文献</button>
+            </div>
+          </div>
+          <div id="group-rows"></div>
+          <p class="group-foot">接手仅代表认领任务，论文证据仍需在工作台核验。</p>
+        </div>
+      </section>
+    </div>
+  </dialog>
 
-        <form id="ai-parse-form" class="ai-parse-form" novalidate autocomplete="off" hidden>
+  <dialog id="group-action" aria-labelledby="group-action-title">
+    <div class="group-space">
+      <h3 id="group-action-title"></h3>
+      <button type="button" id="group-cancel" class="icon-btn" aria-label="取消">×</button>
+    </div>
+    <form id="group-project-form" autocomplete="off" hidden>
+      <label>课题名称<input name="name" class="input" maxlength="96" placeholder="例如 光电器件稳定性" required></label>
+      <label>研究问题<textarea name="goal" class="input" rows="2" maxlength="600" placeholder="希望下一届解决什么问题？"></textarea></label>
+      <div class="form-row-2">
+        <label>交接人<input name="lead" class="input" maxlength="64"></label>
+        <label>接手人<input name="successor" class="input" maxlength="64"></label>
+      </div>
+      <label>交接留言<textarea name="note" class="input" rows="3" maxlength="1600" placeholder="当前进展、尚未解决的分歧或资料去向"></textarea></label>
+      <div class="group-space">
+        <button type="button" id="group-archive" class="link-btn" hidden>归档课题</button>
+        <button type="submit" class="btn btn-primary" id="group-project-save">保存课题</button>
+      </div>
+    </form>
+
+    <form id="group-entry-form" autocomplete="off" hidden>
+      <label id="entry-destination-label" hidden>加入课题<select id="entry-destination" class="select"></select></label>
+      <label>文献<select id="entry-paper" class="select" required></select></label>
+      <div class="group-fields">
+        <label>用途<select id="entry-kind" class="select">
+          <option value="intro">入门</option><option value="method">方法</option>
+          <option value="evidence">证据</option><option value="debate">争议</option>
+        </select></label>
+        <label>原文页码<input id="entry-page" class="input" type="number" step="1" min="1" required></label>
+      </div>
+      <label id="entry-pick-label">原文依据<select id="entry-pick" class="select"></select></label>
+      <div id="entry-comment" hidden>
+        <button type="button" class="link-btn" id="entry-use-note">把这一步的科研批注带入注意事项</button>
+      </div>
+      <label><span id="entry-source-label">摘录（可留空，仅定位页码）</span>
+        <textarea id="entry-excerpt" class="input" rows="3" maxlength="1800" placeholder="从上方选择，或粘贴该页的连续原文"></textarea>
+      </label>
+      <label>为什么读<input id="entry-why" class="input" maxlength="600" required placeholder="这篇解决什么问题？"></label>
+      <label>注意事项<textarea id="entry-caution" class="input" rows="2" maxlength="600" placeholder="未复现的结果、方法差异或需要核对的说法"></textarea></label>
+      <label>下一步<input id="entry-next" class="input" maxlength="600" placeholder="下一位成员可以直接接手的任务"></label>
+      <div class="form-row-2">
+        <label>交接人<input id="entry-owner" class="input" maxlength="64"></label>
+        <label>接手人<input id="entry-successor" class="input" maxlength="64"></label>
+      </div>
+      <div class="group-space">
+        <button type="button" id="entry-remove" class="link-btn" hidden>移出课题</button>
+        <button type="submit" class="btn btn-primary" id="entry-save">保存条目</button>
+      </div>
+    </form>
+
+    <form id="group-preview" hidden>
+      <p id="group-preview-title"></p>
+      <p id="group-preview-info"></p>
+      <ul id="group-preview-list"></ul>
+      <p id="group-preview-mode"></p>
+      <p class="group-foot">仅接收可信来源的包。文件校验不能证明发送者身份。</p>
+      <button id="group-confirm" class="btn btn-primary" type="submit">确认导入</button>
+    </form>
+
+    <form id="group-delivery" hidden>
+      <strong id="group-export-title"></strong>
+      <p>随包提供书目、原文摘录、课题笔记、成员和接手状态。请先检查分享范围。</p>
+      <p class="group-foot">不含密钥、个人实验库和其他课题。交接包未加密，上限 512 MiB。</p>
+      <label class="group-check"><input id="group-attach" type="checkbox"> 附上本机已有的 PDF 原文</label>
+      <label class="group-check" id="group-rights-label" hidden><input id="group-rights" type="checkbox"> 我有权向接收人分享这些 PDF</label>
+      <button class="btn btn-primary" id="group-download" type="submit">下载 ZIP</button>
+    </form>
+    <div id="group-action-status" role="status" aria-live="polite"></div>
+  </dialog>
+
+
+  <dialog id="ai-settings-page" class="workspace-page" aria-labelledby="ai-settings-title">
+    <header class="workspace-head">
+      <button type="button" id="ai-settings-back" class="link-btn">← 返回工作台</button>
+      <span>研迹 · Paper2Lab</span>
+    </header>
+    <div class="settings-content">
+      <h2 id="ai-settings-title">AI 配置</h2>
+      <p>仅在这个标签页使用，刷新或关闭后自动清除。配置时不会向服务商发送任何内容。</p>
+      <div id="ai-settings-status" role="status"></div>
+      <button type="button" id="ai-settings-retry" class="btn btn-secondary" hidden>重新加载</button>
+      <form id="ai-settings-form" novalidate autocomplete="off" hidden>
           <div class="form-row-2">
             <div class="field">
               <label for="ai-provider">服务商</label>
@@ -696,6 +868,45 @@
             <div id="ai-base-url-error" class="form-error" role="alert" hidden></div>
           </div>
 
+          <div class="field">
+            <div class="label-row">
+              <label for="ai-key">API 密钥 <span class="req">*</span></label>
+              <span class="micro-label">仅此标签页</span>
+            </div>
+            <input type="password" id="ai-key" class="input mono-input" maxlength="2048" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="粘贴当前服务商 API 密钥">
+          </div>
+
+        <div class="settings-destination">接收方 <code id="ai-settings-host"></code></div>
+        <div id="ai-settings-error" class="form-error" role="alert" hidden></div>
+        <div class="settings-actions">
+          <button type="button" id="ai-settings-clear" class="link-btn" hidden>清除配置</button>
+          <button type="submit" id="ai-settings-save" class="btn btn-primary">应用配置</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-dialog-title">
+    <div class="ai-dialog-shell">
+      <header class="ai-dialog-header">
+        <div class="ai-dialog-title-wrap">
+          <h3 id="ai-dialog-title" class="ai-dialog-title">AI 解析</h3>
+          <span id="ai-dialog-paper" class="ai-dialog-paper"></span>
+        </div>
+        <button type="button" id="ai-close" class="icon-btn" aria-label="关闭">×</button>
+      </header>
+
+      <div class="ai-dialog-body">
+        <div id="ai-config-state" class="ai-config-state" role="status" aria-live="polite" hidden>
+          <span id="ai-config-state-text">正在加载 AI 服务配置…</span>
+          <button type="button" id="ai-reload-config" class="btn btn-secondary btn-xs" hidden>重新加载</button>
+        </div>
+
+        <form id="ai-parse-form" class="ai-parse-form" novalidate autocomplete="off" hidden>
+          <div class="ai-connection">
+            <strong id="ai-connection-name"></strong>
+            <button type="button" id="ai-configure" class="btn btn-secondary btn-sm">AI 配置</button>
+          </div>
           <div id="ai-target-strip" class="ai-target-strip" aria-live="polite">
             <span class="ai-target-host-wrap">
               <span>发送至</span>
@@ -731,14 +942,6 @@
 
           <div id="ai-purpose"></div>
           <div id="ai-guide"></div>
-
-          <div class="field">
-            <div class="label-row">
-              <label for="ai-key">API 密钥 <span class="req">*</span></label>
-              <span class="micro-label">仅本次请求使用，不保存</span>
-            </div>
-            <input type="password" id="ai-key" class="input mono-input" maxlength="2048" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="粘贴当前服务商 API 密钥">
-          </div>
 
           <label id="ai-trust-host-wrap" class="ai-trust-box" for="ai-trust-host" hidden>
             <input type="checkbox" id="ai-trust-host" class="ai-trust-checkbox">
@@ -846,6 +1049,8 @@
   <script defer src="./reader.js"></script>
   <script defer src="./method-table.js"></script>
   <script defer src="./methods.js"></script>
+  <script defer src="./group-list.js"></script>
+  <script defer src="./groups.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

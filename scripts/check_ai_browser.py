@@ -71,12 +71,28 @@ def verify_export(page, key):
     expect(loc("#trace-detail-panel")).to_contain_text("1430")
 
 
+def configure(page, key, model="test-model"):
+    loc = page.locator
+    loc("#ai-configure").click()
+    expect(loc("#ai-settings-page")).to_be_visible()
+    loc("#ai-provider").select_option("gemini")
+    loc("#ai-model").fill(model)
+    expect(loc("#ai-key")).to_have_value("")
+    if loc("#ai-key").get_attribute("placeholder") != "已配置，留空沿用":
+        loc("#ai-key").fill(key)
+    loc("#ai-settings-save").click()
+    expect(loc("#ai-settings-page")).to_be_hidden()
+    expect(loc("#ai-key")).to_have_value("")
+    expect(loc("#ai-connection-name")).to_contain_text(model)
+
+
 def custom_form(page, path, key):
     loc = page.locator
     provider = loc("#ai-provider")
     url = loc("#ai-base-url")
     trust = loc("#ai-trust-host")
     submit = loc("#ai-submit")
+    loc("#ai-configure").click()
     expect(url).to_be_hidden()
     expect(trust).to_be_hidden()
     loc("#ai-key").fill(key)
@@ -85,7 +101,7 @@ def custom_form(page, path, key):
     expect(loc("#ai-model")).to_have_value("")
     expect(url).to_be_visible()
     expect(loc('#ai-gateways option[value="https://openrouter.ai/api/v1"]')).to_have_count(1)
-    expect(submit).to_be_disabled()
+    expect(loc("#ai-settings-save")).to_be_disabled()
     for invalid in (
         "http://gateway.example.com",
         "https://127.0.0.1",
@@ -94,20 +110,20 @@ def custom_form(page, path, key):
     ):
         url.fill(invalid)
         expect(loc("#ai-base-url-error")).to_be_visible()
-        expect(trust).to_be_disabled()
+        expect(loc("#ai-settings-save")).to_be_disabled()
     url.fill("https://gateway.example.com")
     expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /v1/chat/completions")
-    trust.check()
-    expect(submit).to_be_disabled()
+    expect(loc("#ai-settings-save")).to_be_disabled()
     loc("#ai-key").fill(key)
     url.fill("https://Gateway.Example.com:443/api/v1/")
     expect(trust).not_to_be_checked()
     expect(loc("#ai-key")).to_have_value("")
     expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /api/v1/chat/completions")
-    expect(loc("#ai-target-host")).to_have_text("gateway.example.com")
-    expect(loc("#ai-trust-host-name")).to_have_text("gateway.example.com")
     loc("#ai-model").fill("org/model:tag")
     loc("#ai-key").fill(key)
+    loc("#ai-settings-save").click()
+    expect(loc("#ai-target-host")).to_have_text("gateway.example.com/api/v1/chat/completions")
+    expect(loc("#ai-trust-host-name")).to_have_text("gateway.example.com")
     expect(submit).to_be_disabled()
     trust.focus()
     page.keyboard.press("Space")
@@ -122,16 +138,18 @@ def custom_form(page, path, key):
     expect(trust).not_to_be_checked()
     expect(loc(".ai-item-card")).to_have_count(3)
     expect(submit).to_be_disabled()
+    loc("#ai-configure").click()
     url.fill("https://other.example.com/chat/completions")
-    expect(loc("#ai-results-section")).not_to_be_visible()
+    expect(loc("#ai-settings-save")).to_be_disabled()
     expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /chat/completions")
-    trust.check()
     loc("#ai-key").fill(key)
     provider.select_option("gemini")
     expect(loc("#ai-key")).to_have_value("")
     expect(trust).not_to_be_checked()
     expect(url).to_be_hidden()
-    expect(loc("#ai-target-host")).to_have_text("generativelanguage.googleapis.com")
+    loc("#ai-settings-back").click()
+    expect(loc("#ai-target-host")).to_have_text("gateway.example.com/api/v1/chat/completions")
+    expect(submit).to_be_disabled()
 
 
 def check_guide(page, path, key, requests, calls):
@@ -140,12 +158,10 @@ def check_guide(page, path, key, requests, calls):
     submit = loc("#ai-submit")
     assert box.input_value() == ""
     before = (list(requests), list(calls))
-    loc("#ai-key").fill(key)
     box.fill(key)
     expect(loc(".ai-guide-warning")).to_contain_text("密钥")
     expect(submit).to_be_disabled()
     assert (requests, calls) == before
-    loc("#ai-key").fill("")
 
     # Do not let an earlier response overwrite a subsequent preference.
     pending = []
@@ -170,8 +186,7 @@ def check_guide(page, path, key, requests, calls):
     expect(submit).to_be_in_viewport()
     assert calls == before[1]
     check(page, path, "organized")
-    loc("#ai-model").fill("guided")
-    loc("#ai-key").fill(key)
+    configure(page, key, "guided")
     with page.expect_request("**/_ai/parse") as request:
         submit.click()
     assert request.value.post_data_json["instruction"] == instruction
@@ -231,7 +246,6 @@ def check_purposes(page, path, send):
     expect(loc(".method-check-input")).to_be_checked()
     loc("#method-generate").click()
     expect(loc("#ai-purpose input:checked")).to_have_value("prelab")
-    loc("#ai-provider").select_option("gemini")
     send("prelab")
     output.get_by_role("button", name="加入操作表").click()
     expect(loc("#ai-dialog")).to_be_hidden()
@@ -239,7 +253,6 @@ def check_purposes(page, path, send):
     expect(loc(".method-note-input")).to_have_value("本地对照批注 <&>")
     loc("#reader-review-tab").click()
     loc("#btn-ai-parse").click()
-    loc("#ai-provider").select_option("gemini")
     loc("#ai-end-page").fill("2")
     loc("#ai-start-page").fill("2")
     label.filter(has_text="论文绘图").click()
@@ -334,8 +347,7 @@ def exercise(page, url, path):
         }
 
     def send(name):
-        loc("#ai-model").fill(name)
-        loc("#ai-key").fill(key)
+        configure(page, key, name)
         loc("#ai-submit").click()
         expect(loc("#ai-key")).to_have_value("")
 
@@ -353,15 +365,20 @@ def exercise(page, url, path):
         expect(loc("#ai-end-page")).to_have_value("1")
         expect(loc("#ai-key")).to_have_attribute("type", "password")
         expect(loc("#ai-key")).to_have_attribute("autocomplete", "off")
+        expect(loc("#ai-dialog #ai-key")).to_have_count(0)
+        expect(loc("#ai-submit")).to_be_disabled()
+        loc("#ai-configure").click()
+        expect(loc("#ai-settings-page #ai-key")).to_be_visible()
+        check(page, path, "settings")
         loc("#ai-key").fill(key)
         page.keyboard.press("Escape")
-        expect(loc("#ai-dialog")).not_to_be_visible()
+        expect(loc("#ai-settings-page")).not_to_be_visible()
         expect(loc("#ai-key")).to_have_value("")
+        configure(page, key)
+        loc("#ai-close").click()
         loc("#btn-ai-parse").click()
-        loc("#ai-key").fill(key)
-        loc("#ai-provider").select_option("gemini")
-        expect(loc("#ai-key")).to_have_value("")
         expect(loc("#ai-target-host")).to_have_text("generativelanguage.googleapis.com")
+        expect(loc("#ai-submit")).to_be_enabled()
         loc("#ai-range-all").click()
         expect(loc("#ai-end-page")).to_have_value("2")
         loc("#ai-start-page").fill("3")
@@ -430,7 +447,8 @@ def exercise(page, url, path):
         expect(loc("#parameter-list")).to_contain_text("1430")
         loc("#btn-ai-parse").click()
         expect(loc("#ai-key")).to_have_value("")
-        loc("#ai-provider").select_option("gemini")
+        expect(loc("#ai-submit")).to_be_disabled()
+        configure(page, key)
         loc("#ai-end-page").fill("2")
         loc("#ai-start-page").fill("2")
         check_guide(page, path, key, requests, calls)
@@ -452,6 +470,11 @@ def exercise(page, url, path):
             release.set()
         expect(loc("#ai-dialog")).not_to_be_visible()
         expect(loc("#count-param-pending")).to_have_text("2")
+        loc("#btn-ai-settings").click()
+        expect(loc("#ai-settings-clear")).to_be_visible()
+        loc("#ai-settings-clear").click()
+        expect(loc("#ai-settings-save")).to_be_disabled()
+        loc("#ai-settings-back").click()
         verify_export(page, key)
         assert calls == [
             "org/model:tag",

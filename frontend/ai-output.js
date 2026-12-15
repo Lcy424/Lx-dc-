@@ -111,11 +111,47 @@
     draw();
   }
 
-  function render(root, result, {locate, current, onMethods}) {
+  function reading(root, result, locate, current, onReading) {
+    if (!result.passages.length) {
+      root.append(node('p', '本次没有可定位的研读要点。可换选正文页。'));
+      return;
+    }
+    root.append(node('p', 'AI 解读 · 请对照原句后再加入课题。'));
+    for (const item of result.passages) {
+      const row = node('article');
+      row.className = 'ai-reading-note';
+      const details = node('details');
+      const summary = node('summary', '第 ' + item.page + ' 页 · 原文依据');
+      const extend = node('input');
+      extend.type = 'checkbox';
+      details.append(summary);
+      if (item.before) details.append(node('small', '上文 · ' + item.before.trim()));
+      details.append(node('blockquote', item.quote));
+      if (item.after) details.append(node('small', '下文 · ' + item.after.trim()));
+      if (item.before || item.after) {
+        const label = node('label');
+        label.append(extend, document.createTextNode('定位与保存时包含上下文'));
+        details.append(label);
+        extend.addEventListener('change', () => {
+          summary.textContent = '第 ' + item.page + ' 页 · ' + (extend.checked ? '原文依据与上下文' : '原文依据');
+        });
+      }
+      const selected = () => extend.checked
+        ? {...item, quote: (item.before || '') + item.quote + (item.after || '')} : item;
+      const message = item.broad ? '引文较长，请精读后自行提炼。' : '请核对原文数字并补写要点。';
+      row.append(node('strong', item.label), node('p', item.point || message), details,
+        button('定位原句', () => { if (current()) locate(selected()); }),
+        button('加入课题', () => { if (current()) onReading(selected()); }));
+      root.append(row);
+    }
+  }
+
+  function render(root, result, {locate, current, onMethods, onReading}) {
     root.replaceChildren();
     root.hidden = true;
     if (!result) return;
-    if (result.record.purpose === 'prelab') prelab(root, result, current, onMethods);
+    if (result.reading) reading(root, result, locate, current, onReading);
+    else if (result.record.purpose === 'prelab') prelab(root, result, current, onMethods);
     else if (result.record.purpose === 'plot') plot(root, result);
     else if (result.others.length) {
       const details = node('details');

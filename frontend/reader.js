@@ -85,7 +85,10 @@
     let locations;
     try {
       if (parameter && index >= 0 && !image.hidden) {
-        const [rows] = await Promise.all([anchors(paper, page), image.decode()]);
+        const load = parameter.parameter_id === 'passage'
+          ? global.GroupLibrary.anchors(paper.paper_id, page, parameter.evidence[index].quote)
+          : anchors(paper, page);
+        const [rows] = await Promise.all([load, image.decode()]);
         if (!current()) return;
         locations = rows.find(a => a.id === parameter.parameter_id && a.index === index)?.occurrences;
       }

@@ -18,6 +18,11 @@
       key: 'plot',
       label: '论文绘图',
       note: '提取绘图数据序列，按原表配对，缺值不补点。'
+    },
+    {
+      key: 'reading',
+      label: '文献研读',
+      note: '按原文提炼问题、证据与观点，可逐条带入课题组。'
     }
   ];
 
@@ -93,11 +98,34 @@
     promptBody.append(promptPre);
     promptDetails.append(promptSummary, promptBody);
 
-    container.append(fieldset, noteEl, promptDetails);
+    const subject = createEl('label', 'ai-subject', '研读视角');
+    const profile = createEl('select', 'select');
+    profile.id = 'ai-profile';
+    profile.append(new Option('自动建议', 'auto'), new Option('人文社科', 'humanities'), new Option('理工科', 'science'));
+    let suggested = 'humanities';
+    subject.hidden = true;
+    subject.append(profile);
+    profile.addEventListener('change', () => {
+      syncPrompt();
+      if (onChange) onChange(value());
+    });
+
+    // A local suggestion only. The researcher can always override an ambiguous title or excerpt.
+    function setContext(title, pages) {
+      if (current !== 'reading') return;
+      const text = title + ' ' + pages.slice(0, 4).map(entry => entry.text.slice(0, 3000)).join(' ');
+      const human = text.match(/詩|诗|译|譯|文學|文学|史料|史學|历史|檔案|档案|社會|社会|儒家|叙事|哲学|法制|研究史|文本|话语|访谈|制度|histori\w*|philosoph\w*|poetry|literar\w*|translation|fiction|narrative|confuc\w*|housing|interviews?/gi);
+      const lab = text.match(/测量|温度|材料|光谱|试剂|制备|装置|实验|电压|电流|浓度|误差|晶体|\b(?:nm|mm|kg|mV|MPa|GHz)\b|[°℃]|measurements?|laboratory|instruments?|spectr\w*|experiment\w*|temperature|gravim\w*|uncertaint\w*|satellite|radiation/gi);
+      suggested = (lab?.length || 0) > (human?.length || 0) ? 'science' : 'humanities';
+      profile.options[0].textContent = '自动建议 · ' + (suggested === 'science' ? '理工科' : '人文社科');
+      syncPrompt();
+    }
+
+    container.append(fieldset, subject, noteEl, promptDetails);
     root.replaceChildren(container);
 
     function syncPrompt() {
-      const text = promptMap[current];
+      const text = promptMap[value()];
       if (typeof text === 'string' && text.length > 0) {
         promptPre.textContent = text;
         promptDetails.hidden = false;
@@ -109,6 +137,7 @@
     }
 
     function syncView() {
+      subject.hidden = current !== 'reading';
       noteEl.textContent = MODE_MAP[current].note;
       syncPrompt();
     }
@@ -138,11 +167,12 @@
     }
 
     function value() {
-      return current;
+      return current === 'reading' ? (profile.value === 'auto' ? suggested : profile.value) : current;
     }
 
     function reset(next = DEFAULT_MODE) {
       current = next;
+      profile.value = 'auto';
       for (const mode of MODES) {
         inputs[mode.key].checked = mode.key === current;
       }
@@ -153,6 +183,7 @@
     function setDisabled(flag) {
       disabled = Boolean(flag);
       fieldset.disabled = disabled;
+      profile.disabled = disabled;
       for (const mode of MODES) {
         inputs[mode.key].disabled = disabled;
       }
@@ -162,13 +193,8 @@
     function setPrompts(prompts) {
       const nextMap = Object.create(null);
       if (prompts && typeof prompts === 'object') {
-        for (const mode of MODES) {
-          if (Object.prototype.hasOwnProperty.call(prompts, mode.key)) {
-            const text = prompts[mode.key];
-            if (typeof text === 'string' && text.trim().length > 0) {
-              nextMap[mode.key] = text;
-            }
-          }
+        for (const key of ['extract', 'prelab', 'plot', 'humanities', 'science']) {
+          if (typeof prompts[key] === 'string') nextMap[key] = prompts[key];
         }
       }
       promptMap = nextMap;
@@ -179,6 +205,7 @@
       value,
       reset,
       setDisabled,
+      setContext,
       setPrompts
     };
   }
