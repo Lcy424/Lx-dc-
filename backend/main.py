@@ -19,6 +19,8 @@ from . import (
     catalog,
     charts,
     experiment_tools,
+    group_local,
+    group_package,
     method_drafts,
     openalex,
     pmc,
@@ -136,6 +138,9 @@ def create_app(database: Path | None = None) -> FastAPI:
             # Allow room for the multipart envelope. Also check each file when reading it.
             limit = {
                 "/api/papers": MAX_PDF_BYTES,
+                "/_groups/preview": group_package.MAX_PACKAGE,
+                "/_groups/import": group_package.MAX_PACKAGE,
+                "/_groups/save": group_package.MAX_INDEX,
                 "/_measurements/photo": experiment_tools.MAX_PHOTO_BYTES,
             }.get(request.url.path, MAX_CSV_BYTES)
             if length and int(length) > limit + 65536:
@@ -149,13 +154,23 @@ def create_app(database: Path | None = None) -> FastAPI:
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
         if request.url.path.startswith(
-            ("/api/", "/_ai/", "/_library/", "/_charts/", "/_measurements/", "/_reviews/")
+            (
+                "/api/",
+                "/_ai/",
+                "/_groups/",
+                "/_library/",
+                "/_charts/",
+                "/_measurements/",
+                "/_reviews/",
+            )
         ):
             response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
+        if request.url.path.startswith("/_groups/"):
+            return JSONResponse({"detail": "请检查课题、文件和交接记录的格式。"}, 422)
         if request.url.path.startswith("/_ai/"):
             return JSONResponse({"detail": "请检查模型、页码和参数格式。"}, 422)
         if request.url.path.startswith("/_library/"):
@@ -408,6 +423,7 @@ def create_app(database: Path | None = None) -> FastAPI:
         return download(export_csv(item), f"{plot_id}-{item['data_origin']}.csv")
 
     app.include_router(ai_local.router(path))
+    app.include_router(group_local.router(path, importing))
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")
     return app
 

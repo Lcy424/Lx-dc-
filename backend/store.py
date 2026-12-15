@@ -117,14 +117,20 @@ def import_document(
         paper["year"] = year
     candidates = extract_candidates(key, pages)
     with transaction(path, write=True) as db:
-        inserted = db.execute(
-            "INSERT OR IGNORE INTO papers VALUES (?,?,?,?)",
-            (key, encode(paper), encode(pages), data),
-        )
-        if not inserted.rowcount:
-            return json.loads(one(db, "SELECT paper FROM papers WHERE id=?", key)), True
-        for item in candidates:
-            save_parameter(db, key, item)
+        return insert_document(db, data, paper, pages, candidates)
+
+
+def insert_document(db, data, paper, pages, candidates):
+    """Insert prepared data as part of the caller's transaction. Preserve any local record."""
+    key = paper["paper_id"]
+    inserted = db.execute(
+        "INSERT OR IGNORE INTO papers VALUES (?,?,?,?)",
+        (key, encode(paper), encode(pages), data),
+    )
+    if not inserted.rowcount:
+        return json.loads(one(db, "SELECT paper FROM papers WHERE id=?", key)), True
+    for item in candidates:
+        save_parameter(db, key, item)
     return paper, False
 
 
