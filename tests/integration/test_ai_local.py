@@ -416,7 +416,7 @@ METHOD = {
 def test_scenario_prompt_and_preview_are_read_only(client, paper, database, monkeypatch, purpose):
     before = database.read_bytes()
     prompts = client.get("/_ai/config").json()["prompts"]
-    assert set(prompts) == {"extract", "prelab", "plot"}
+    assert set(prompts) == {"extract", "prelab", "plot", "humanities", "science"}
     assert prompts[purpose] == ai_client.system_prompt(purpose)
 
     def simulated(provider, model, key, lines, **options):
@@ -536,3 +536,25 @@ def test_prelab_concurrent_edits_never_silently_replace(client, paper, monkeypat
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(add, [1, 2])) == [200, 409]
+
+
+@pytest.mark.parametrize("purpose,label", [("humanities", "作者观点"), ("science", "研究发现")])
+def test_reading_returns_notes_without_mutating_private_records(
+    client, paper, database, monkeypatch, purpose, label
+):
+    original = database.read_bytes()
+
+    def simulate(provider, model, key, lines, *, purpose):
+        assert lines[0] == [2, 1, FIRST]
+        assert all(row[0] == 2 for row in lines)
+        return {
+            "items": [{"kind": "claim", "page": 2, "first": 1, "last": 1, "point": "报告了功率。"}]
+        }
+
+    monkeypatch.setattr(ai_client, "extract", simulate)
+    result = client.post("/_ai/parse", json={**args(paper), "purpose": purpose}, headers=auth())
+    assert result.status_code == 200
+    data = result.json()
+    assert not data["items"] and data["passages"][0]["quote"] == FIRST
+    assert data["passages"][0]["label"] == label and not data["passages"][0]["broad"]
+    assert original == database.read_bytes()

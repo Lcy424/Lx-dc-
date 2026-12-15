@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from backend import methods
-from backend.ai_client import messages, prompts
+from backend.ai_client import messages
 from backend.ai_evidence import preview, source_lines
 from backend.ai_guide import organize
 from backend.literature import parse_pdf
@@ -104,7 +104,7 @@ def main():
     )
     parser.add_argument("--prefix", default="", help="Response file prefix before <id>.json")
     parser.add_argument("--requests", type=Path, help="Write prompts with excerpts here (private)")
-    parser.add_argument("--purpose", choices=prompts(), default="extract")
+    parser.add_argument("--purpose", choices=("extract", "prelab", "plot"), default="extract")
     parser.add_argument("--instruction", default="", help="Optional local extraction preferences")
     parser.add_argument("--report", type=Path, help="Save counts and checkpoint indexes as JSON")
     args = parser.parse_args()

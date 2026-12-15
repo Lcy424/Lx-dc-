@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai_client, ai_gateway, ai_outputs, method_drafts, methods, review_docx, store
+from . import ai_client, ai_gateway, ai_outputs, method_drafts, methods, reading, review_docx, store
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
 from .ai_guide import MAX_INSTRUCTION, organize
 from .local_request import require_local_json
@@ -30,7 +30,7 @@ class Parse(LocalRequest):
     end_page: int
     consent: bool
     instruction: str = Field(default="", max_length=MAX_INSTRUCTION)
-    purpose: Literal["extract", "prelab", "plot"] = "extract"
+    purpose: Literal["extract", "prelab", "plot", "humanities", "science"] = "extract"
 
 
 class Guide(BaseModel):
@@ -133,15 +133,17 @@ def router(path: Path) -> APIRouter:
             raise HTTPException(502, str(exc)) from None
         finally:
             running.release()
+        if body.purpose in reading.PROFILES:
+            content = reading.preview(pages, lines, result, body.purpose)
+        elif body.purpose == "prelab":
+            content = methods.preview(pages, body.start_page, body.end_page, result)
+        else:
+            content = preview(body.paper_id, pages, lines, parameters, result)
         response = {
             "paper_id": body.paper_id,
             "start_page": body.start_page,
             "end_page": body.end_page,
-            **(
-                methods.preview(pages, body.start_page, body.end_page, result)
-                if body.purpose == "prelab"
-                else preview(body.paper_id, pages, lines, parameters, result)
-            ),
+            **content,
         }
         if body.purpose == "plot":
             response["charts"] = ai_outputs.plot_options(pages, response["items"], parameters)

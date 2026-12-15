@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 
+from . import reading
 from .ai_gateway import Gateway, GatewayConnection
 
 MAX_CHARS = 48_000
@@ -90,6 +91,8 @@ label 用同一行可见的量名，无法确定写空字符串。约、大于�
 
 
 def system_prompt(purpose: str) -> str:
+    if purpose in reading.PROFILES:
+        return reading.PROFILES[purpose] + "\n" + reading.RULES
     if purpose not in _PURPOSES:
         raise ValueError("请选择支持的解析目的。")
     if purpose == "prelab":
@@ -101,7 +104,7 @@ SYSTEM = system_prompt("extract")
 
 
 def prompts() -> dict[str, str]:
-    return {purpose: system_prompt(purpose) for purpose in _PURPOSES}
+    return {purpose: system_prompt(purpose) for purpose in (*_PURPOSES, *reading.PROFILES)}
 
 
 class InferenceError(Exception):

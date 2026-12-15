@@ -8,7 +8,7 @@ from backend.ai_outputs import plot_options
 
 def test_purposes_are_bounded():
     values = prompts()
-    assert set(values) == {"extract", "prelab", "plot"}
+    assert set(values) == {"extract", "prelab", "plot", "humanities", "science"}
     assert values["extract"] == SYSTEM
     assert "留空" in values["prelab"] and "文献依据" in values["prelab"]
     assert "同组同行" in values["plot"] and "禁止插值" in values["plot"]
