@@ -752,6 +752,16 @@
 
       <div class="online-dialog-body">
         <form id="online-search-form" class="online-search-form" novalidate>
+          <label class="sr-only" for="online-source">检索来源</label>
+          <select id="online-source" class="select online-source-select" aria-label="检索来源">
+            <option value="all" selected>综合</option>
+            <option value="zh">中文开放</option>
+            <option value="openalex">OpenAlex</option>
+            <option value="doaj">DOAJ</option>
+            <option value="arxiv">arXiv</option>
+            <option value="pmc">PMC</option>
+            <option value="crossref">Crossref</option>
+          </select>
           <label class="sr-only" for="online-query">搜索词</label>
           <input
             type="search"
@@ -765,7 +775,7 @@
         </form>
 
         <p class="online-privacy-note">
-          搜索词会发给 PMC 和 Crossref。仅从 PMC 下载开放 PDF，不上传本地文献。
+          <span id="online-scope">综合检索会查询 PMC 和 Crossref，中文或 DOI 加查 OpenAlex。</span>不上传本地论文。
         </p>
 
         <div id="online-status" class="online-status" role="status" aria-live="polite" aria-atomic="true"></div>

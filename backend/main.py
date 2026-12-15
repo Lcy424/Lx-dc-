@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai_local, catalog, charts, pmc, store
+from . import ai_local, catalog, charts, openalex, pmc, sources, store
 from .demo import DEMO_CSV
 from .literature import MAX_PDF_BYTES, page_png
 from .local_request import require_local_json
@@ -31,10 +31,19 @@ class Input(BaseModel):
 
 class Search(Input):
     query: str = Field(min_length=1, max_length=240)
+    source: sources.Source = "all"
 
 
 class ImportPMC(Input):
     pmcid: str = Field(pattern=f"^{catalog.PMCID}$")
+
+
+class ImportOpenAlex(Input):
+    openalex_id: str = Field(pattern=f"^{openalex.WORK}$")
+
+
+class ImportArxiv(Input):
+    arxiv_id: str = Field(pattern=f"^{sources.ARXIV_ID}$")
 
 
 class ManualEvidence(Input):
@@ -121,7 +130,9 @@ def create_app(database: Path | None = None) -> FastAPI:
         if request.url.path.startswith("/_ai/"):
             return JSONResponse({"detail": "请检查模型、页码和参数格式。"}, 422)
         if request.url.path.startswith("/_library/"):
-            return JSONResponse({"detail": "请检查搜索词或 PMC 编号。"}, 422)
+            return JSONResponse(
+                {"detail": "请检查搜索词、来源或文献编号（PMC、OpenAlex、arXiv）。"}, 422
+            )
         field = exc.errors()[0]["loc"][-1]
         return JSONResponse({"detail": f"请检查必填项、类型和取值范围（{field}）。"}, 422)
 
@@ -153,16 +164,38 @@ def create_app(database: Path | None = None) -> FastAPI:
         if not searching.acquire(blocking=False):
             raise HTTPException(409, "上次检索仍在进行，请稍后重试。")
         try:
-            return catalog.search(body.query)
+            return sources.search(body.query, body.source)
         finally:
             searching.release()
 
     @app.post("/_library/import", include_in_schema=False)
-    def import_online(body: ImportPMC, request: Request):
+    def import_online(body: ImportPMC | ImportOpenAlex | ImportArxiv, request: Request):
         library_request(request)
         if not downloading.acquire(blocking=False):
             raise HTTPException(409, "已有下载正在进行，请稍后重试。")
         try:
+            if not isinstance(body, ImportPMC):
+                item = (
+                    openalex.by_id(body.openalex_id)
+                    if isinstance(body, ImportOpenAlex)
+                    else sources.arxiv_by_id(body.arxiv_id)
+                )
+                paper, existing = store.import_document(
+                    path,
+                    item.fetch(),
+                    item.identifier,
+                    title=item.entry.title,
+                    authors=item.entry.authors,
+                    year=int(item.entry.year) if item.entry.year else None,
+                    check_front_page=item.verify,
+                )
+                return {
+                    "paper": paper,
+                    "already_present": existing,
+                    item.source.lower() + "_id": item.identifier,
+                    "version": item.version,
+                    "license": item.license,
+                }
             doc = pmc.download(body.pmcid)
             paper, existing = store.import_document(
                 path, doc.pdf, body.pmcid, title=doc.title, authors=doc.authors, year=doc.year

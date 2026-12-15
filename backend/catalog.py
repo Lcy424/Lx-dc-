@@ -23,7 +23,7 @@ def clean_text(value, size=500):
     return re.sub(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", "\ufffd", text)
 
 
-def _doi(value):
+def parse_doi(value):
     if not isinstance(value, str) or not value.isprintable() or not _DOI.fullmatch(value):
         return ""
     if any(part in (".", "..", "") for part in value.split("/")):
@@ -99,7 +99,7 @@ def summaries(ids: list[str], *, available: bool) -> list[Entry]:
                 [n for n in authors if n],
                 year if re.fullmatch("[0-9]{4}", year) else "",
                 clean_text(item.get("fulljournalname") or item.get("source"), 160),
-                _doi(identifiers.get("doi")),
+                parse_doi(identifiers.get("doi")),
                 pmcid,
                 available,
             )
@@ -170,7 +170,7 @@ def _crossref(query: str, doi: str):
     for item in items[:_LIMIT]:
         if not isinstance(item, dict):
             continue
-        identifier = _doi(item.get("DOI"))
+        identifier = parse_doi(item.get("DOI"))
         title = clean_text(_first(item.get("title")))
         if not title or not identifier or (doi and doi != identifier):
             continue
@@ -216,10 +216,10 @@ def _cjk_titles(query: str):
     return records, failed
 
 
-def search(query: str) -> dict:
+def parse_query(query: str) -> tuple[str, str, str]:
     query = " ".join(query.split())
     stripped = re.sub(r"^(?:doi:\s*|https?://(?:dx\.)?doi\.org/)", "", query, flags=re.IGNORECASE)
-    doi = _doi(stripped)
+    doi = parse_doi(stripped)
     pmcid = query.upper() if re.fullmatch(PMCID, query.upper()) else ""
     if not doi and (
         stripped != query or "://" in query or query.startswith("10.") and "/" in query
@@ -230,10 +230,19 @@ def search(query: str) -> dict:
         if not query:
             raise ValueError("请填写标题、关键词、DOI 或 PMC 编号。")
 
+    return query, doi, pmcid
+
+
+def search(query: str, *, source: str = "all") -> dict:
+    query, doi, pmcid = parse_query(query)
     entries = []
     failed = []
-    if pmcid:
+    if source == "crossref":
+        entries = [] if pmcid else _crossref(query, doi)
+    elif pmcid:
         entries = _pmc("", [], pmcid)
+    elif source == "pmc":
+        entries = _pmc(query, [doi] if doi else [])
     elif not doi and _CJK.search(query):
         entries, failed = _cjk_titles(query)
     else:
@@ -242,11 +251,11 @@ def search(query: str) -> dict:
                 "PMC": pool.submit(_pmc, query, [doi] if doi else []),
                 "Crossref": pool.submit(_crossref, query, doi),
             }
-            for source, future in sources.items():
+            for provider, future in sources.items():
                 try:
                     entries.extend(future.result())
                 except OnlineError:
-                    failed.append(source)
+                    failed.append(provider)
         if len(failed) == len(sources):
             raise OnlineError("在线检索暂不可用，请稍后重试。仍可导入本地 PDF。")
     unique = {}

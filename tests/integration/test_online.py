@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from reportlab.pdfgen.canvas import Canvas
 
-from backend import ai_client, catalog, online_http, pmc, store
+from backend import ai_client, catalog, online_http, openalex, pmc, sources, store
 from backend.main import create_app
 
 URL = "http://127.0.0.1"
@@ -72,6 +72,13 @@ def test_only_explicit_same_origin_json_without_credentials(
         (SEARCH, {"query": "x" * 241}),
         (SEARCH, {"query": 1}),
         (SEARCH, {"query": "testing", "paper_id": "private"}),
+        (SEARCH, {"query": "testing", "source": "other"}),
+        (IMPORT, {"pmcid": "PMC42", "openalex_id": "W42"}),
+        (IMPORT, {"arxiv_id": "1706.03762", "openalex_id": "W42"}),
+        (IMPORT, {"openalex_id": "W0"}),
+        (IMPORT, {"openalex_id": "W42", "url": "https://external.example/"}),
+        (IMPORT, {"arxiv_id": "1706.03762/../pdf"}),
+        (IMPORT, {"arxiv_id": "https://external.example/"}),
         (IMPORT, {"pmcid": "PMC42/../file.pdf"}),
         (IMPORT, {"pmcid": "PMC0"}),
         (IMPORT, {"pmcid": "https://external.example/paper.pdf"}),
@@ -122,6 +129,34 @@ def test_import_review_reimport_and_original_bytes(client, document, monkeypatch
     assert client.post("/api/papers", files={"file": ("copy.pdf", document.pdf)}).json() == paper
     assert client.get(detail).json() == before and (workspace / "test.db").read_bytes() == old
     assert len(client.get("/api/papers").json()) == 2
+
+
+@pytest.mark.parametrize(("key", "value"), [("openalex_id", "W42"), ("arxiv_id", "2001.12345v1")])
+def test_full_text_requires_identity_even_when_already_imported(
+    key, value, client, workspace, monkeypatch, document
+):
+    source = "arXiv" if key == "arxiv_id" else "OpenAlex"
+    info = catalog.Entry("Wrong article", ["Example Author"], "2024", "", "")
+    item = openalex.Article(info, source, "", value)
+    monkeypatch.setattr(openalex, "by_id", lambda ident: item)
+    monkeypatch.setattr(sources, "arxiv_by_id", lambda ident: item)
+    monkeypatch.setattr(item, "fetch", lambda: document.pdf)
+    db = workspace / "test.db"
+    before = db.read_bytes()
+    payload = {key: value}
+    assert client.post(IMPORT, json=payload, headers=ORIGIN).status_code == 502
+    assert db.read_bytes() == before
+    info.title = "Simulated voltage was 40 mV."
+    data = client.post(IMPORT, json=payload, headers=ORIGIN).json()
+    assert data[key] == value and not data["already_present"]
+    paper = data["paper"]
+    assert paper["title"] == info.title and paper["authors"] == info.authors
+    assert client.get(paper["storage_ref"]).content == document.pdf
+    saved = db.read_bytes()
+    assert client.post(IMPORT, json=payload, headers=ORIGIN).json()["already_present"]
+    info.title = "Another article"
+    assert client.post(IMPORT, json=payload, headers=ORIGIN).status_code == 502
+    assert db.read_bytes() == saved
 
 
 def test_online_copy_never_overwrites_local_metadata(client, monkeypatch, document):

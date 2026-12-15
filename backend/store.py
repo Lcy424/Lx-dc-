@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -95,14 +96,19 @@ def import_document(
     title: str = "",
     authors: list[str] | None = None,
     year: int | None = None,
+    check_front_page: Callable[[str], None] | None = None,
 ) -> tuple[dict, bool]:
     """Return (paper, already_present). Only a new document can receive catalog metadata."""
     key = paper_key(data)
     with transaction(path) as db:
         existing = db.execute("SELECT paper FROM papers WHERE id=?", (key,)).fetchone()
+        if existing and check_front_page:
+            check_front_page(json.loads(one(db, "SELECT pages FROM papers WHERE id=?", key))[0])
     if existing:
         return json.loads(existing[0]), True
     paper, pages = parse_pdf(data, filename, is_demo=is_demo)
+    if check_front_page:
+        check_front_page(pages[0])
     if title:
         paper["title"] = title
     if authors:

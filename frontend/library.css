@@ -1,4 +1,4 @@
-/* Online Literature Search & One-Click PMC PDF Download */
+/* Online Literature Search & Open-Access PDF Download */
 .online-entry { padding: 0 14px 10px; }
 .online-search-btn { width: 100%; }
 
@@ -48,6 +48,7 @@
 }
 
 .online-search-form { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.online-source-select { width: auto; flex: 0 0 auto; max-width: 100%; }
 .online-search-form .input { flex: 1; min-width: 0; }
 .online-search-form .btn { flex-shrink: 0; }
 
@@ -99,11 +100,25 @@
 .online-result-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 3px 10px;
   font-size: 0.79rem;
   color: var(--ink-muted);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.online-source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  border: 1px solid var(--accent-primary-border);
+  white-space: nowrap;
 }
 
 .online-doi { font-family: var(--font-mono); font-size: 0.76rem; overflow-wrap: anywhere; }
@@ -123,6 +138,8 @@
 @media (max-width: 480px) {
   .online-dialog { width: calc(100vw - 16px); max-height: 90dvh; }
   .online-dialog-header, .online-dialog-body { padding-left: 11px; padding-right: 11px; }
-  .online-search-form { gap: 6px; }
+  .online-search-form { flex-wrap: wrap; gap: 6px; }
+  .online-source-select { flex: 1 0 100%; width: 100%; }
+  .online-search-form .input { flex: 1 1 0; }
   .online-result { padding: 9px 10px; }
 }

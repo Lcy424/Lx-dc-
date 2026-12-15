@@ -314,21 +314,21 @@
     validatePdfFile: validatePdfFile,
     validateCsvFile: validateCsvFile,
 
-    searchOnline: function (query, signal) {
+    searchOnline: function (query, signal, source) {
       return requestJson('/_library/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: query }),
+        body: JSON.stringify(source && source !== 'all' ? { query: query, source: source } : { query: query }),
         redirect: 'error',
         signal: signal
       });
     },
 
-    importOnline: function (pmcid) {
+    importOnline: function (identifier) {
       return requestJson('/_library/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pmcid: pmcid }),
+        body: JSON.stringify(typeof identifier === 'string' ? { pmcid: identifier } : identifier),
         redirect: 'error'
       });
     },

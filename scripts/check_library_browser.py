@@ -9,7 +9,7 @@ from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
 from reportlab.pdfgen.canvas import Canvas
 
-from backend import catalog, pmc
+from backend import catalog, openalex, pmc, sources
 from backend.online_http import OnlineError
 from scripts.check_browser import local_server
 
@@ -224,6 +224,35 @@ def exercise(page, url, folder):
             "repeat",
             "second",
         ]
+        # Source changes invalidate results but keep the term. Only the ID is
+        # sent back to the service even for a valid, downloadable record.
+        info = catalog.Entry(TITLE, AUTHORS, "2024", "Test", "10.1234/a")
+        item = openalex.Article(info, "OpenAlex", "https://openalex.org/W42", "W42", ("test", "/"))
+        row = item.display()
+        records = [row, dict(row, pmcid="PMC43"), dict(row, openalex_id="../bad", link="data:x")]
+        with (
+            patch.object(sources, "search", return_value={"results": records, "notice": ""}),
+            patch.object(openalex, "by_id", return_value=item),
+            patch.object(item, "fetch", return_value=document(TITLE).pdf),
+        ):
+            open_dialog()
+            loc("#online-source").select_option("zh")
+            submit("光谱")
+            expect(loc(".online-import")).to_have_count(1)
+            loc("#online-source").select_option("doaj")
+            expect(query).to_have_value("光谱")
+            expect(loc(".online-result")).to_have_count(0)
+            loc("#online-source").select_option("openalex")
+            submit("W42")
+            expect(loc(".online-ext-link")).to_have_count(2)
+            loc('[data-openalex-id="W42"]').click()
+            expect(loc("#online-dialog")).to_be_hidden()
+            expect(loc("#active-paper-title")).to_have_text(TITLE)
+            assert requests[-3:] == [
+                {"query": "光谱", "source": "zh"},
+                {"query": "W42", "source": "openalex"},
+                {"openalex_id": "W42"},
+            ]
         assert not errors, errors
 
 
