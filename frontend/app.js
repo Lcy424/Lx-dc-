@@ -275,6 +275,29 @@
     }
   }
 
+  // replaceState above does not fire hashchange. Pasted links and Back/Forward do.
+  function followPaperLink() {
+    var target = parseHashState();
+    if (!target.paper || !state.papers.some(function (p) { return p.paper_id === target.paper; })) return;
+    closeMobileSidebar();
+    closeLightbox();
+    var search = $('online-dialog');
+    if (search && search.open) search.close();
+
+    var current = getCurrentPaper();
+    if (state.isLoadingDetail || !current || current.paper_id !== target.paper) {
+      selectPaper(target.paper, { initialHash: target });
+      return;
+    }
+    // A link within the same paper should keep the reader's unsaved form fields.
+    var plot = findPlotById(target.plot);
+    var run = findRunById(target.run) || (plot && findRunById(plot.experiment_id));
+    if (run) selectRunContext(run.experiment_id, { plotId: target.plot });
+    if (target.page) jumpToPage(target.page);
+    if (target.view === 'compare') openCompareView(target.section);
+    else openEvidencePanel(target.panel);
+  }
+
   // =========================================================================
   // Data Derivation & Context Helpers
   // =========================================================================
@@ -482,10 +505,9 @@
     setGlobalError('', '');
     renderPaperList();
 
-    var hashState = preferHash ? parseHashState() : null;
-
     try {
       var list = await API.listPapers();
+      var hashState = preferHash ? parseHashState() : null;
       state.papers = Array.isArray(list) ? list : [];
       state.isLoadingPapers = false;
       renderPaperList();
@@ -519,12 +541,6 @@
         targetPaperId = demo ? demo.paper_id : state.papers[0].paper_id;
       }
 
-      if (hashState) {
-        state.viewMode = hashState.view;
-        state.evidencePanel = hashState.panel;
-        state.compareSection = hashState.section;
-      }
-
       await selectPaper(targetPaperId, {
         preserveSelection: false,
         initialHash: hashState
@@ -539,6 +555,11 @@
 
   async function selectPaper(paperId, options) {
     var opts = options || {};
+    if (opts.initialHash) {
+      state.viewMode = opts.initialHash.view;
+      state.evidencePanel = opts.initialHash.panel;
+      state.compareSection = opts.initialHash.section;
+    }
     var isSamePaper = state.activePaperId !== null && String(state.activePaperId) === String(paperId);
     if (!isSamePaper) {
       clearStagedCsv(true);
@@ -3373,6 +3394,7 @@
   function boot() {
     cacheDom();
     bindEvents();
+    global.addEventListener('hashchange', followPaperLink);
     initAiBridge();
     if (global.Paper2LabLibrary) global.Paper2LabLibrary.init(showImportedPaper, showToast);
     loadPapersAndInit(true);

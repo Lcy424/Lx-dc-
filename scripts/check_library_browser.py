@@ -188,6 +188,28 @@ def exercise(page, url, folder):
         expect(loc("#page-select")).to_have_value("2")
         expect(loc("#active-paper-title")).to_have_text(TITLE)
         assert page.url == selected
+
+        # Opening saved library links in the current tab only changes the fragment.
+        papers = page.request.get(url + "/api/papers").json()
+        other = next(p for p in papers if p["title"] == "Simulated second paper")
+        second = url + "/#paper=" + other["paper_id"] + "&page=1&view=evidence&tab=params"
+        page.goto(second)
+        expect(loc("#active-paper-title")).to_have_text(other["title"])
+        expect(loc("#page-select")).to_have_value("1")
+        page.go_back()
+        expect(loc("#active-paper-title")).to_have_text(TITLE)
+        expect(loc("#page-select")).to_have_value("2")
+        expect(loc("#count-param-verified")).to_have_text("1")
+        page.go_forward()
+        expect(loc("#active-paper-title")).to_have_text(other["title"])
+        page.goto(second.replace("tab=params", "tab=run"))
+        loc("#run-target-figure").fill("Simulated draft")
+        page.goto(page.url.replace("page=1", "page=2"))
+        expect(loc("#page-select")).to_have_value("2")
+        expect(loc("#run-target-figure")).to_have_value("Simulated draft")
+        page.goto(url + "/#workspace-main")
+        expect(loc("#run-target-figure")).to_have_value("Simulated draft")
+
         if narrow:
             loc("#btn-toggle-sidebar").click()
         loc("#paper-search-input").fill(AUTHORS[-1])
