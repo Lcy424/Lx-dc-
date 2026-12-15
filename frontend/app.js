@@ -46,7 +46,7 @@
     stagedCsv: null, // { paperId, runId, file, filename, size, source: 'local'|'demo'|'bound', boundRunId, preview }
     csvLoadingMode: null, // null | 'local' | 'demo' | 'bound'
     isCreatingPlot: false,
-    chartMode: 'line-scatter',
+    chartMode: null,
     chartShowGrid: true,
     chartHandle: null,
 
@@ -1795,6 +1795,7 @@
       dom.plotYSelect.disabled = true;
       dom.btnSwapXy.disabled = true;
       dom.btnCreatePlot.disabled = true;
+      dom.btnSeries.disabled = true;
       dom.btnCreatePlot.textContent = state.isCreatingPlot ? '绘图中…' : '生成图表';
       return;
     }
@@ -1892,6 +1893,7 @@
     }
 
     dom.btnCreatePlot.disabled = controlsDisabled;
+    dom.btnSeries.disabled = controlsDisabled || columns.filter(function (c) { return c !== 'data_origin'; }).length < 2;
     dom.btnCreatePlot.textContent = state.isCreatingPlot ? '绘图中…' : '生成图表';
   }
 
@@ -1929,6 +1931,11 @@
       };
       setInlineError(dom.csvErrorBanner, '');
       renderCompareBuilder();
+      var saved = sourceTag === 'bound' && findPlotById(state.selectedPlotId);
+      if (saved && String(saved.experiment_id) === String(targetRunId)) {
+        dom.plotXSelect.value = saved.plot_config.x;
+        dom.plotYSelect.value = saved.plot_config.y;
+      }
 
       if (!silent) {
         if (sourceTag === 'demo') showToast('已载入模拟 CSV', 'success');
@@ -2040,8 +2047,47 @@
     }
   }
 
-  async function handleCreatePlotSubmit(evt) {
-    evt.preventDefault();
+  function openSeriesForm() {
+    var run = findRunById(state.selectedRunId);
+    var staged = state.stagedCsv;
+    if (!run || !staged || !isStagedCsvMatching(state.activePaperId, run.experiment_id)) return;
+    var current = findPlotById(state.selectedPlotId);
+    var chart = current && current.experiment_id === run.experiment_id && current.plot_config.chart;
+    var saved = getPlots().filter(function (p) {
+      var config = p.plot_config.chart;
+      return p.data_origin === run.data_origin && p.experiment_id !== run.experiment_id &&
+        (!config || config.series.length === 1);
+    }).map(function (p) {
+      var cfg = p.plot_config;
+      var source = findRunById(p.experiment_id);
+      return {
+        plot_id: p.plot_id, x: cfg.x, y: cfg.y,
+        title: source.target_figure + ' · ' + cfg.y + ' / ' + cfg.x + ' · ' + p.plot_id.slice(-6)
+      };
+    });
+    var initial = chart && staged.source === 'bound' ? {
+      axes: chart.axes,
+      series: chart.series.map(function (s) {
+        var data = s.plot_id ? { plot_id: s.plot_id } : { x: s.x, y: s.y };
+        return Object.assign(data, { side: s.side, label: s.label });
+      })
+    } : null;
+    var columns = staged.preview.columns.filter(function (c) { return c !== 'data_origin'; });
+    var x = columns.includes(dom.plotXSelect.value) ? dom.plotXSelect.value : columns[0];
+    var y = dom.plotYSelect.value;
+    global.Paper2LabSeriesForm.open({
+      columns: columns, x: x, y: columns.includes(y) && y !== x ? y : columns.find(c => c !== x),
+      saved: saved, initial: initial,
+      onSave: function (config) {
+        if (state.stagedCsv !== staged || state.selectedRunId !== run.experiment_id || state.csvLoadingMode) {
+          throw new Error('实验记录或 CSV 已切换，请重新打开组合绘图。');
+        }
+        return createPlot(config);
+      }
+    });
+  }
+
+  async function createPlot(config) {
     setInlineError(dom.plotFormError, '');
     if (state.isCreatingPlot) return;
 
@@ -2055,9 +2101,10 @@
       renderCompareBuilder();
       return;
     }
-    var xCol = dom.plotXSelect.value;
-    var yCol = dom.plotYSelect.value;
+    var xCol = config ? config.series[0].x : dom.plotXSelect.value;
+    var yCol = config ? config.series[0].y : dom.plotYSelect.value;
     if (!xCol || !yCol || xCol === yCol) {
+      if (config) throw new Error('X 轴和 Y 轴须选择两个不同的数值列。');
       setInlineError(dom.plotFormError, 'X 轴和 Y 轴须选择两个不同的数值列。');
       return;
     }
@@ -2072,7 +2119,7 @@
     renderCompareBuilder();
 
     try {
-      var plot = await API.createPlot(submitRunId, submitFile, xCol, yCol);
+      var plot = await API.createPlot(submitRunId, submitFile, xCol, yCol, config);
       showToast('图表已生成', 'success');
 
       var stillSameFile = state.stagedCsv === submittedStaged &&
@@ -2103,6 +2150,10 @@
       }
     } catch (err) {
       state.isCreatingPlot = false;
+      if (config) {
+        renderCompareBuilder();
+        throw err;
+      }
       if (String(state.activePaperId || '') === submitPaperId && String(state.selectedRunId || '') === submitRunId) {
         setInlineError(dom.plotFormError, err.message || '绘图失败。');
       }
@@ -2117,6 +2168,36 @@
   // =========================================================================
   // VIEW 2B: Side-by-Side Comparison Stage
   // =========================================================================
+
+  function curveCount(plot) {
+    var chart = plot.plot_config.chart;
+    return chart ? chart.series.reduce((sum, line) => sum + (line.points || plot.points).length, 0) : plot.points.length;
+  }
+
+  function renderCurveSources(plot) {
+    var chart = plot.plot_config.chart;
+    dom.chartSources.hidden = !chart;
+    clearEl(dom.chartSourceList);
+    if (!chart) return;
+    chart.series.forEach(function (line) {
+      var run = findRunById(line.experiment_id);
+      var description = line.label + ' · ' + (line.side === 'right' ? '右轴' : '左轴') +
+        ' · ' + (line.points || plot.points).length + ' 点 · ' + line.x + ' / ' + line.y;
+      var row = createEl('div', { className: 'chart-source-row' }, [
+        createEl('span', { text: description }),
+        createSafeLink('原始 CSV', line.data_ref, { download: true, className: 'link-btn' })
+      ]);
+      if (run) row.appendChild(createEl('button', {
+        type: 'button', className: 'link-btn', text: run.target_figure + ' · 记录',
+        title: run.experiment_id,
+        onClick: function () {
+          selectRunContext(run.experiment_id, { plotId: line.plot_id || plot.plot_id });
+          openCompareView('trace');
+        }
+      }));
+      dom.chartSourceList.appendChild(row);
+    });
+  }
 
   function renderComparisonStage() {
     var plots = getPlots();
@@ -2150,12 +2231,10 @@
     for (var i = 0; i < plots.length; i++) {
       var p = plots[i];
       var om = API.getOriginMeta(p.data_origin);
-      var xCol = (p.plot_config && p.plot_config.x) || 'X';
-      var yCol = (p.plot_config && p.plot_config.y) || 'Y';
       var pRun = findRunById(p.experiment_id);
       var figTag = pRun && pRun.target_figure ? (pRun.target_figure + ' · ') : '';
       dom.plotHistorySelect.appendChild(createEl('option', {
-        text: figTag + yCol + ' 随 ' + xCol + ' 变化 · ' + om.label,
+        text: figTag + global.Paper2LabCurves.title(p) + ' · ' + om.label,
         attrs: { value: String(p.plot_id), title: String(p.plot_id) }
       }));
     }
@@ -2201,19 +2280,20 @@
     }
 
     // Right: Native SVG Plot Card
-    var xName = (activePlot.plot_config && activePlot.plot_config.x) || 'X';
-    var yName = (activePlot.plot_config && activePlot.plot_config.y) || 'Y';
-    dom.comparePlotHeading.textContent = yName + ' 随 ' + xName + ' 变化';
+    dom.comparePlotHeading.textContent = global.Paper2LabCurves.title(activePlot);
+    renderCurveSources(activePlot);
 
+    var dense = activePlot.plot_config.chart && curveCount(activePlot) > 500;
+    var mode = state.chartMode || (dense ? 'line' : 'line-scatter');
     var chartModeBtns = document.querySelectorAll('[data-chart-mode]');
     for (var m = 0; m < chartModeBtns.length; m++) {
-      chartModeBtns[m].classList.toggle('is-active', chartModeBtns[m].getAttribute('data-chart-mode') === state.chartMode);
+      chartModeBtns[m].classList.toggle('is-active', chartModeBtns[m].getAttribute('data-chart-mode') === mode);
     }
     dom.toggleChartGrid.checked = state.chartShowGrid;
     dom.chartPointReadout.textContent = '悬停图表查看坐标';
 
     state.chartHandle = PlotEngine.renderPlot(dom.svgPlotMount, activePlot, {
-      mode: state.chartMode,
+      mode: mode,
       showGrid: state.chartShowGrid,
       figureLabel: cleanFigName + (sourcePageNum ? (' 第' + sourcePageNum + '页') : ''),
       onInspect: function (pt) {
@@ -2222,6 +2302,7 @@
           return;
         }
         dom.chartPointReadout.textContent =
+          (pt.series ? pt.series + (pt.side === 'right' ? ' · 右轴 ' : ' · 左轴 ') : '') +
           '#' + pt.rowIndex + ' · ' +
           pt.xLabel + ' = ' + PlotEngine.formatExact(pt.x) + ' · ' +
           pt.yLabel + ' = ' + PlotEngine.formatExact(pt.y);
@@ -2229,6 +2310,9 @@
     });
 
     clearEl(dom.chartStatsStrip);
+    if (activePlot.plot_config.chart) {
+      dom.chartStatsStrip.textContent = activePlot.plot_config.chart.series.length + ' 条曲线 · ' + curveCount(activePlot) + ' 点';
+    }
     var st = state.chartHandle ? state.chartHandle.stats : null;
     if (st) {
       dom.chartStatsStrip.appendChild(createEl('span', { text: st.count + ' 点' }));
@@ -2243,6 +2327,8 @@
       }));
     }
 
+    dom.exportPlotCsvLink.textContent = activePlot.plot_config.chart ? '全部曲线 CSV' : '选列 CSV';
+    dom.exportRawCsvLink.textContent = activePlot.plot_config.chart ? '主曲线原始 CSV' : '原始 CSV';
     configureExportLink(dom.exportPlotCsvLink, activePlot.csv_url, sanitizeFilename(activePlot.plot_id + '_xy.csv', 'plot_xy.csv'));
     configureExportLink(dom.exportRawCsvLink, activePlot.data_ref, sanitizeFilename(activePlot.experiment_id + '_raw.csv', 'raw_data.csv'));
     configureExportLink(dom.exportPaperPdfLink, paper ? paper.storage_ref : '', sanitizeFilename((paper ? paper.paper_id : 'paper') + '.pdf', 'paper.pdf'));
@@ -2427,13 +2513,11 @@
       for (var k = 0; k < linkedPlots.length; k++) {
         (function (pl) {
           var isSel = String(pl.plot_id) === String(state.selectedPlotId);
-          var xName = (pl.plot_config && pl.plot_config.x) || 'X';
-          var yName = (pl.plot_config && pl.plot_config.y) || 'Y';
           chipRow.appendChild(createEl('button', {
             type: 'button',
             className: 'btn btn-xs ' + (isSel ? 'btn-primary' : 'btn-secondary'),
             title: '图表编号：' + String(pl.plot_id || ''),
-            text: yName + ' 随 ' + xName + ' 变化（' + (Array.isArray(pl.points) ? pl.points.length : 0) + ' 点）',
+            text: global.Paper2LabCurves.title(pl) + '（' + curveCount(pl) + ' 点）',
             onClick: function () {
               state.selectedPlotId = String(pl.plot_id);
               state.compareSection = 'plot';
@@ -2525,13 +2609,16 @@
     var activeRun = activePlot ? findRunById(activePlot.experiment_id) : findRunById(state.selectedRunId);
     var paramMap = getParameterMap();
 
-    var linkedParameters = [];
-    if (activeRun && Array.isArray(activeRun.parameters)) {
-      for (var i = 0; i < activeRun.parameters.length; i++) {
-        var pObj = paramMap[String(activeRun.parameters[i])];
-        if (pObj) linkedParameters.push(pObj);
-      }
-    }
+    var chart = activePlot && activePlot.plot_config.chart;
+    var linkedRuns = new Map();
+    if (activeRun) linkedRuns.set(activeRun.experiment_id, activeRun);
+    if (chart) chart.series.forEach(function (line) {
+      var run = findRunById(line.experiment_id);
+      if (run) linkedRuns.set(line.experiment_id, run);
+    });
+    var experiments = Array.from(linkedRuns.values());
+    var ids = new Set(experiments.flatMap(run => run.parameters || []));
+    var linkedParameters = Array.from(ids, id => paramMap[String(id)]).filter(Boolean);
 
     return {
       schema_version: '1.0',
@@ -2544,6 +2631,7 @@
         : '由研迹 Paper2Lab 本地服务导出。',
       paper: paper || null,
       experiment_run: activeRun || null,
+      curve_experiments: chart ? experiments : undefined,
       verified_parameters: linkedParameters,
       active_plot: activePlot || null
     };
@@ -2622,10 +2710,27 @@
     if (plot) {
       var pom = API.getOriginMeta(plot.data_origin);
       lines.push('## 图表');
-      lines.push('- 坐标：' + (plot.plot_config ? (plot.plot_config.y + ' 随 ' + plot.plot_config.x + ' 变化') : ''));
+      lines.push('- ' + global.Paper2LabCurves.title(plot));
       lines.push('- 来源：' + pom.label + '（`' + pom.code + '`）');
-      lines.push('- 点数：' + (Array.isArray(plot.points) ? plot.points.length : 0));
+      lines.push('- 点数：' + curveCount(plot));
       lines.push('- 编号：`' + plot.plot_id + '`');
+      var chart = plot.plot_config.chart;
+      if (chart) {
+        ['x', 'left', 'right'].forEach(function (axis) {
+          if (axis !== 'x' && !chart.series.some(s => s.side === axis)) return;
+          lines.push('- ' + ({ x: 'X 轴', left: '左轴', right: '右轴' })[axis] + ' · ' +
+            global.Paper2LabCurves.labelFor(chart, axis));
+        });
+        chart.series.forEach(function (s) {
+          lines.push('- ' + s.label + ' · ' + (s.side === 'left' ? '左轴' : '右轴') + ' · ' +
+            s.x + ' / ' + s.y + ' · ' + (s.points || plot.points).length + ' 点 · `' +
+            s.experiment_id + '` · `' + (s.plot_id || plot.plot_id) + '` · `' + s.data_ref + '`');
+        });
+        bundle.curve_experiments.forEach(function (record) {
+          lines.push('- `' + record.experiment_id + '` · ' + record.target_figure + ' · 第 ' + record.source_page +
+            ' 页 · 参数 ' + record.parameters.join('、'));
+        });
+      }
       lines.push('');
     }
 
@@ -2773,6 +2878,12 @@
 
   function openLightbox(imageUrl, subtitle, triggerEl) {
     if (!API.isSafeUrl(imageUrl)) return;
+    showLightbox(imageUrl, subtitle, triggerEl, '论文原页');
+  }
+
+  function showLightbox(imageUrl, subtitle, triggerEl, title) {
+    $('lightbox-title').textContent = title;
+    dom.lightboxImg.alt = title + '大图';
     state.lightboxTriggerEl = triggerEl || document.activeElement;
     state.lightboxZoom = 100;
     dom.lightboxImg.src = imageUrl;
@@ -2780,12 +2891,18 @@
     dom.lightboxSubtitle.textContent = subtitle || '';
     dom.lightboxZoomLabel.textContent = '100%';
     dom.lightboxModal.hidden = false;
+    $('lightbox-body').scrollTo(0, 0);
     dom.btnCloseLightbox.focus();
   }
 
   function closeLightbox() {
     if (dom.lightboxModal.hidden) return;
     dom.lightboxModal.hidden = true;
+    if (state.chartPreviewUrl) {
+      dom.lightboxImg.removeAttribute('src');
+      URL.revokeObjectURL(state.chartPreviewUrl);
+      state.chartPreviewUrl = null;
+    }
     if (state.lightboxTriggerEl && typeof state.lightboxTriggerEl.focus === 'function') {
       state.lightboxTriggerEl.focus();
     }
@@ -2977,6 +3094,9 @@
       plotYSelect: $('plot-y-select'),
       btnSwapXy: $('btn-swap-xy'),
       btnCreatePlot: $('btn-create-plot'),
+      btnSeries: $('btn-series'),
+      chartSources: $('chart-sources'),
+      chartSourceList: $('chart-source-list'),
       plotFormError: $('plot-form-error'),
 
       comparisonSection: $('comparison-section'),
@@ -3223,7 +3343,8 @@
       dom.plotXSelect.value = dom.plotYSelect.value;
       dom.plotYSelect.value = xVal;
     });
-    dom.createPlotForm.addEventListener('submit', handleCreatePlotSubmit);
+    dom.createPlotForm.addEventListener('submit', function (evt) { evt.preventDefault(); createPlot(); });
+    dom.btnSeries.addEventListener('click', openSeriesForm);
 
     // Historical plot switcher
     dom.plotHistorySelect.addEventListener('change', function () {
@@ -3290,6 +3411,13 @@
     dom.btnExportJson.addEventListener('click', handleExportJson);
     dom.btnExportMd.addEventListener('click', handleExportMarkdown);
 
+    $('btn-zoom-chart').addEventListener('click', function (evt) {
+      if (!state.chartHandle || !state.chartHandle.svg) return;
+      var svg = PlotEngine.serializeSvg(state.chartHandle.svg);
+      state.chartPreviewUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      showLightbox(state.chartPreviewUrl, dom.comparePlotHeading.textContent, evt.currentTarget, '实验图表');
+    });
+
     // Lightbox & Escape
     dom.btnLightboxZoomOut.addEventListener('click', function () { updateLightboxZoom(state.lightboxZoom - 25); });
     dom.btnLightboxZoomIn.addEventListener('click', function () { updateLightboxZoom(state.lightboxZoom + 25); });
@@ -3311,7 +3439,7 @@
 
     document.addEventListener('keydown', function (evt) {
       if (evt.key === 'Escape') {
-        if (document.querySelector('#online-dialog[open]')) return;
+        if (document.querySelector('dialog[open]')) return;
         if (!dom.lightboxModal.hidden) closeLightbox();
         else if (dom.librarySidebar.classList.contains('is-open')) closeMobileSidebar();
       }

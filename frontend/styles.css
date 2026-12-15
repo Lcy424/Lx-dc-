@@ -1781,7 +1781,14 @@ body {
 
 .plot-submit-wrap {
   display: flex;
+  gap: 6px;
 }
+
+.chart-sources { padding: 9px 14px; font-size: .84rem; border-top: 1px solid var(--border-subtle); }
+.chart-sources summary { color: var(--accent-primary); cursor: pointer; }
+.chart-source-row { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.chart-source-row span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.chart-source-row a { white-space: nowrap; }
 
 /* Comparison Stage */
 .comparison-content {
@@ -2183,11 +2190,13 @@ body {
   background: #dedad0;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .lightbox-img {
   display: block;
+  flex: none;
+  margin-inline: auto;
   width: 100%;
   max-width: none;
   height: auto;

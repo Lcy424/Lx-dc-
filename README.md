@@ -25,6 +25,12 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 4. 载入模拟 CSV，检查 11 行数据，选择 `illuminance_lx` 与 `voltage_mV` 绘图。左右对照参考页和本次曲线，导出 CSV 查看 `data_origin`。
 5. 刷新后从记录回查图表、数据和原文。已用于记录的参数不能撤销核验，换用另一份 CSV 需要新建记录。
 
+## 组合绘图
+
+在「绘图」中预览 CSV，点「组合绘图」。第一条曲线使用左轴。添加曲线后，可以换用其他列或同篇论文、同一来源类别的已存单曲线。填写图例和带单位的轴名，按需指定右轴。X、左 Y 和右 Y 都可选对数刻度，数据必须严格为正。保存会生成一张新图。
+
+可放大图表，或聚焦绘图区域后用方向键逐点读数。「全部曲线 CSV」按曲线编号逐行导出，「各曲线与原始数据」可回查每个文件。详见[组合绘图说明](docs/contracts/chart-preview.md)。
+
 ## 联网找论文
 
 1. 在文献库点击 **联网找论文**。输入标题、关键词、DOI 或 PMC 编号，按回车搜索。可用 `10.1038/s41467-020-15016-2` 试查[这篇公开论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC7055291/)。
@@ -64,6 +70,7 @@ uv run --locked ruff format --check backend tests scripts
 uv run --locked --group browser python -m scripts.check_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_ai_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_library_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_charts_browser --channel chrome
 ```
 
 使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。AI 和联网检索脚本使用自建 PDF 与模拟服务，无需真实密钥，也不访问外部文献库。

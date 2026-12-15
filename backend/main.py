@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai_local, catalog, pmc, store
+from . import ai_local, catalog, charts, pmc, store
 from .demo import DEMO_CSV
 from .literature import MAX_PDF_BYTES, page_png
 from .local_request import require_local_json
@@ -112,7 +112,7 @@ def create_app(database: Path | None = None) -> FastAPI:
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
-        if request.url.path.startswith(("/api/", "/_ai/", "/_library/")):
+        if request.url.path.startswith(("/api/", "/_ai/", "/_library/", "/_charts/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -241,6 +241,21 @@ def create_app(database: Path | None = None) -> FastAPI:
         table = parse_csv(raw)
         with store.transaction(path, write=True) as db:
             return store.create_plot(db, run_id, raw, table, x, y)
+
+    @app.post("/_charts/{run_id}", include_in_schema=False)
+    def chart(
+        run_id: str,
+        request: Request,
+        file: UploadFile,
+        config: Annotated[str, Form(max_length=16384)],
+    ):
+        if request.headers.getlist("origin") != [str(request.base_url).rstrip("/")]:
+            raise HTTPException(403, "请从本机工作台创建图表。")
+        spec = charts.Chart.parse(config)
+        raw = read_file(file, MAX_CSV_BYTES)
+        table = parse_csv(raw)
+        with store.transaction(path, write=True) as db:
+            return store.create_chart(db, run_id, raw, table, spec)
 
     @app.get("/api/runs/{run_id}/data.csv")
     def raw_data(run_id: str):

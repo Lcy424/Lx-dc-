@@ -243,6 +243,13 @@
 
   function renderPlot(mountEl, plot, options) {
     mountEl.textContent = '';
+    if (plot && plot.plot_config && plot.plot_config.chart) {
+      return global.Paper2LabCurves.render(mountEl, plot, options || {}, {
+        createSvgEl: createSvgEl,
+        stamp: getOriginStampStyle(plot.data_origin),
+        colors: global.Paper2LabSeriesForm.colors
+      });
+    }
 
     var opts = options || {};
     var mode = opts.mode || 'line-scatter';
@@ -805,13 +812,15 @@
         try {
           var scale = 2;
           var canvas = document.createElement('canvas');
-          canvas.width = VIEW_W * scale;
-          canvas.height = VIEW_H * scale;
+          var width = svgEl.viewBox.baseVal.width || VIEW_W;
+          var height = svgEl.viewBox.baseVal.height || VIEW_H;
+          canvas.width = width * scale;
+          canvas.height = height * scale;
           var ctx = canvas.getContext('2d');
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.scale(scale, scale);
-          ctx.drawImage(img, 0, 0, VIEW_W, VIEW_H);
+          ctx.drawImage(img, 0, 0, width, height);
           URL.revokeObjectURL(url);
 
           if (canvas.toBlob) {

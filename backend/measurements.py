@@ -81,6 +81,44 @@ def export_csv(plot: dict) -> bytes:
     output = StringIO(newline="")
     writer = csv.writer(output)
     config = plot["plot_config"]
+    if chart := config.get("chart"):
+        _write_curves(writer, plot, chart)
+        return output.getvalue().encode("utf-8-sig")
     writer.writerow([config["x"], config["y"], "data_origin"])
     writer.writerows((x, y, plot["data_origin"]) for x, y in plot["points"])
     return output.getvalue().encode("utf-8-sig")
+
+
+def _write_curves(writer, plot, chart):
+    # Long form keeps independent sample grids and unequal lengths intact.
+    writer.writerow(
+        [
+            "series",
+            "label",
+            "y_axis",
+            "x_column",
+            "y_column",
+            "x",
+            "y",
+            "x_scale",
+            "y_scale",
+            "experiment_id",
+            "source_plot_id",
+            "data_origin",
+        ]
+    )
+    axes = chart["axes"]
+    for index, line in enumerate(chart["series"], 1):
+        label = line["label"]
+        if label.lstrip().startswith(("=", "+", "-", "@")):
+            label = "'" + label
+        before = (index, label, line["side"], line["x"], line["y"])
+        after = (
+            axes["x"]["scale"],
+            axes[line["side"]]["scale"],
+            line["experiment_id"],
+            line.get("plot_id", plot["plot_id"]),
+            plot["data_origin"],
+        )
+        for x, y in line.get("points", plot["points"]):
+            writer.writerow((*before, x, y, *after))

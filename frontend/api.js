@@ -403,11 +403,17 @@
       return requestJson('/api/csv/preview', { method: 'POST', body: fd });
     },
 
-    createPlot: function (experimentId, file, xCol, yCol) {
+    createPlot: function (experimentId, file, xCol, yCol, config) {
       var err = validateCsvFile(file);
       if (err) return Promise.reject(new ApiError(err, 422, null));
       var fd = new FormData();
       fd.append('file', file, file.name || 'data.csv');
+      if (config) {
+        fd.append('config', JSON.stringify(config));
+        return requestJson('/_charts/' + encodeURIComponent(experimentId), {
+          method: 'POST', body: fd, redirect: 'error'
+        });
+      }
       fd.append('x', String(xCol));
       fd.append('y', String(yCol));
       return requestJson('/api/runs/' + encodeURIComponent(String(experimentId)) + '/plots', {

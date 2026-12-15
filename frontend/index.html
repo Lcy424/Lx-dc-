@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./ai.css">
   <link rel="stylesheet" href="./library.css">
+  <link rel="stylesheet" href="./series-form.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -484,6 +485,7 @@
                       <select id="plot-y-select" class="select mono-input" disabled></select>
                     </div>
                     <div class="plot-submit-wrap">
+                      <button type="button" id="btn-series" class="btn btn-secondary" disabled>组合绘图</button>
                       <button type="submit" id="btn-create-plot" class="btn btn-primary" disabled>生成图表</button>
                     </div>
                   </form>
@@ -525,6 +527,7 @@
                   <header class="compare-card-head">
                     <h4 id="compare-plot-heading" class="compare-card-title"></h4>
                     <div class="compare-card-actions">
+                      <button type="button" id="btn-zoom-chart" class="btn btn-secondary btn-xs">放大</button>
                       <div class="segmented-control" role="group" aria-label="图型">
                         <button type="button" class="seg-btn is-active" data-chart-mode="line-scatter">折线+点</button>
                         <button type="button" class="seg-btn" data-chart-mode="scatter">散点</button>
@@ -545,6 +548,10 @@
                     <span id="chart-point-readout" class="point-readout" aria-live="polite">悬停图表查看坐标</span>
                     <div id="chart-stats-strip" class="chart-stats-strip"></div>
                   </div>
+                  <details id="chart-sources" class="chart-sources" hidden>
+                    <summary>各曲线与原始数据</summary>
+                    <div id="chart-source-list"></div>
+                  </details>
                 </section>
               </div>
 
@@ -768,6 +775,8 @@
   </dialog>
 
   <script defer src="./api.js"></script>
+  <script defer src="./series-form.js"></script>
+  <script defer src="./curves.js"></script>
   <script defer src="./plot.js"></script>
   <script defer src="./ai.js"></script>
   <script defer src="./library.js"></script>

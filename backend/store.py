@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from . import charts
 from .demo import demo_pdf
 from .literature import extract_candidates, manual_candidate, paper_key, parse_pdf
 from .measurements import Table
@@ -196,8 +197,21 @@ def create_run(db, fields: dict) -> dict:
 
 def create_plot(db, run_id: str, raw: bytes, table: Table, x: str, y: str) -> dict:
     run = json.loads(one(db, "SELECT detail FROM runs WHERE id=?", run_id))
+    points = table.points(x, y, run["data_origin"])
+    return _save_plot(db, run, raw, {"x": x, "y": y}, points)
+
+
+def create_chart(db, run_id: str, raw: bytes, table: Table, chart: charts.Chart) -> dict:
+    run = json.loads(one(db, "SELECT detail FROM runs WHERE id=?", run_id))
+    resolved, points = charts.resolve(db, run, table, chart)
+    first = resolved["series"][0]
+    config = {"x": first["x"], "y": first["y"], "chart": resolved}
+    return _save_plot(db, run, raw, config, points)
+
+
+def _save_plot(db, run, raw, config, points):
+    run_id = run["experiment_id"]
     origin = run["data_origin"]
-    points = table.points(x, y, origin)
     if run["data_ref"] is not None:
         if one(db, "SELECT csv FROM runs WHERE id=?", run_id) != raw:
             raise Conflict("记录已绑定另一份 CSV，请新建记录或使用原文件。")
@@ -211,7 +225,7 @@ def create_plot(db, run_id: str, raw: bytes, table: Table, x: str, y: str) -> di
         "experiment_id": run_id,
         "data_ref": run["data_ref"],
         "source_figure_ref": f"{run['paper_id']} · p.{run['source_page']} · {run['target_figure']}",
-        "plot_config": {"x": x, "y": y},
+        "plot_config": config,
         "points": points,
         "created_at": timestamp(),
         "data_origin": origin,
