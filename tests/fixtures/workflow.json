@@ -1,0 +1,388 @@
+{
+  "reading": {
+    "jade": "literature",
+    "style": "language",
+    "archives": "history",
+    "court": "history",
+    "analects": "philosophy",
+    "housing": "qualitative",
+    "fiction": "language",
+    "gravity": "metrology",
+    "ice": "earth",
+    "snow": "earth",
+    "networks": ""
+  },
+  "additional": [
+    {
+      "id": "law",
+      "field": "法律引证辨识",
+      "profile": "humanities",
+      "discipline": "law",
+      "url": "https://aclanthology.org/2025.emnlp-main.1361.pdf",
+      "sha256": "48b2d12024c7009977f6c513aa6a81f163f4b50db9d2c8314d209032623a7d10",
+      "page": 1,
+      "lines": [
+        17,
+        29
+      ],
+      "targets": [
+        [
+          "判决样本数",
+          25
+        ],
+        [
+          "编码模型的宏平均 F1",
+          27
+        ]
+      ]
+    },
+    {
+      "id": "education",
+      "field": "教育量表的初步效度",
+      "profile": "humanities",
+      "discipline": "education",
+      "url": "https://www.frontiersin.org/journals/education/articles/10.3389/feduc.2022.965643/pdf",
+      "sha256": "61ae01b246f4210c850058d63d158b5dfa69e3a193dbd25078a9b685c1ddc26f",
+      "page": 1,
+      "lines": [
+        9,
+        26
+      ],
+      "targets": [
+        [
+          "学生样本的规模与来源",
+          17
+        ],
+        [
+          "量表的因子结构",
+          19
+        ]
+      ]
+    },
+    {
+      "id": "formal",
+      "field": "平面图的染色条件",
+      "profile": "science",
+      "discipline": "formal",
+      "url": "https://arxiv.org/pdf/1211.3981",
+      "sha256": "551e3a1ab5e766913eabf788c3d732df881a8c72e72b3cc92a0cbcf770a57e20",
+      "page": 1,
+      "lines": [
+        7,
+        14
+      ],
+      "targets": [
+        [
+          "已知定理的适用条件",
+          11
+        ],
+        [
+          "新命题中新增顶点的度数限制",
+          14
+        ]
+      ]
+    },
+    {
+      "id": "glue",
+      "field": "自然语言理解评测",
+      "profile": "science",
+      "discipline": "computing",
+      "url": "https://arxiv.org/pdf/1804.07461",
+      "sha256": "4c1aaf622c6ee3166bb4af2999b866e05019e5a35ac5f832018a887e7b44508a",
+      "page": 1,
+      "lines": [
+        13,
+        20
+      ],
+      "targets": [
+        [
+          "基准的评估目标",
+          16
+        ],
+        [
+          "比较结果与性能局限",
+          19
+        ]
+      ]
+    },
+    {
+      "id": "pvcell",
+      "field": "钙钛矿器件组成与性能",
+      "profile": "science",
+      "discipline": "materials",
+      "url": "https://arxiv.org/pdf/1608.03920",
+      "sha256": "a275600b2d43746d235058df99525fc42d4663b3c40d161fcf83d6a5e71b04d2",
+      "page": 3,
+      "lines": [
+        9,
+        27
+      ],
+      "targets": [
+        [
+          "第二种器件的电流和电压",
+          22
+        ],
+        [
+          "稳态输出与扫描表现",
+          26
+        ]
+      ]
+    },
+    {
+      "id": "parallax",
+      "field": "恒星视差与大气折射",
+      "profile": "science",
+      "discipline": "astronomy",
+      "url": "https://arxiv.org/pdf/astro-ph/0409582",
+      "sha256": "fabcb9c48f26538c3ec458c684be9b1a3b112916d28bb57bf8e34151272095d9",
+      "page": 7,
+      "lines": [
+        18,
+        22
+      ],
+      "targets": [
+        [
+          "典型赤经偏移",
+          20
+        ],
+        [
+          "观测时角限制",
+          22
+        ]
+      ]
+    },
+    {
+      "id": "acoustic",
+      "field": "教堂空间与音乐清晰度",
+      "profile": "science",
+      "discipline": "acoustics",
+      "url": "https://www.mdpi.com/2624-599x/6/4/51/pdf",
+      "sha256": "dd3d18b054608dea90cb97c1ca669c04647d326c17231bf2b97f3863a9733cf6",
+      "page": 20,
+      "lines": [
+        8,
+        13
+      ],
+      "targets": [
+        [
+          "两类平面下的清晰度",
+          10
+        ],
+        [
+          "单中殿比较值",
+          13
+        ]
+      ]
+    },
+    {
+      "id": "curling",
+      "field": "冰壶旋转与分组",
+      "profile": "science",
+      "discipline": "mechanics",
+      "url": "https://arxiv.org/pdf/2203.00347",
+      "sha256": "96a48fe163ee0b67e222398c4fec2a943fffde6474480de889c29f1a399f37ad",
+      "page": 2,
+      "lines": [
+        6,
+        10
+      ],
+      "targets": [
+        [
+          "初始速度分组",
+          8
+        ],
+        [
+          "较高角速度组的试次数",
+          10
+        ]
+      ]
+    },
+    {
+      "id": "cloth",
+      "field": "机器人抓取织物",
+      "profile": "science",
+      "discipline": "engineering",
+      "url": "https://arxiv.org/pdf/2508.16749",
+      "sha256": "c44a1dff77f6fe471123e7e70b03b6735ed494e18190396a44c5c4232962b274",
+      "page": 12,
+      "lines": [
+        3,
+        9
+      ],
+      "targets": [
+        [
+          "衣物种类的覆盖率",
+          5
+        ],
+        [
+          "已见与未见物品的差异",
+          7
+        ]
+      ]
+    },
+    {
+      "id": "heritage",
+      "field": "传统颜料光谱",
+      "profile": "science",
+      "discipline": "heritage",
+      "url": "https://www.researching.cn/ArticlePdf/m00002/2025/62/7/0730003.pdf",
+      "sha256": "d492c233180ee84d851417060fd0da18f70fc9523960b85a7010973f2e54d4e9",
+      "page": 5,
+      "lines": [
+        4,
+        10
+      ],
+      "targets": [
+        [
+          "石青的折射率范围",
+          6
+        ],
+        [
+          "最大与最小范围的比较",
+          9
+        ]
+      ]
+    },
+    {
+      "id": "privacy",
+      "field": "隐私行为与经济估值",
+      "profile": "humanities",
+      "discipline": "economics",
+      "url": "https://www.mdpi.com/2073-4336/10/3/28/pdf",
+      "sha256": "b33b598eef7f8e9eae6d70f6941ca50a79bd3e67a81dbcf33931fdf1e6f32ae0",
+      "page": 8,
+      "lines": [
+        51,
+        55
+      ],
+      "targets": [
+        [
+          "两个指标的增幅",
+          53
+        ],
+        [
+          "特定模型中不再显著",
+          55
+        ]
+      ]
+    },
+    {
+      "id": "wind",
+      "field": "风电工程数据表",
+      "profile": "science",
+      "discipline": "engineering",
+      "url": "https://www.mdpi.com/1996-1073/16/7/3015/pdf",
+      "sha256": "b26d89bb6bd63594ef923c4deec63aefcb3779fdab81b03deb229836bc89221e",
+      "page": 12,
+      "lines": [
+        2,
+        8
+      ],
+      "targets": [
+        [
+          "表头所列观测量",
+          3
+        ],
+        [
+          "末行风速与对应输出",
+          8
+        ]
+      ]
+    }
+  ],
+  "routing_only": {
+    "aerosol": "earth",
+    "textile": "heritage",
+    "soil": "earth",
+    "pigment": "heritage",
+    "watercolor": "heritage",
+    "luthier": "acoustics",
+    "speech": "language",
+    "singing": "acoustics",
+    "german": "language",
+    "ocean": "earth",
+    "tang": "language"
+  },
+  "tables_only": [
+    {
+      "id": "art",
+      "url": "https://www.researching.cn/ArticlePdf/m00032/2022/41/1/016.pdf",
+      "sha256": "7e8824dc261cd76b6f617cfc6a191249377b672a4496444cf56ab72df3174a74"
+    },
+    {
+      "id": "cell",
+      "url": "https://www.mdpi.com/1996-1073/12/18/3527/pdf",
+      "sha256": "4b0972ae5330d96905cfe4b411a597c131a97a0ac8f1caf5603a37d74dc24bc4"
+    },
+    {
+      "id": "lang",
+      "url": "https://aclanthology.org/2024.loresmt-1.18.pdf",
+      "sha256": "9f49f0a20cd0407e45577022e3fc73d5472565ce6ff5caf5cbb5891f41f47b37"
+    },
+    {
+      "id": "opv",
+      "url": "https://www.mdpi.com/1996-1073/17/21/5456/pdf",
+      "sha256": "2e5274776a3cbed338dedf549dc04c5ed036fcd27c30e33f6d7b581e3c27422e"
+    },
+    {
+      "id": "porcelain",
+      "url": "https://www.researching.cn/ArticlePdf/m00026/2022/42/5/1361.pdf",
+      "sha256": "2ec3cf5304feae6a5567464bf1850abc8fd44764a3108fe1c28981d4d5788641"
+    },
+    {
+      "id": "pv",
+      "url": "https://www.mdpi.com/2079-9292/13/16/3104/pdf",
+      "sha256": "440ed9cdf64c6247282761473535f7e60f496fc9d21107178ae2d2e1d1f42430"
+    },
+    {
+      "id": "thermo",
+      "url": "https://www.mdpi.com/2227-9717/13/7/2034/pdf",
+      "sha256": "662bc3b67ae7935e37b34a5080262011b78597fcef1cb27e090a21d17dd37a47"
+    },
+    {
+      "id": "turbine",
+      "url": "https://www.mdpi.com/2673-4591/111/1/21/pdf",
+      "sha256": "c91ae94c235ecc85113b150e4eeb5345095f4dd7cc524a51cc4dadcda99e4919"
+    },
+    {
+      "id": "vapor",
+      "url": "https://www.mdpi.com/2073-4360/16/16/2335/pdf",
+      "sha256": "d853569cbe682fdb5cca3d3b6b99611d1ea0cb827f4aa0fa2252ff217054e028"
+    },
+    {
+      "id": "concentrator",
+      "url": "https://www.mdpi.com/1996-1073/14/4/816/pdf",
+      "sha256": "58b4199d365e92048cdd1d805b1da3dcdee2623c6039807923aee01dcde5529c"
+    },
+    {
+      "id": "control",
+      "url": "https://www.wseas.org/multimedia/journals/control/2021/a345103-003%282021%29.pdf",
+      "sha256": "f8f847ad347a2abd43a3ddd8d5f6ceb007cf9c5ab08ed5630dd7d0b686fe79e0"
+    },
+    {
+      "id": "cweee",
+      "url": "https://www.scirp.org/pdf/CWEEE_2016103117170010.pdf",
+      "sha256": "d148f8ab6480809daf2f064f2e169b8d800ff28115858a565e043b90c2d7d829"
+    },
+    {
+      "id": "electronics",
+      "url": "https://www.mdpi.com/2079-9292/7/12/420/pdf",
+      "sha256": "6e1fb975ccf8232a0bdc6266f040f19221cf8d287ca5a5377ee58f76b9a93b61"
+    },
+    {
+      "id": "grid",
+      "url": "https://www.mdpi.com/2079-9292/10/13/1562/pdf",
+      "sha256": "d813cc0bcd33b508d6088652f817e4be2b81873908b7c015ac9ecfc7dadd6a47"
+    },
+    {
+      "id": "jig",
+      "url": "https://www.mdpi.com/2071-1050/7/7/9100/pdf",
+      "sha256": "d21ecd7432d71de75ebed91dfdefba94f4aadebb7976238be9c6d39f5f202482"
+    },
+    {
+      "id": "solar",
+      "url": "https://mahendrapublications.com/Document/MP059811.pdf",
+      "sha256": "9bfaaf791cd72d4b19a11f2ad6f4c7bb2ca52a983c968c5304b7650037dd7340"
+    }
+  ]
+}

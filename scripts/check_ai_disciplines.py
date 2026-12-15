@@ -14,11 +14,15 @@ from backend.literature import parse_pdf
 MANIFEST = Path(__file__).resolve().parents[1] / "tests/fixtures/ai_disciplines.json"
 
 
-def sample(case, pdf_dir):
+def load_pdf(case, pdf_dir):
     data = (pdf_dir / (case["id"] + ".pdf")).read_bytes()
     if hashlib.sha256(data).hexdigest() != case["sha256"]:
         raise ValueError(f"{case['id']}: PDF differs from the pinned edition")
-    _, pages = parse_pdf(data, case["id"])
+    return parse_pdf(data, case["id"])
+
+
+def sample(case, pdf_dir):
+    _, pages = load_pdf(case, pdf_dir)
     page = case["page"]
     start, end = case["lines"]
     lines = {

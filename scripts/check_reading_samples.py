@@ -11,6 +11,16 @@ from scripts.check_ai_disciplines import sample
 MANIFEST = Path(__file__).resolve().parents[1] / "tests/fixtures/reading.json"
 
 
+def cases(workflow):
+    base = json.loads(MANIFEST.read_bytes())
+    if not workflow:
+        return base
+    study = json.loads(MANIFEST.with_name("workflow.json").read_bytes())
+    return [{**case, "discipline": study["reading"][case["id"]]} for case in base] + study[
+        "additional"
+    ]
+
+
 def evaluate(case, pages, lines, answer):
     if not isinstance(answer, dict) or not isinstance(answer.get("items"), list):
         raise TypeError(f"{case['id']}: expected an items list")
@@ -23,6 +33,17 @@ def evaluate(case, pages, lines, answer):
 
     regular = [r for r in rows if not r["broad"]]
     with_point = [r for r in rows if r["point"]]
+    # A second, hypothetical measure only. Never count adjacent text as a raw hit.
+    offers = [row for row in rows if row.get("context_side")]
+    extended = []
+    for row in offers:
+        available = [n for p, n in lines if p == row["page"]]
+        if row["context_side"] == "before":
+            first = max(n for n in available if n < row["first"])
+            extended.append({**row, "first": first})
+        else:
+            last = min(n for n in available if n > row["last"])
+            extended.append({**row, "last": last})
     return {
         "proposed": len(answer["items"]),
         "short": len(regular),
@@ -32,6 +53,8 @@ def evaluate(case, pages, lines, answer):
         "short_hits": hits(regular),
         "all_hits": hits(rows),
         "point_hits": hits(with_point),
+        "context_offers": len(offers),
+        "possible_with_context": hits(with_point + extended),
         "unexpected_on_negative": int(not targets and bool(rows)),
     }
 
@@ -44,16 +67,23 @@ def main():
         "--requests", type=Path, help="Write prompt and excerpts to a private folder"
     )
     parser.add_argument("--report", type=Path, help="Write counts only")
+    parser.add_argument(
+        "--workflow",
+        action="store_true",
+        help="Use fixed discipline choices and additional excerpts",
+    )
     args = parser.parse_args()
     if args.requests:
         args.requests.mkdir(parents=True, exist_ok=True)
     report = {}
-    for case in json.loads(MANIFEST.read_bytes()):
+    for case in cases(args.workflow):
         name = case["id"]
         pages, lines = sample(case, args.pdf_dir)
         selection = [[p, n, t] for (p, n), t in lines.items()]
         if args.requests:
-            prompt = messages(selection, purpose=case["profile"])
+            prompt = messages(
+                selection, purpose=case["profile"], discipline=case.get("discipline", "")
+            )
             with (args.requests / (name + ".json")).open("x", encoding="utf-8") as output:
                 json.dump(prompt, output, ensure_ascii=False, indent=2)
         if args.responses:
