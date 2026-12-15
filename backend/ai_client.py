@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 
-from . import reading
+from . import disciplines, reading
 from .ai_gateway import Gateway, GatewayConnection
 
 MAX_CHARS = 48_000
@@ -90,7 +90,7 @@ label 用同一行可见的量名，无法确定写空字符串。约、大于�
 )
 
 
-def system_prompt(purpose: str) -> str:
+def _base_prompt(purpose: str) -> str:
     if purpose in reading.PROFILES:
         return reading.PROFILES[purpose] + "\n" + reading.RULES
     if purpose not in _PURPOSES:
@@ -98,6 +98,10 @@ def system_prompt(purpose: str) -> str:
     if purpose == "prelab":
         return _PURPOSES[purpose]
     return f"你是 Paper2Lab 的论文证据摘录助手。{_PURPOSES[purpose]}\n{_RULES}"
+
+
+def system_prompt(purpose: str, discipline: str = "") -> str:
+    return _base_prompt(purpose) + disciplines.supplement(discipline, purpose)
 
 
 SYSTEM = system_prompt("extract")
@@ -153,13 +157,13 @@ def _usage(data):
     }
 
 
-def messages(lines: list, *, preferences=None, purpose="extract"):
+def messages(lines: list, *, preferences=None, purpose="extract", discipline=""):
     """The same message pair is also used by offline coverage checks."""
     selection = {"lines": lines}
     if preferences:
         selection["preferences"] = preferences
     return [
-        {"role": "system", "content": system_prompt(purpose)},
+        {"role": "system", "content": system_prompt(purpose, discipline)},
         {"role": "user", "content": json.dumps(selection, ensure_ascii=False)},
     ]
 
@@ -172,13 +176,16 @@ def extract(
     *,
     preferences: list | None = None,
     purpose: str = "extract",
+    discipline: str = "",
 ) -> dict:
     """One HTTPS POST. No redirects, fallback services, system proxies or automatic retries."""
     custom = isinstance(provider, Gateway)
     spec = provider if custom else PROVIDERS[provider]
     payload = {
         "model": model,
-        "messages": messages(lines, preferences=preferences, purpose=purpose),
+        "messages": messages(
+            lines, preferences=preferences, purpose=purpose, discipline=discipline
+        ),
     }
     # Compatible gateways need not implement the optional structured output parameter.
     if not custom:

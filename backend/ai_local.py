@@ -9,7 +9,17 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai_client, ai_gateway, ai_outputs, method_drafts, methods, reading, review_docx, store
+from . import (
+    ai_client,
+    ai_gateway,
+    ai_outputs,
+    disciplines,
+    method_drafts,
+    methods,
+    reading,
+    review_docx,
+    store,
+)
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
 from .ai_guide import MAX_INSTRUCTION, organize
 from .local_request import require_local_json
@@ -21,15 +31,19 @@ class LocalRequest(BaseModel):
     paper_id: str = Field(pattern=r"^PAPER-[0-9a-f]{24}$")
 
 
-class Parse(LocalRequest):
+class SelectionRange(LocalRequest):
+    start_page: int
+    end_page: int
+
+
+class Parse(SelectionRange):
     provider: str = Field(min_length=1, max_length=32)
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
     base_url: str = Field(default="", max_length=512)
     trusted_host: str = Field(default="", max_length=253)
-    start_page: int
-    end_page: int
     consent: bool
     instruction: str = Field(default="", max_length=MAX_INSTRUCTION)
+    discipline: str = Field(default="", max_length=32)
     purpose: Literal["extract", "prelab", "plot", "humanities", "science"] = "extract"
 
 
@@ -73,6 +87,7 @@ def router(path: Path) -> APIRouter:
                 for spec, name in ai_gateway.PRESETS.items()
             ],
             "prompts": ai_client.prompts(),
+            "disciplines": disciplines.catalog(),
             "max_chars": ai_client.MAX_CHARS,
             "max_items": ai_client.MAX_ITEMS,
         }
@@ -83,6 +98,19 @@ def router(path: Path) -> APIRouter:
         if "authorization" in request.headers:
             raise HTTPException(400, "本地整理无需密钥。")
         return organize(body.instruction)
+
+    @routes.post("/source-charts")
+    def source_charts(body: SelectionRange, request: Request):
+        require_local_json(request)
+        if "authorization" in request.headers:
+            raise HTTPException(400, "本机原表绘图无需密钥。")
+        with store.transaction(path) as db:
+            pages, parameters = _read_paper(db, body.paper_id)
+        source_lines(pages, body.start_page, body.end_page)
+        return {
+            **body.model_dump(),
+            **ai_outputs.source_charts(pages, body.start_page, body.end_page, parameters),
+        }
 
     @routes.post("/parse")
     def parse(body: Parse, request: Request):
@@ -116,6 +144,9 @@ def router(path: Path) -> APIRouter:
         options = {"preferences": guide["sections"]} if guide["sections"] else {}
         if body.purpose != "extract":
             options["purpose"] = body.purpose
+        if body.discipline:
+            disciplines.supplement(body.discipline, body.purpose)
+            options["discipline"] = body.discipline
         with store.transaction(path) as db:
             pages, parameters = _read_paper(db, body.paper_id)
         lines = source_lines(pages, body.start_page, body.end_page)
@@ -135,6 +166,12 @@ def router(path: Path) -> APIRouter:
             running.release()
         if body.purpose in reading.PROFILES:
             content = reading.preview(pages, lines, result, body.purpose)
+            for note in content["passages"]:
+                note["highlights"] = {
+                    part: marks
+                    for part in ("quote", "before", "after")
+                    if part in note and len(marks := methods.highlights(note[part])) > 1
+                }
         elif body.purpose == "prelab":
             content = methods.preview(pages, body.start_page, body.end_page, result)
         else:
@@ -147,7 +184,8 @@ def router(path: Path) -> APIRouter:
         }
         if body.purpose == "plot":
             response["charts"] = ai_outputs.plot_options(pages, response["items"], parameters)
-        elif body.purpose == "extract" and not options:
+        elif body.purpose == "extract" and not guide["sections"]:
+            # A discipline guides interpretation. Only user filters narrow the scope.
             others = ai_outputs.uncovered(
                 response["items"], parameters, body.start_page, body.end_page
             )

@@ -3,7 +3,7 @@
 import pytest
 
 from backend.ai_client import SYSTEM, prompts, system_prompt
-from backend.ai_outputs import plot_options
+from backend.ai_outputs import MAX_SOURCE_CHARTS, plot_options, source_charts
 
 
 def test_purposes_are_bounded():
@@ -59,6 +59,7 @@ def test_plot_requires_two_distinct_pairs_with_complete_evidence():
 )
 def test_no_invented_or_unsafe_point(rows):
     assert plot_options([table(rows)], values(rows)) == []
+    assert not source_charts([table(rows)], 1, 1, [])["charts"]
 
 
 def test_no_cross_page_table_or_group_join():
@@ -97,3 +98,77 @@ def test_rejected_table_values_never_enter_a_chart():
         "evidence": [{"page": 1, "quote": rows[0]}],
     }
     assert plot_options([table(rows)], values(rows), [rejected]) == []
+
+
+def test_offline_pairs_respect_selection_rejections_and_original_rows():
+    rows = ["0\t3.00", "1\t4.25", "2\t5"]
+    pages = [table(rows, 1), table(rows, 2)]
+    reject = {
+        "evidence": [{"page": 2, "quote": rows[1]}],
+        "unit": "mV",
+        "value_text": "4.25",
+        "verification_status": "rejected",
+    }
+    [chart] = source_charts(pages, 2, 2, [reject])["charts"]
+    assert chart["table"] == "2" and chart["page"] == 2 and chart["anchor"] == rows[0]
+    assert chart["points"] == [["0", "3.00"], ["2", "5"]] and chart["rows"] == [1, 3]
+
+
+@pytest.mark.parametrize("tables", [("1(a)", "1(b)"), ("24（a）", "24（b）")])
+def test_plots_preserve_subtable_labels_and_do_not_mix_conditions(tables):
+    a, b = ["1\t2", "2\t3"], ["1\t6", "2\t7"]
+    text = table(a, tables[0]) + "\n" + table(b, tables[1])
+    for charts in (
+        source_charts([text], 1, 1, [])["charts"],
+        plot_options([text], values(a + b)),
+    ):
+        assert [c["table"] for c in charts] == list(tables)
+        assert [c["points"][0] for c in charts] == [["1", "2"], ["1", "6"]]
+
+
+def test_source_charts_limit_complete_pairs_instead_of_truncating_rows():
+    pages = [table(["1\t3", "2\t5", "3\t7"])] * (MAX_SOURCE_CHARTS + 1)
+    summary = source_charts(pages, 1, len(pages), [])
+    assert summary["limited"] and len(summary["charts"]) == MAX_SOURCE_CHARTS
+    assert all(len(c["points"]) == 3 for c in summary["charts"])
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "Voltage (v)",
+        "POWER [w]",
+        "电压（v）",
+        "功率 (w)",
+        "输出功率（w）",
+        "Input voltage (v)",
+        "Mechanical power (w)",
+        "额定电压 [v]",
+    ],
+)
+def test_publisher_case_is_retained_only_for_labelled_preview(column):
+    rows = ["1\t4", "2\t6"]
+    text = table(rows, header="Time (s)\t" + column)
+    [chart] = source_charts([text], 1, 1, [])["charts"]
+    assert chart["literal_units"] and chart["y"] == column
+    assert not plot_options([text], values(rows))
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "Speed (v)",
+        "Duration (w)",
+        "Voltage (w)",
+        "V (v)",
+        "量 (v)",
+        "Power per area (w)",
+        "Relative power (w)",
+        "Power (v)",
+        "功率密度（w）",
+        "Normalized voltage (v)",
+    ],
+)
+def test_lower_case_variables_do_not_acquire_units(column):
+    text = table(["1\t4", "2\t6"], header="Time (s)\t" + column)
+    assert not source_charts([text], 1, 1, [])["charts"]
