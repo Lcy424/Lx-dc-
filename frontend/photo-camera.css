@@ -1,0 +1,142 @@
+/* ==========================================================================
+   研迹 Paper2Lab · Desktop Camera Capture Dialog
+   Native <dialog> viewfinder · Zero external dependencies
+   ========================================================================== */
+
+.pc-dialog {
+  width: min(760px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: visible;
+}
+
+.pc-dialog::backdrop {
+  background: rgba(18, 25, 31, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.pc-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 24px);
+  background: var(--bg-surface, #fdfcfa);
+  color: var(--ink-primary, #1a2228);
+  border: 1px solid var(--border-default, #d5cec0);
+  border-radius: var(--radius-lg, 14px);
+  box-shadow: var(--shadow-lg, 0 18px 46px rgba(18, 25, 31, 0.22));
+  overflow: hidden;
+}
+
+.pc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg-subtle, #f7f5ef);
+  border-bottom: 1px solid var(--border-default, #d5cec0);
+}
+
+.pc-title-wrap {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.pc-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink-primary, #1a2228);
+}
+
+.pc-hint {
+  font-size: 0.8rem;
+  color: var(--ink-muted, #68737e);
+}
+
+.pc-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: min(64vh, 520px);
+  background: #14191e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pc-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #14191e;
+}
+
+.pc-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  background: rgba(20, 25, 30, 0.78);
+  color: var(--ink-inverse, #fdfcfa);
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.pc-status[hidden] {
+  display: none;
+}
+
+.pc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  background: var(--bg-surface, #fdfcfa);
+  border-top: 1px solid var(--border-subtle, #e4ded2);
+}
+
+.pc-meta {
+  font-size: 0.82rem;
+  color: var(--ink-muted, #68737e);
+}
+
+.pc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pc-shutter-btn {
+  min-width: 88px;
+}
+
+@media (max-width: 640px) {
+  .pc-dialog {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+  }
+
+  .pc-header,
+  .pc-footer {
+    padding: 10px 12px;
+  }
+
+  .pc-stage {
+    max-height: 54vh;
+  }
+}

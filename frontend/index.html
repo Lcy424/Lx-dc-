@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="./ai.css">
   <link rel="stylesheet" href="./library.css">
   <link rel="stylesheet" href="./series-form.css">
+  <link rel="stylesheet" href="./photo.css">
+  <link rel="stylesheet" href="./photo-camera.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -452,7 +454,9 @@
                   <div class="csv-upload-box" id="csv-dropzone">
                     <input type="file" id="csv-file-input" accept=".csv,text/csv" class="sr-only">
                     <div class="csv-upload-actions">
+                      <button type="button" id="btn-photo" class="btn btn-primary btn-sm">拍照录表</button>
                       <button type="button" id="btn-pick-csv" class="btn btn-secondary btn-sm">选择 CSV</button>
+                      <button type="button" id="btn-photo-download" class="btn btn-ghost btn-sm" hidden>下载已核表格</button>
                       <button type="button" id="btn-use-demo-csv" class="btn btn-amber btn-sm">用模拟 CSV</button>
                       <a id="link-download-demo-csv" class="btn btn-ghost btn-sm" href="/api/demo.csv" download="demo.csv">下载样例</a>
                       <button type="button" id="btn-load-bound-csv" class="btn btn-secondary btn-sm" hidden>载入已绑文件</button>
@@ -560,6 +564,7 @@
                 <a id="export-plot-csv-link" class="btn btn-secondary btn-xs" href="#" download>选列 CSV</a>
                 <a id="export-raw-csv-link" class="btn btn-secondary btn-xs" href="#" download>原始 CSV</a>
                 <a id="export-paper-pdf-link" class="btn btn-secondary btn-xs" href="#" target="_blank" rel="noopener noreferrer" download>原 PDF</a>
+                <button type="button" id="btn-export-origin" class="btn btn-secondary btn-xs" title="用本机 Origin 生成可编辑工程">Origin 工程</button>
                 <button type="button" id="btn-export-svg" class="btn btn-secondary btn-xs">SVG</button>
                 <button type="button" id="btn-export-png" class="btn btn-secondary btn-xs">PNG</button>
                 <button type="button" id="btn-export-json" class="btn btn-ghost btn-xs">JSON</button>
@@ -786,6 +791,8 @@
 
   <script defer src="./api.js"></script>
   <script defer src="./series-form.js"></script>
+  <script defer src="./photo-camera.js"></script>
+  <script defer src="./photo.js"></script>
   <script defer src="./curves.js"></script>
   <script defer src="./plot.js"></script>
   <script defer src="./ai.js"></script>

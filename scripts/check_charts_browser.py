@@ -46,6 +46,7 @@ def exercise(page, url, captures):
     for key in ("x", "left", "right"):
         loc(f"#sf-axis-{key}-scale").select_option("log")
     loc("#sf-axis-x-title").fill("时间 (s)")
+    loc("#sf-axis-left-title").fill("归一化发光信号 PL (a.u.)")
     loc("#sf-axis-right-title").fill("温度 (°C)")
     with page.expect_response("**/_charts/*") as rejected:
         loc(".sf-submit-btn").click()
@@ -64,6 +65,11 @@ def exercise(page, url, captures):
     chart = loc("#svg-plot-mount")
     expect(chart.locator("[data-series]")).to_have_count(2)
     expect(chart.locator('[data-scale="log"]')).to_have_count(2)
+    labels = chart.locator('[data-axis="left"] text').evaluate_all(
+        "els=>els.map(el=>el.firstChild.textContent)"
+    )
+    assert labels[-1] == "归一化发光信号 PL (a.u.)  (log₁₀)"
+    assert "10⁻²" in labels and "10²" in labels
     expect(loc("#chart-stats-strip")).to_contain_text("2 条曲线 · 6 点")
     loc("#chart-sources summary").click()
     expect(loc(".chart-source-row")).to_have_count(2)

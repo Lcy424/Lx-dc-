@@ -31,6 +31,21 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 可放大图表，或聚焦绘图区域后用方向键逐点读数。「全部曲线 CSV」按曲线编号逐行导出，「各曲线与原始数据」可回查每个文件。详见[组合绘图说明](docs/contracts/chart-preview.md)。
 
+## 拍照录表与 Origin
+
+1. 在「绘图」选择尚未绑定数据的实验，点击「拍照录表」。允许相机拍表，或选择 JPEG、PNG。也可手动录入。
+2. 对照原图检查表头、单位、行列、正负号和小数点，留意标记的格子。需要时点「首行作列名」。勾选「已核对数值与单位」，再点「使用表格」。
+3. 查看坐标设置并保存图表。可下载 CSV、SVG、PNG。安装了可用的 Origin 和导出组件时，点「Origin 工程」另存可编辑的 `.opju`。
+
+首次使用按需安装可选组件。两个命令分别安装在本机独立环境中。第二项需要 Windows 和已授权的 Origin。
+
+```powershell
+uv run --locked python -m scripts.setup_experiment_tools ocr
+uv run --locked python -m scripts.setup_experiment_tools origin
+```
+
+照片在本机识别。请尽量正拍一张清晰的印刷表格。手写或复杂跨列内容请逐格核对。详见[实验照片与 Origin 导出](docs/contracts/photo-preview.md)。
+
 ## 联网找论文
 
 1. 在文献库点击 **联网找论文**。可选「中文开放」搜索“钙钛矿 发光”，或用「综合」查 DOI `10.37188/cjl.20250144`。还可单选 OpenAlex、DOAJ、arXiv、PMC 或 Crossref。
@@ -53,7 +68,7 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 - 仅处理有可提取文字的未加密 PDF，最多 12 MiB、100 页。页码按 PDF 顺序从 1 起算。元数据缺失时作者保持为空，年份不从文件创建日期推断。扫描件需自行 OCR。
 - 正文按行识别数值和单位，区分 `mM` 与 `mm`、`nM` 与 `nm`。有编号的表格可从明确的列头或行名读取单位。点击表格证据可回到该页核对数据行和表头。
 - 文字层可能有错码。系统根据字形和位置尝试恢复部分符号，原 PDF 保持不变。复杂表格、跨行图注和图中数值仍需对照原页核验。重复导入相同 PDF 会打开已有记录，保留之前的提取与核验结果。
-- CSV 使用 UTF-8，含唯一表头，最多 2 MiB、10,000 行数据。数据来源必须明确选择。用户上传的文件按原样保存，分享前请自行检查。当前不支持 Excel、Origin 工程导出或多人并发编辑。
+- CSV 使用 UTF-8，含唯一表头，最多 2 MiB、10,000 行数据。数据来源必须明确选择。用户上传的文件按原样保存，分享前请自行检查。当前不支持 Excel 或多人并发编辑。
 - 服务只供本机使用，无账号系统。导入前确认材料授权和来源可信。详情见[本地接口契约](docs/contracts/local-v1.md)。
 
 ## 验证代码
@@ -71,6 +86,7 @@ uv run --locked --group browser python -m scripts.check_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_ai_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_library_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_charts_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_photo_browser --channel chrome
 ```
 
 使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。AI 和联网检索脚本使用自建 PDF 与模拟服务，无需真实密钥，也不访问外部文献库。

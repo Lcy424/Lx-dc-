@@ -216,13 +216,13 @@
     return payload;
   }
 
-  async function requestFileBlob(url, fallbackName) {
+  async function requestFileBlob(url, fallbackName, options) {
     if (!isSafeUrl(url)) {
       throw new ApiError('文件下载链接无效或不安全。', 0, null);
     }
     var response;
     try {
-      response = await fetch(url);
+      response = await fetch(url, options);
     } catch (networkErr) {
       throw new ApiError('下载文件失败，请确认本地后端服务正在运行。', 0, networkErr);
     }
@@ -393,6 +393,19 @@
 
     fetchBoundCsv: function (dataRefUrl) {
       return requestFileBlob(dataRefUrl, 'bound_experiment_data.csv');
+    },
+
+    recognizePhoto: function (file, signal) {
+      var form = new FormData();
+      form.append('file', file, 'table-image');
+      return requestJson('/_measurements/photo', { method: 'POST', body: form, signal: signal, redirect: 'error' });
+    },
+
+    exportOrigin: function (plotId, mode, grid) {
+      return requestFileBlob('/_charts/' + encodeURIComponent(plotId) + '/origin', 'chart.opju', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
+        body: JSON.stringify({ mode: mode, grid: grid })
+      });
     },
 
     previewCsv: function (file) {

@@ -1538,6 +1538,7 @@
     if (!paper) return;
 
     var verified = getParameters().filter(function (p) { return p.verification_status === 'verified'; });
+    dom.btnSelectAllVerified.disabled = dom.btnClearAllVerified.disabled = verified.length === 0;
     clearEl(dom.runVerifiedParamsList);
 
     if (verified.length === 0) {
@@ -1742,6 +1743,13 @@
     dom.btnUseDemoCsv.disabled = !isSimRun || state.csvLoadingMode === 'demo' || state.isCreatingPlot;
     dom.btnUseDemoCsv.title = isSimRun ? '载入内置模拟样例 CSV' : '仅模拟数据记录可使用模拟样例';
 
+    var photoTable = isStagedCsvMatching(state.activePaperId, activeRun.experiment_id) &&
+      state.stagedCsv.source === 'photo';
+    dom.btnPhoto.disabled = Boolean(activeRun.data_ref || state.csvLoadingMode || state.isCreatingPlot);
+    dom.btnPhoto.title = activeRun.data_ref ? '已有绑定数据，请新建实验记录' : '拍照、选图或手动录入';
+    dom.btnPhoto.textContent = photoTable ? '再次校对' : '拍照录表';
+    dom.btnPhotoDownload.hidden = !photoTable;
+
     dom.btnLoadBoundCsv.hidden = !API.isSafeUrl(activeRun.data_ref);
     dom.btnLoadBoundCsv.textContent = state.csvLoadingMode === 'bound' ? '载入中…' : '载入已绑文件';
     dom.btnLoadBoundCsv.disabled = state.csvLoadingMode === 'bound' || state.isCreatingPlot;
@@ -1782,12 +1790,12 @@
         : (activeRun && activeRun.data_ref
           ? '已绑定数据文件，可更换 X/Y 列继续绘图。'
           : (activeRun && activeRun.data_origin === 'simulated'
-            ? '上传 CSV，或点击“用模拟 CSV”载入样例。'
-            : '上传与记录来源一致的 UTF-8 CSV 文件。'));
+            ? '可拍照录表、上传 CSV 或使用样例。'
+            : '拍照录表或上传 UTF-8 CSV。'));
       clearEl(dom.csvPreviewWrap);
       dom.csvPreviewWrap.appendChild(createEl('div', {
         className: 'empty-block',
-        text: isLoading ? '正在读取前 5 行数据…' : '选择 CSV 后预览前 5 行数据'
+        text: isLoading ? '正在读取前 5 行数据…' : '载入后预览前 5 行'
       }));
       clearEl(dom.plotXSelect);
       clearEl(dom.plotYSelect);
@@ -1800,7 +1808,7 @@
       return;
     }
 
-    var prefix = staged.source === 'demo' ? '模拟样例 · ' : (staged.source === 'bound' ? '已绑文件 · ' : '');
+    var prefix = { demo: '模拟样例 · ', bound: '已绑文件 · ', photo: '已核对 · ' }[staged.source] || '';
     dom.csvSourceStatus.textContent = prefix + staged.filename + '（' + API.formatBytes(staged.size) + '）';
 
     var columns = Array.isArray(preview.columns) ? preview.columns : [];
@@ -2047,6 +2055,45 @@
     }
   }
 
+  function openPhoto() {
+    var run = findRunById(state.selectedRunId);
+    if (!run || run.data_ref || state.csvLoadingMode || state.isCreatingPlot) return;
+    var paperId = state.activePaperId;
+    var runId = run.experiment_id;
+    var seq = state.csvPreviewReqSeq;
+    var initial = isStagedCsvMatching(paperId, runId) && state.stagedCsv.source === 'photo'
+      ? state.stagedCsv.reviewedTable : null;
+    var staged;
+
+    function checkRecord() {
+      var current = findRunById(runId);
+      if (isCsvRequestStale(seq, paperId, runId) || !current || current.data_ref ||
+          current.data_origin !== run.data_origin || state.csvLoadingMode || state.isCreatingPlot) {
+        throw new Error('当前实验或文件已变化，请关闭后重新录入。');
+      }
+    }
+    global.Paper2LabPhoto.open({
+      initial: initial, originLabel: API.getOriginMeta(run.data_origin).label,
+      onRecognize: API.recognizePhoto,
+      onConfirm: async function (table) {
+        checkRecord();
+        var file = global.Paper2LabPhoto.makeFile(table, run.data_origin);
+        var preview = await API.previewCsv(file);
+        checkRecord();
+        clearStagedCsv(true);
+        staged = state.stagedCsv = {
+          paperId: paperId, runId: runId, file: file, filename: file.name, size: file.size,
+          source: 'photo', preview: preview, reviewedTable: table
+        };
+        setInlineError(dom.csvErrorBanner, '');
+        renderCompareBuilder();
+      },
+      onAccepted: function () {
+        if (staged && staged === state.stagedCsv) openSeriesForm();
+      }
+    });
+  }
+
   function openSeriesForm() {
     var run = findRunById(state.selectedRunId);
     var staged = state.stagedCsv;
@@ -2073,6 +2120,10 @@
       })
     } : null;
     var columns = staged.preview.columns.filter(function (c) { return c !== 'data_origin'; });
+    if (staged.source === 'photo' && !run.data_ref) {
+      initial = global.Paper2LabPhoto.initialChart(columns);
+      if (!initial) showToast('已保留全部列，请选择同一或两种单位的曲线，每图最多 8 条。', 'info');
+    }
     var x = columns.includes(dom.plotXSelect.value) ? dom.plotXSelect.value : columns[0];
     var y = dom.plotYSelect.value;
     global.Paper2LabSeriesForm.open({
@@ -2129,6 +2180,7 @@
 
       if (stillSameFile) {
         submittedStaged.source = 'bound';
+        delete submittedStaged.reviewedTable;
         submittedStaged.boundRunId = submitRunId;
       }
 
@@ -2572,6 +2624,25 @@
   // =========================================================================
   // Exports: SVG, PNG, Provenance JSON & Markdown
   // =========================================================================
+
+  async function handleExportOrigin() {
+    var plot = findPlotById(state.selectedPlotId);
+    if (!plot || dom.btnExportOrigin.disabled) return;
+    var active = document.querySelector('[data-chart-mode].is-active');
+    var mode = active ? active.getAttribute('data-chart-mode') : 'line-scatter';
+    dom.btnExportOrigin.disabled = true;
+    dom.btnExportOrigin.textContent = '生成工程中…';
+    try {
+      var result = await API.exportOrigin(plot.plot_id, mode, state.chartShowGrid);
+      PlotEngine.triggerBlobDownload(result.file, sanitizeFilename(result.filename, 'chart.opju'));
+      showToast('已导出可编辑的 Origin 工程', 'success');
+    } catch (err) {
+      showToast(err.message || '无法生成 Origin 工程，请先导出 CSV。', 'error');
+    } finally {
+      dom.btnExportOrigin.disabled = false;
+      dom.btnExportOrigin.textContent = 'Origin 工程';
+    }
+  }
 
   function handleExportSvg() {
     var activePlot = findPlotById(state.selectedPlotId);
@@ -3081,6 +3152,8 @@
       selectedRunSummary: $('selected-run-summary'),
       csvDropzone: $('csv-dropzone'),
       csvFileInput: $('csv-file-input'),
+      btnPhoto: $('btn-photo'),
+      btnPhotoDownload: $('btn-photo-download'),
       btnPickCsv: $('btn-pick-csv'),
       btnUseDemoCsv: $('btn-use-demo-csv'),
       btnLoadBoundCsv: $('btn-load-bound-csv'),
@@ -3117,6 +3190,7 @@
       exportPlotCsvLink: $('export-plot-csv-link'),
       exportRawCsvLink: $('export-raw-csv-link'),
       exportPaperPdfLink: $('export-paper-pdf-link'),
+      btnExportOrigin: $('btn-export-origin'),
       btnExportSvg: $('btn-export-svg'),
       btnExportPng: $('btn-export-png'),
       btnExportJson: $('btn-export-json'),
@@ -3325,6 +3399,12 @@
     dom.plotRunSelect.addEventListener('change', function () {
       selectRunContext(dom.plotRunSelect.value, { clearCsv: true });
     });
+    dom.btnPhoto.addEventListener('click', openPhoto);
+    dom.btnPhotoDownload.addEventListener('click', function () {
+      if (!isStagedCsvMatching(state.activePaperId, state.selectedRunId)) return;
+      var staged = state.stagedCsv;
+      if (staged.source === 'photo') PlotEngine.triggerBlobDownload(staged.file, staged.filename);
+    });
     dom.btnPickCsv.addEventListener('click', function () { dom.csvFileInput.click(); });
     dom.csvFileInput.addEventListener('change', function () {
       if (dom.csvFileInput.files && dom.csvFileInput.files[0]) {
@@ -3406,6 +3486,7 @@
     });
 
     // Exports
+    dom.btnExportOrigin.addEventListener('click', handleExportOrigin);
     dom.btnExportSvg.addEventListener('click', handleExportSvg);
     dom.btnExportPng.addEventListener('click', handleExportPng);
     dom.btnExportJson.addEventListener('click', handleExportJson);

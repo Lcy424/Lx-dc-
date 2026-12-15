@@ -34,6 +34,11 @@
     return { fraction, ticks, lo, hi, low, high, factor };
   }
 
+  function decade(value) {
+    const exponent = String(Math.round(Math.log10(value)));
+    return '10' + Array.from(exponent, c => c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)]).join('');
+  }
+
   function labelFor(chart, axis) {
     const axisSpec = chart.axes[axis];
     const names = [...new Set(chart.series.filter(line => axis === 'x' || line.side === axis)
@@ -119,6 +124,8 @@
       add('title', {}, name, node);
     }
 
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = '600 15px "Segoe UI", "Microsoft YaHei", sans-serif';
     function drawAxis(key) {
       const a = axes[key], horizontal = key === 'x', right = key === 'right';
       const side = right ? 1 : -1;
@@ -126,7 +133,9 @@
       const group = add('g', { 'data-axis': key, 'data-scale': chart.axes[key].scale,
         'data-start': a.low, 'data-end': a.high, 'data-factor': a.factor });
       let digits = 4;
-      const format = v => String(+v.toPrecision(digits));
+      const decades = chart.axes[key].scale === 'log' && a.high - a.low >= 1 && a.ticks.every(v =>
+        Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-10);
+      const format = v => decades ? decade(v) : String(+v.toPrecision(digits));
       while (digits < 15 && new Set(a.ticks.map(format)).size < a.ticks.length) digits++;
       for (const value of a.ticks) {
         const x = horizontal ? x0 + a.fraction(value) * w : right ? x1 : x0;
@@ -143,9 +152,17 @@
       const attrs = { 'font-weight': 600, fill: color, 'text-anchor': 'middle' };
       if (!horizontal) attrs.transform = 'rotate(' + (right ? 90 : -90) + ' ' + x + ' ' + y + ')';
       const full = labelFor(chart, key);
-      const display = shorten(full, horizontal ? 39 : 21);
-      const suffix = chart.axes[key].scale === 'log' && !display.endsWith('(log₁₀)') ? ' (log₁₀)' : '';
-      const caption = text(x, y, display + suffix, 15, attrs, group);
+      // Fit the actual text. Keep units and the scale suffix together, including on rotated axes.
+      const available = (horizontal ? w : h) - 12;
+      const letters = Array.from(full);
+      let display = full;
+      let keep = Math.min(letters.length, 100);
+      while (measure.measureText(display).width > available * 1.25 && keep > 2) {
+        keep -= 2;
+        display = letters.slice(0, Math.ceil(keep / 2)).join('') + '…' + letters.slice(-Math.floor(keep / 2)).join('');
+      }
+      const size = Math.min(15, Math.floor(15 * available / (measure.measureText(display).width || 1)));
+      const caption = text(x, y, display, size, attrs, group);
       add('title', {}, full, caption);
     }
     Object.keys(axes).forEach(drawAxis);

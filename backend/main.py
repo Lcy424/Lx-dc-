@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import ai_local, catalog, charts, openalex, pmc, sources, store
+from . import ai_local, catalog, charts, experiment_tools, openalex, pmc, sources, store
 from .demo import DEMO_CSV
 from .literature import MAX_PDF_BYTES, page_png
 from .local_request import require_local_json
@@ -44,6 +44,11 @@ class ImportOpenAlex(Input):
 
 class ImportArxiv(Input):
     arxiv_id: str = Field(pattern=f"^{sources.ARXIV_ID}$")
+
+
+class OriginOptions(Input):
+    mode: Literal["line", "line-scatter", "scatter"] = "line-scatter"
+    grid: bool = True
 
 
 class ManualEvidence(Input):
@@ -98,6 +103,8 @@ def create_app(database: Path | None = None) -> FastAPI:
     )
     searching = Lock()
     downloading = Lock()
+    recognizing = Lock()
+    exporting = Lock()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     @app.middleware("http")
@@ -110,7 +117,10 @@ def create_app(database: Path | None = None) -> FastAPI:
                 )
             length = request.headers.get("content-length")
             # Allow room for the multipart envelope. Also check each file when reading it.
-            limit = MAX_PDF_BYTES if request.url.path == "/api/papers" else MAX_CSV_BYTES
+            limit = {
+                "/api/papers": MAX_PDF_BYTES,
+                "/_measurements/photo": experiment_tools.MAX_PHOTO_BYTES,
+            }.get(request.url.path, MAX_CSV_BYTES)
             if length and int(length) > limit + 65536:
                 return JSONResponse(
                     {"detail": "请求内容过大。"}, 413, headers={"Cache-Control": "no-store"}
@@ -121,7 +131,9 @@ def create_app(database: Path | None = None) -> FastAPI:
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
         )
-        if request.url.path.startswith(("/api/", "/_ai/", "/_library/", "/_charts/")):
+        if request.url.path.startswith(
+            ("/api/", "/_ai/", "/_library/", "/_charts/", "/_measurements/")
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -274,6 +286,44 @@ def create_app(database: Path | None = None) -> FastAPI:
         table = parse_csv(raw)
         with store.transaction(path, write=True) as db:
             return store.create_plot(db, run_id, raw, table, x, y)
+
+    @app.exception_handler(experiment_tools.ToolError)
+    async def tool_error(_, exc):
+        return JSONResponse({"detail": str(exc)}, 503)
+
+    @app.post("/_measurements/photo", include_in_schema=False)
+    def photo(request: Request, file: list[UploadFile]):
+        if request.headers.getlist("origin") != [str(request.base_url).rstrip("/")]:
+            raise HTTPException(403, "请从本机工作台识别照片。")
+        if "authorization" in request.headers:
+            raise HTTPException(400, "本机识别无需密钥。")
+        if len(file) != 1:
+            raise HTTPException(422, "请每次只选择一张照片。")
+        if not recognizing.acquire(blocking=False):
+            raise HTTPException(409, "上一张照片仍在识别，请稍后再试。")
+        try:
+            return experiment_tools.recognize(read_file(file[0], experiment_tools.MAX_PHOTO_BYTES))
+        finally:
+            recognizing.release()
+
+    @app.post("/_charts/{plot_id}/origin", include_in_schema=False)
+    def origin_project(plot_id: str, options: OriginOptions, request: Request):
+        require_local_json(request)
+        if "authorization" in request.headers:
+            raise HTTPException(400, "本机导出无需密钥。")
+        if not exporting.acquire(blocking=False):
+            raise HTTPException(409, "正在生成 Origin 工程，请稍后再试。")
+        try:
+            plot = get_plot(plot_id)
+            data = experiment_tools.project(plot, options.mode, options.grid)
+            name = f"{plot['plot_id']}_{plot['data_origin']}.opju"
+            return Response(
+                data,
+                media_type="application/octet-stream",
+                headers={"Content-Disposition": f'attachment; filename="{name}"'},
+            )
+        finally:
+            exporting.release()
 
     @app.post("/_charts/{run_id}", include_in_schema=False)
     def chart(
