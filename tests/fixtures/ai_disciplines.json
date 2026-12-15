@@ -1,0 +1,191 @@
+[
+  {
+    "id": "aerosol",
+    "field": "大气激光雷达",
+    "url": "https://amt.copernicus.org/articles/12/147/2019/amt-12-147-2019.pdf",
+    "sha256": "85ddb74cbcbc1e3f110fec5e318a5b913a3c16283ad232de4fded30610d1cb35",
+    "page": 3,
+    "lines": [38, 42],
+    "expected": [[40, "35", "MHz"], [40, "100", "ns"], [40, "15", "m"], [41, "1", "min"], [42, "22", "ns"]]
+  },
+  {
+    "id": "textile",
+    "field": "历史丝织品与染料",
+    "url": "https://www.mdpi.com/2673-7248/6/2/64/pdf",
+    "sha256": "9229aa8043d6fe69dbe828f77bd862cd945d26cddba2808b3c28d94a76973f2b",
+    "page": 6,
+    "lines": [11, 14],
+    "expected": [[12, "0.3–2.0", "mg"], [12, "3–12", "mm"], [13, "0.15", "mg/mL"]]
+  },
+  {
+    "id": "soil",
+    "field": "土壤科学",
+    "url": "https://soil.copernicus.org/articles/9/365/2023/soil-9-365-2023.pdf",
+    "sha256": "463e9c4248df8bb55ae10e2e818ef3d8531be79e95c17b4a95eee0a20dfdccee",
+    "page": 3,
+    "lines": [58, 60],
+    "expected": [[59, "1.00", ""], [59, "1.70", ""], [59, "2.00", ""], [59, "2.48", ""]]
+  },
+  {
+    "id": "ice",
+    "field": "高山冰川测量",
+    "url": "https://tc.copernicus.org/articles/11/469/2017/tc-11-469-2017.pdf",
+    "sha256": "2a6804eacab4715182f42fa2de7bf830c5363193a5e784c6833da53d79c9c672",
+    "page": 3,
+    "lines": [50, 54],
+    "expected": [[51, "7", "m"], [53, "3.5", "m"], [53, "18", "shots"]]
+  },
+  {
+    "id": "pigment",
+    "field": "中世纪手稿光谱",
+    "url": "https://www.mdpi.com/2075-163X/11/7/771/pdf",
+    "sha256": "5818efafbf8d04c01997c9290fb4758573db196e94f5cdddb387287144159dc4",
+    "page": 3,
+    "lines": [47, 50],
+    "expected": [[48, "300", "lines/mm"], [49, "500", "nm"], [49, "300", "nm"], [49, "1100", "nm"], [50, "2048", "pixels"], [50, "0.8", "nm"]]
+  },
+  {
+    "id": "watercolor",
+    "field": "水彩颜料文献回顾",
+    "url": "https://www.mdpi.com/2571-9408/8/8/304/pdf",
+    "sha256": "154733bd839dcc766e0f834ead39f9beb325792c5fd48044c45694df414c2e96",
+    "page": 3,
+    "lines": [10, 13],
+    "expected": []
+  },
+  {
+    "id": "parallax",
+    "field": "恒星视差",
+    "url": "https://arxiv.org/pdf/astro-ph/0409582",
+    "sha256": "fabcb9c48f26538c3ec458c684be9b1a3b112916d28bb57bf8e34151272095d9",
+    "page": 7,
+    "lines": [20, 22],
+    "expected": [[20, "±5", "mas"], [21, "±1.5", "mas"], [21, "10", "mas"], [21, "3", "mas"], [22, "2", "hours"]]
+  },
+  {
+    "id": "gravity",
+    "field": "冷原子重力测量",
+    "url": "https://arxiv.org/pdf/1803.11492",
+    "sha256": "ae4048d23d83cbced6f571c8aa9bbd2d6d6ad7756ad5b5328d6c33b303c00ad5",
+    "page": 2,
+    "lines": [57, 60],
+    "expected": [[58, "200", "µs"], [59, "12", "µs"]]
+  },
+  {
+    "id": "acoustic",
+    "field": "教堂声学",
+    "url": "https://www.mdpi.com/2624-599x/6/4/51/pdf",
+    "sha256": "dd3d18b054608dea90cb97c1ca669c04647d326c17231bf2b97f3863a9733cf6",
+    "page": 20,
+    "lines": [8, 13],
+    "expected": [[10, "−4.83", "dB"], [11, "−7.69", "dB"], [13, "−3.70", "dB"]]
+  },
+  {
+    "id": "curling",
+    "field": "冰壶运动力学",
+    "url": "https://arxiv.org/pdf/2203.00347",
+    "sha256": "96a48fe163ee0b67e222398c4fec2a943fffde6474480de889c29f1a399f37ad",
+    "page": 2,
+    "lines": [6, 10],
+    "expected": [[6, "60", "mm"], [7, "0.3", "rad/s"], [8, "0.3–0.7", "m/s"], [8, "0.7–1.2", "m/s"], [9, "0.6–1.5", "rad/s"], [9, "2–5", "rad/s"], [10, "6–9", "rad/s"]]
+  },
+  {
+    "id": "luthier",
+    "field": "制琴木材",
+    "url": "https://arxiv.org/pdf/1902.10977",
+    "sha256": "af304fcda73db5f60dc7b078163c2194d4babbe5ef4a1dc1e655d810b13cfde1",
+    "page": 6,
+    "lines": [11, 13],
+    "expected": [[12, "120", "mm"], [12, "2.5", "mm"], [12, "12", "mm"], [12, "150", "mm"], [12, "20±1", "°C"], [12, "65±2", "%"], [12, "3", "weeks"], [13, "12", "%"]]
+  },
+  {
+    "id": "cloth",
+    "field": "机器人展开织物",
+    "url": "https://arxiv.org/pdf/2508.16749",
+    "sha256": "c44a1dff77f6fe471123e7e70b03b6735ed494e18190396a44c5c4232962b274",
+    "page": 12,
+    "lines": [3, 7],
+    "expected": [[5, "0.60", ""], [5, "0.57", ""], [7, "0.49", ""], [7, "0.47", ""]]
+  },
+  {
+    "id": "speech",
+    "field": "乌克兰语韵律",
+    "url": "https://www.isca-archive.org/speechprosody_2024/lukaszewicz24_speechprosody.pdf",
+    "sha256": "962fd81d34a11079374ebcee8a3982120b708cd60e365f84808224106ec97946",
+    "page": 3,
+    "lines": [20, 24],
+    "expected": [[20, "1.941", ""], [20, "0.060", ""], [22, "-0.154", ""], [22, "0.059", ""], [22, "-2.588", ""], [22, ".05", ""]]
+  },
+  {
+    "id": "singing",
+    "field": "歌唱声学",
+    "url": "https://www.isca-archive.org/interspeech_2025/vurma25_interspeech.pdf",
+    "sha256": "e5176f4963f91b1eb88b42536c0467c24ef1cc197e2f8222dfeea766aba5e7e0",
+    "page": 3,
+    "lines": [36, 40],
+    "expected": [[38, "−0.46", ""], [39, "−0.34", ""], [39, "−0.17", ""], [39, "0.001", ""]]
+  },
+  {
+    "id": "german",
+    "field": "德语语速",
+    "url": "https://www.isca-archive.org/isaph_2024/greisbach24_isaph.pdf",
+    "sha256": "2608df695f08c227ccf27e7548fc36c6761cf8d56d102de24e6521dc2ad8a92b",
+    "page": 3,
+    "lines": [22, 26],
+    "expected": [[24, "75.2", "%"], [24, "74.8", "%"], [24, "75.1", "%"]]
+  },
+  {
+    "id": "ocean",
+    "field": "海洋化学",
+    "url": "https://essd.copernicus.org/articles/16/743/2024/essd-16-743-2024.pdf",
+    "sha256": "c51277daa444761ee6bfbe26e250f7e0a6138d4d702c7d468bfa470f23f1dda7",
+    "page": 6,
+    "lines": [13, 18],
+    "expected": [[13, "0.302", "µmol L−1"], [16, "1.027", "µmol L−1"], [16, "0.030", "µmol L−1"], [18, "0.064", "µmol L−1"], [18, "0.608", "µmol L−1"]]
+  },
+  {
+    "id": "snow",
+    "field": "雪粒成像仪器",
+    "url": "https://amt.copernicus.org/articles/18/2261/2025/amt-18-2261-2025.pdf",
+    "sha256": "5eacb68de4daf1b784525a31fb0c141c7a38c44c57fb549ed469edcf6b267ee5",
+    "page": 5,
+    "lines": [10, 13],
+    "expected": [[11, "5", "fps"], [11, "200", "fps"], [12, "20", "µs"]]
+  },
+  {
+    "id": "tang",
+    "field": "唐诗计算分析",
+    "url": "https://aclanthology.org/2026.aacl-long.64.pdf",
+    "sha256": "d5699bda937d51edccabb90a244e5aba4bf40cc693070fe0b8f7d9021fb0bb96",
+    "page": 7,
+    "lines": [21, 24],
+    "expected": [[21, "6.3", "%"], [23, "6.3", "%"], [23, "1.6", "%"]]
+  },
+  {
+    "id": "privacy",
+    "field": "隐私行为经济学",
+    "url": "https://www.mdpi.com/2073-4336/10/3/28/pdf",
+    "sha256": "b33b598eef7f8e9eae6d70f6941ca50a79bd3e67a81dbcf33931fdf1e6f32ae0",
+    "page": 8,
+    "lines": [51, 54],
+    "expected": [[53, "11.33", "€"], [53, "12.07", "€"], [53, "9.73", "€"], [53, "9.78", "€"]]
+  },
+  {
+    "id": "heritage",
+    "field": "中文颜料太赫兹光谱",
+    "url": "https://www.researching.cn/ArticlePdf/m00002/2025/62/7/0730003.pdf",
+    "sha256": "d492c233180ee84d851417060fd0da18f70fc9523960b85a7010973f2e54d4e9",
+    "page": 5,
+    "lines": [3, 9],
+    "expected": [[4, "1.5~1.7", ""], [5, "1.5~1.75", ""], [6, "1.4~1.7", ""], [6, "1.3~1.65", ""], [7, "1.45~1.5", ""], [8, "1.35~1.5", ""]]
+  },
+  {
+    "id": "wind",
+    "field": "风能与电气测量",
+    "url": "https://www.mdpi.com/1996-1073/16/7/3015/pdf",
+    "sha256": "b26d89bb6bd63594ef923c4deec63aefcb3779fdab81b03deb229836bc89221e",
+    "page": 12,
+    "lines": [2, 8],
+    "expected": [[4, "4.13", "m/s"], [4, "130", "mA"], [5, "3.06", "m/s"], [5, "86", "mA"], [6, "5.36", "m/s"], [6, "210", "mA"], [7, "3.57", "m/s"], [7, "145", "mA"], [8, "5.68", "m/s"], [8, "376", "mA"]]
+  }
+]
