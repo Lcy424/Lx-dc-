@@ -18,7 +18,7 @@ def transport(monkeypatch):
 
     class Connection:
         def __init__(self, host, timeout):
-            self.host = host
+            self.host = host.host if isinstance(host, ai_client.Gateway) else host
             assert timeout > 0
             self.closed = False
 
@@ -139,3 +139,45 @@ def test_transport_failure_redacted(transport, monkeypatch, error):
         ai_client.extract("deepseek", "model", key, [])
     assert key not in str(exc.value)
     assert len(calls) == 1 and calls[0][0].closed and response.closed
+
+
+@pytest.mark.parametrize("fence", ["", "```json", "```"])
+def test_compatible_request_is_minimal_and_uses_validated_transport(transport, monkeypatch, fence):
+    response, calls = transport
+    content = '{"items":[]}'
+    if fence:
+        content = f"{fence}\n{content}\n```"
+    response.write(answer(content))
+    response.seek(0)
+    monkeypatch.setattr(ai_client, "GatewayConnection", ai_client.HTTPSConnection)
+    monkeypatch.setattr(
+        ai_client, "HTTPSConnection", lambda *a, **kw: pytest.fail("official fallback")
+    )
+    spec = ai_client.Gateway("gateway.example.com", "/api/v1/chat/completions")
+    key = secrets.token_hex(20)
+    lines = [[5, 9, "Only selected synthetic text"]]
+    assert ai_client.extract(spec, "org/model:tag", key, lines) == {"items": []}
+    [(conn, method, path, body, headers)] = calls
+    assert (conn.host, path, method) == (spec.host, spec.path, "POST")
+    assert response.closed and conn.closed
+    assert headers["Authorization"] == "Bearer " + key and key.encode() not in body
+    data = json.loads(body)
+    assert set(data) == {"model", "messages", "max_tokens"}
+    assert data["model"] == "org/model:tag" and data["max_tokens"] > 0
+    assert json.loads(data["messages"][1]["content"]) == {"lines": lines}
+
+
+@pytest.mark.parametrize("status", [302, 307, 401, 403, 429, 502])
+def test_third_party_never_forwards_or_leaks_credentials(transport, monkeypatch, status):
+    response, calls = transport
+    response.status = status
+    key = secrets.token_hex(18)
+    response.write(key.encode())
+    response.seek(0)
+    monkeypatch.setattr(ai_client, "GatewayConnection", ai_client.HTTPSConnection)
+    with pytest.raises(ai_client.InferenceError) as error:
+        ai_client.extract(
+            ai_client.Gateway("gateway.example.com", "/chat/completions"), "name", key, []
+        )
+    assert key not in str(error.value)
+    assert len(calls) == 1 and response.closed and calls[0][0].closed

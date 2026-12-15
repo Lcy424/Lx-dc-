@@ -611,11 +611,23 @@
             </div>
             <div class="field">
               <label for="ai-model">模型</label>
-              <input type="text" id="ai-model" class="input mono-input" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称">
+              <input type="text" id="ai-model" aria-describedby="ai-model-error" class="input mono-input" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称">
+              <div id="ai-model-error" class="form-error" role="alert" hidden></div>
             </div>
           </div>
 
-          <div class="ai-target-strip" aria-live="polite">
+          <div id="ai-custom-url-field" class="field ai-custom-url-field" hidden>
+            <div class="label-row">
+              <label for="ai-base-url">接口地址 <span class="req">*</span></label>
+              <span class="micro-label">仅支持 HTTPS 域名</span>
+            </div>
+            <input type="url" id="ai-base-url" list="ai-gateways" class="input mono-input" maxlength="512" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://api.example.com/v1" aria-describedby="ai-base-url-hint ai-base-url-error">
+            <datalist id="ai-gateways"></datalist>
+            <div id="ai-base-url-hint" class="ai-field-hint" hidden></div>
+            <div id="ai-base-url-error" class="form-error" role="alert" hidden></div>
+          </div>
+
+          <div id="ai-target-strip" class="ai-target-strip" aria-live="polite">
             <span class="ai-target-host-wrap">
               <span>发送至</span>
               <code id="ai-target-host" class="ai-host-code"></code>
@@ -655,6 +667,14 @@
             </div>
             <input type="password" id="ai-key" class="input mono-input" maxlength="2048" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="粘贴当前服务商 API 密钥">
           </div>
+
+          <label id="ai-trust-host-wrap" class="ai-trust-box" for="ai-trust-host" hidden>
+            <input type="checkbox" id="ai-trust-host" class="ai-trust-checkbox">
+            <span class="ai-trust-text">
+              <span>同意将密钥和所选文字发送至</span>
+              <code id="ai-trust-host-name" class="ai-trust-host-code"></code>
+            </span>
+          </label>
 
           <p class="ai-consent-note">请确认有权分享所选页文字。服务商可能收费。</p>
 

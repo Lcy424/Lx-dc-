@@ -8,7 +8,7 @@ from threading import Lock
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import ai_client, store
+from . import ai_client, ai_gateway, store
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
 
 
@@ -20,6 +20,8 @@ class LocalRequest(BaseModel):
 class Parse(LocalRequest):
     provider: str = Field(min_length=1, max_length=32)
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
+    base_url: str = Field(default="", max_length=512)
+    trusted_host: str = Field(default="", max_length=253)
     start_page: int
     end_page: int
     consent: bool
@@ -53,6 +55,14 @@ def router(path: Path) -> APIRouter:
             "providers": [
                 {"id": key, "name": spec.name, "host": spec.host, "model": spec.model}
                 for key, spec in ai_client.PROVIDERS.items()
+            ]
+            + [{"id": "custom", "name": "第三方（OpenAI 兼容）", "host": "", "model": ""}],
+            "gateways": [
+                {
+                    "name": name,
+                    "url": "https://" + spec.host + spec.path.removesuffix("/chat/completions"),
+                }
+                for spec, name in ai_gateway.PRESETS.items()
             ],
             "max_chars": ai_client.MAX_CHARS,
             "max_items": ai_client.MAX_ITEMS,
@@ -63,16 +73,23 @@ def router(path: Path) -> APIRouter:
         _local_write(request)
         if not body.consent:
             raise HTTPException(403, "请先确认所选页和接收方。")
-        if body.provider not in ai_client.PROVIDERS:
+        provider = body.provider
+        if provider == "custom":
+            provider = ai_gateway.destination(body.base_url, body.trusted_host)
+        elif provider not in ai_client.PROVIDERS:
             raise ValueError("请选择已支持的服务商。")
+        elif {"base_url", "trusted_host"} & body.model_fields_set:
+            raise ValueError("官方接口使用固定地址。")
         credentials = request.headers.getlist("authorization")
         match = (
             re.fullmatch(r"Bearer ([!-~]{8,2048})", credentials[0])
             if len(credentials) == 1
             else None
         )
-        if not match or match[1] in body.model:
-            raise ValueError("请检查 API 密钥和模型名称。")
+        if not match or any(
+            match[1].lower() in value.lower() for value in (body.model, body.base_url)
+        ):
+            raise ValueError("密钥只能填在 API 密钥栏，请检查输入。")
 
         with store.transaction(path) as db:
             pages, parameters = _read_paper(db, body.paper_id)
@@ -81,7 +98,7 @@ def router(path: Path) -> APIRouter:
             raise HTTPException(409, "已有解析任务正在进行，请稍后再试。")
         try:
             result = ai_client.extract(
-                body.provider,
+                provider,
                 body.model,
                 match[1],
                 [[p, n, text] for (p, n), text in lines.items()],

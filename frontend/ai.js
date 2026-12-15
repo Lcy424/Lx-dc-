@@ -3,6 +3,10 @@
 
   var DEFAULT_MAX_CHARS = 48000;
   var DEFAULT_MAX_ITEMS = 60;
+  var CUSTOM_PROVIDER_ID = 'custom';
+  var BASE_URL_MAX_LEN = 512;
+  var DOMAIN_LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+  var LOCAL_DOMAIN_RE = /^(localhost|local|localdomain|internal|home|lan|arpa|onion|invalid|test|example)$/;
 
   var bridge = null;
   var els = {};
@@ -17,6 +21,7 @@
     maxChars: DEFAULT_MAX_CHARS,
     maxItems: DEFAULT_MAX_ITEMS,
     selectedProviderId: '',
+    trustedUrl: '',
 
     dialogOpen: false,
     minimized: false,
@@ -164,6 +169,48 @@
     if (els.keyInput) {
       els.keyInput.value = '';
     }
+  }
+
+  function clearTrustHost() {
+    state.trustedUrl = '';
+    if (els.trustHost) {
+      els.trustHost.checked = false;
+    }
+  }
+
+  function clearCredentialsAndTrust() {
+    clearApiKey();
+    clearTrustHost();
+  }
+
+  function isCustomProvider(provider) {
+    return Boolean(provider && provider.id === CUSTOM_PROVIDER_ID);
+  }
+
+  function isValidModelId(model) {
+    return /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/.test(model);
+  }
+
+  // Check the original spelling first. URL alone would silently normalize dot segments.
+  function evaluateBaseUrl(raw) {
+    var value = raw.trim();
+    var invalid = { valid: false, empty: !value, error: '请使用公网 HTTPS 域名，去掉账号、参数和特殊路径。' };
+    var match = /^https:\/\/([a-z0-9.-]{1,253})(?::443)?((?:\/[a-z0-9._~-]+)*\/?)$/i.exec(value);
+    if (!match || value.length > BASE_URL_MAX_LEN) return invalid;
+    var host = match[1].toLowerCase();
+    var labels = host.split('.');
+    var tld = labels[labels.length - 1];
+    var path = match[2].replace(/\/$/, '') || '/v1';
+    if (labels.length < 2 || !/^[a-z]{2,63}$/.test(tld) || LOCAL_DOMAIN_RE.test(tld) ||
+        labels.some(function (label) { return !DOMAIN_LABEL_RE.test(label); }) ||
+        path.split('/').some(function (part) { return part === '.' || part === '..'; })) {
+      return invalid;
+    }
+    try {
+      if (new URL(value).hostname !== host) return invalid;
+    } catch (_) { return invalid; }
+    if (!path.endsWith('/chat/completions')) path += '/chat/completions';
+    return { valid: true, trimmed: value, host: host, resolvedPath: path };
   }
 
   function setInlineError(el, message) {
@@ -324,11 +371,12 @@
       var name = typeof p.name === 'string' ? p.name.trim() : '';
       var host = typeof p.host === 'string' ? p.host.trim() : '';
       var model = typeof p.model === 'string' ? p.model.trim() : '';
-      if (!id || !host) continue;
+      var isCustom = id === CUSTOM_PROVIDER_ID;
+      if (!id || (!isCustom && !host)) continue;
       providers.push({
         id: id,
         name: name || id,
-        host: host,
+        host: isCustom ? '' : host,
         model: model
       });
     }
@@ -378,24 +426,30 @@
       state.providers = parsed.providers;
       state.maxChars = parsed.maxChars;
       state.maxItems = parsed.maxItems;
+      var gateways = Array.isArray(res.payload.gateways) ? res.payload.gateways : [];
+      var suggestions = $('ai-gateways');
+      suggestions.replaceChildren();
+      gateways.forEach(function (entry) {
+        suggestions.appendChild(createEl('option', { text: entry.name, attrs: { value: entry.url } }));
+      });
       state.configLoaded = true;
       state.configError = '';
 
       if (state.providers.length > 0) {
-        state.selectedProviderId = state.providers[0].id;
+        var defaultProvider = state.providers[0];
+        state.selectedProviderId = defaultProvider.id;
         renderProviderOptions();
-        els.modelInput.value = state.providers[0].model;
+        els.modelInput.value = defaultProvider.model;
       } else {
         state.selectedProviderId = '';
         renderProviderOptions();
         els.modelInput.value = '';
       }
+      clearTrustHost();
 
       if (state.dialogOpen) {
         renderDialogAll();
-        if (state.providers.length > 0 && els.keyInput) {
-          els.keyInput.focus();
-        }
+        focusInitialInput();
       }
       return true;
     })();
@@ -516,13 +570,14 @@
 
   function renderProviderOptions() {
     clearEl(els.providerSelect);
-    for (var i = 0; i < state.providers.length; i++) {
-      var p = state.providers[i];
-      els.providerSelect.appendChild(createEl('option', {
-        text: p.name,
-        attrs: { value: p.id }
-      }));
-    }
+    var official = createEl('optgroup', { attrs: { label: '官方服务' } });
+    var custom = createEl('optgroup', { attrs: { label: '第三方服务' } });
+    state.providers.forEach(function (p) {
+      var group = isCustomProvider(p) ? custom : official;
+      group.appendChild(createEl('option', { text: p.name, attrs: { value: p.id } }));
+    });
+    if (official.children.length) els.providerSelect.appendChild(official);
+    if (custom.children.length) els.providerSelect.appendChild(custom);
     if (state.selectedProviderId) {
       els.providerSelect.value = state.selectedProviderId;
     }
@@ -574,7 +629,25 @@
     els.endPage.max = String(totalPages);
 
     var provider = getSelectedProvider();
-    els.targetHost.textContent = provider ? provider.host : '未选择';
+    var isCustom = isCustomProvider(provider);
+    var urlCheck = isCustom ? evaluateBaseUrl(els.baseUrlInput.value) : null;
+    var invalidUrl = isCustom && !urlCheck.valid && !urlCheck.empty;
+    var model = els.modelInput.value.trim();
+    var modelValid = isValidModelId(model);
+    els.modelInput.placeholder = isCustom ? 'org/model:tag' : '模型名称';
+    els.modelInput.setAttribute('aria-invalid', String(Boolean(model && !modelValid)));
+    setInlineError(els.modelError, model && !modelValid ? '请填写服务商给出的模型 ID。' : '');
+    els.customUrlField.hidden = els.trustHostWrap.hidden = !isCustom;
+    els.targetStrip.classList.toggle('is-custom', isCustom);
+    setInlineError(els.baseUrlError, invalidUrl ? urlCheck.error : '');
+    els.baseUrlInput.setAttribute('aria-invalid', String(invalidUrl));
+    els.baseUrlHint.hidden = !isCustom || !urlCheck.valid;
+    els.baseUrlHint.textContent = isCustom && urlCheck.valid ? '请求路径 ' + urlCheck.resolvedPath : '';
+    els.trustHostName.textContent = isCustom && urlCheck.valid ? urlCheck.host : '';
+    els.targetHost.textContent = isCustom
+      ? (urlCheck.host || (invalidUrl ? '地址无效' : '请填写接口地址'))
+      : (provider ? provider.host : '未选择');
+    if (!isCustom || !urlCheck.valid || state.trustedUrl !== urlCheck.trimmed) clearTrustHost();
 
     var range = evaluateRange();
     if (range.valid) {
@@ -602,20 +675,27 @@
     var busy = state.isParsing || state.isSaving;
     els.providerSelect.disabled = busy || !state.configLoaded;
     els.modelInput.disabled = busy || !state.configLoaded;
+    els.baseUrlInput.disabled = busy || !state.configLoaded;
     els.startPage.disabled = busy || !state.configLoaded;
     els.endPage.disabled = busy || !state.configLoaded;
     els.btnRangeCurrent.disabled = busy || !state.configLoaded;
     els.btnRangeAll.disabled = busy || !state.configLoaded;
     els.keyInput.disabled = busy || !state.configLoaded;
 
+    var trustDisabled = busy || !state.configLoaded || !isCustom || !urlCheck.valid;
+    els.trustHost.disabled = trustDisabled;
+    els.trustHostWrap.classList.toggle('is-disabled', trustDisabled);
+
     els.parseStatus.hidden = !state.isParsing;
     els.btnAbort.hidden = !state.isParsing;
     if (state.isParsing && provider && range) {
-      els.parseStatusText.textContent = '正在向 ' + provider.host + ' 发送并解析' +
+      var statusHost = els.targetHost.textContent;
+      els.parseStatusText.textContent = '正在向 ' + statusHost + ' 发送并解析' +
         formatRangeLabel(range.startPage, range.endPage) + '…';
     }
 
-    els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy || !range.valid;
+    var customBlocked = isCustom && (!urlCheck.valid || !modelValid || !els.trustHost.checked);
+    els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy || !range.valid || customBlocked;
     els.submitBtn.textContent = state.isParsing ? '解析中…' : '发送所选页并解析';
   }
 
@@ -856,6 +936,15 @@
     bridge.triggerBtn.disabled = !Boolean(ctx.ready);
   }
 
+  function focusInitialInput() {
+    if (!state.configLoaded || !state.providers.length) return els.closeBtn.focus();
+    if (isCustomProvider(getSelectedProvider())) {
+      if (!evaluateBaseUrl(els.baseUrlInput.value).valid) return els.baseUrlInput.focus();
+      if (!isValidModelId(els.modelInput.value.trim())) return els.modelInput.focus();
+    }
+    els.keyInput.focus();
+  }
+
   function openDialog(triggerEl) {
     var ctx = getContext();
     if (!ctx.ready || !ctx.paper) return;
@@ -886,7 +975,7 @@
     els.endPage.value = String(defaultPage);
     els.textPreviewDetails.open = false;
 
-    clearApiKey();
+    clearCredentialsAndTrust();
     setInlineError(els.parseError, '');
     setInlineError(els.saveError, '');
 
@@ -896,16 +985,14 @@
 
     if (!state.configLoaded && !state.configLoading) {
       ensureConfigLoaded();
-    } else if (state.configLoaded && state.providers.length > 0 && els.keyInput) {
-      els.keyInput.focus();
-    } else if (els.closeBtn) {
-      els.closeBtn.focus();
+    } else {
+      focusInitialInput();
     }
   }
 
   function handleLocateQuote(item) {
     if (!bridge || typeof bridge.jumpToQuote !== 'function') return;
-    clearApiKey();
+    clearCredentialsAndTrust();
     state.minimized = true;
     state.minimizedPage = Number(item.page) || 1;
     state.dialogOpen = false;
@@ -920,6 +1007,7 @@
       resetAndCloseDialog(false);
       return;
     }
+    clearCredentialsAndTrust();
     state.minimized = false;
     state.minimizedPage = null;
     renderMinimizedBar();
@@ -936,7 +1024,7 @@
   function resetAndCloseDialog(restoreFocus) {
     state.sessionSeq++;
     abortInFlight();
-    clearApiKey();
+    clearCredentialsAndTrust();
 
     state.dialogOpen = false;
     state.minimized = false;
@@ -979,9 +1067,30 @@
       return;
     }
 
+    var isCustom = isCustomProvider(provider);
+    var urlCheck = isCustom ? evaluateBaseUrl(els.baseUrlInput.value) : null;
+    if (isCustom) {
+      renderFormState();
+      if (!urlCheck.valid) {
+        setInlineError(els.parseError, urlCheck.error || '请输入有效的 HTTPS 域名地址。');
+        els.baseUrlInput.focus();
+        return;
+      }
+      if (!els.trustHost.checked || state.trustedUrl !== urlCheck.trimmed) {
+        setInlineError(els.parseError, '请确认接收密钥和文字的域名。');
+        els.trustHost.focus();
+        return;
+      }
+    }
+
     var model = String(els.modelInput.value || '').trim();
     if (!model) {
       setInlineError(els.parseError, '请填写模型名称。');
+      els.modelInput.focus();
+      return;
+    }
+    if (!isValidModelId(model)) {
+      setInlineError(els.parseError, '请检查模型 ID。');
       els.modelInput.focus();
       return;
     }
@@ -1000,14 +1109,42 @@
       els.keyInput.focus();
       return;
     }
-    if (!/^[!-~]{8,2048}$/.test(apiKey) || model.includes(apiKey)) {
-      setInlineError(els.parseError, '请检查密钥格式和模型名称。');
+    if (!/^[!-~]{8,2048}$/.test(apiKey) ||
+        model.toLowerCase().includes(apiKey.toLowerCase()) ||
+        (isCustom && urlCheck.trimmed.toLowerCase().includes(apiKey.toLowerCase()))) {
+      setInlineError(
+        els.parseError,
+        isCustom ? '请检查密钥格式、模型名称和接口地址。' : '请检查密钥格式和模型名称。'
+      );
       els.keyInput.focus();
       return;
     }
 
     var reqPaperId = String(ctx.paper.paper_id);
     var reqSeq = ++state.sessionSeq;
+
+    var headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer ' + apiKey
+    };
+    var payloadObj = {
+      paper_id: reqPaperId,
+      provider: provider.id,
+      model: model,
+      start_page: range.startPage,
+      end_page: range.endPage,
+      consent: true
+    };
+    if (isCustom) {
+      payloadObj.base_url = urlCheck.trimmed;
+      payloadObj.trusted_host = urlCheck.host;
+    }
+    var bodyStr = JSON.stringify(payloadObj);
+
+    // Clear user key and custom trust confirmation immediately upon dispatching request
+    apiKey = '';
+    clearCredentialsAndTrust();
 
     abortInFlight();
     var controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -1016,24 +1153,6 @@
     state.parseResult = null;
     state.selectedIndices = new Set();
     renderDialogAll();
-
-    var headers = {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Accept': 'application/json',
-      'Authorization': 'Bearer ' + apiKey
-    };
-    var bodyStr = JSON.stringify({
-      paper_id: reqPaperId,
-      provider: provider.id,
-      model: model,
-      start_page: range.startPage,
-      end_page: range.endPage,
-      consent: true
-    });
-
-    // Clear user key from input & local scope immediately upon dispatching request
-    apiKey = '';
-    clearApiKey();
 
     var resPromise = fetchSameOriginJson('/_ai/parse', {
       method: 'POST',
@@ -1117,7 +1236,7 @@
     }
     state.sessionSeq++;
     state.isParsing = false;
-    clearApiKey();
+    clearCredentialsAndTrust();
     setInlineError(els.parseError, '已中止解析等待。');
     renderDialogAll();
   }
@@ -1154,7 +1273,7 @@
     var controller = typeof AbortController === 'function' ? new AbortController() : null;
     state.saveAbort = controller;
     state.isSaving = true;
-    clearApiKey();
+    clearCredentialsAndTrust();
     renderDialogAll();
 
     var res = await fetchSameOriginJson('/_ai/save', {
@@ -1219,6 +1338,12 @@
       parseForm: $('ai-parse-form'),
       providerSelect: $('ai-provider'),
       modelInput: $('ai-model'),
+      customUrlField: $('ai-custom-url-field'),
+      baseUrlInput: $('ai-base-url'),
+      baseUrlHint: $('ai-base-url-hint'),
+      baseUrlError: $('ai-base-url-error'),
+      targetStrip: $('ai-target-strip'),
+      modelError: $('ai-model-error'),
       targetHost: $('ai-target-host'),
       scopeSummary: $('ai-scope-summary'),
       startPage: $('ai-start-page'),
@@ -1230,6 +1355,9 @@
       textPreviewSummary: $('ai-text-preview-summary'),
       textPreviewBody: $('ai-text-preview-body'),
       keyInput: $('ai-key'),
+      trustHostWrap: $('ai-trust-host-wrap'),
+      trustHost: $('ai-trust-host'),
+      trustHostName: $('ai-trust-host-name'),
       parseError: $('ai-parse-error'),
       parseStatus: $('ai-parse-status'),
       parseStatusText: $('ai-parse-status-text'),
@@ -1272,7 +1400,7 @@
 
     els.dialog.addEventListener('close', function () {
       if (els.dialog.open) return;
-      clearApiKey();
+      clearCredentialsAndTrust();
       if (state.dialogOpen) {
         state.dialogOpen = false;
         state.sessionSeq++;
@@ -1300,22 +1428,36 @@
       ensureConfigLoaded();
     });
 
-    // Provider switch clears API key, updates model & real recipient host
+    // Provider switch clears API key, trust confirmation, results & updates model/recipient
     els.providerSelect.addEventListener('change', function () {
+      if (state.isParsing || state.isSaving) return;
       state.selectedProviderId = els.providerSelect.value;
-      clearApiKey();
+      els.baseUrlInput.value = '';
+      clearCredentialsAndTrust();
       var provider = getSelectedProvider();
       els.modelInput.value = provider ? provider.model : '';
       handleRangeChange();
     });
 
     function handleRangeChange() {
+      if (state.isParsing || state.isSaving) return;
       setInlineError(els.parseError, '');
       setInlineError(els.saveError, '');
       state.parseResult = null;
       state.selectedIndices.clear();
       renderDialogAll();
     }
+
+    els.baseUrlInput.addEventListener('input', function () {
+      clearCredentialsAndTrust();
+      handleRangeChange();
+    });
+    els.trustHost.addEventListener('change', function () {
+      var check = evaluateBaseUrl(els.baseUrlInput.value);
+      state.trustedUrl = check.valid && els.trustHost.checked ? check.trimmed : '';
+      setInlineError(els.parseError, '');
+      renderFormState();
+    });
     els.modelInput.addEventListener('input', handleRangeChange);
     els.startPage.addEventListener('input', handleRangeChange);
     els.startPage.addEventListener('change', handleRangeChange);
@@ -1371,10 +1513,10 @@
       syncCheckboxesFromState();
     });
 
-    // Clear API key on page refresh / unload / bfcache restore
-    global.addEventListener('beforeunload', clearApiKey);
-    global.addEventListener('pagehide', clearApiKey);
-    global.addEventListener('pageshow', clearApiKey);
+    // Clear API key & trust confirmation on page refresh / unload / bfcache restore
+    global.addEventListener('beforeunload', clearCredentialsAndTrust);
+    global.addEventListener('pagehide', clearCredentialsAndTrust);
+    global.addEventListener('pageshow', clearCredentialsAndTrust);
   }
 
   // =========================================================================
@@ -1387,7 +1529,7 @@
       cacheElements();
       if (!els.dialog || state.initialized) return;
       state.initialized = true;
-      clearApiKey();
+      clearCredentialsAndTrust();
       bindEvents();
       syncTriggerButton();
     },
@@ -1401,7 +1543,7 @@
         if (state.dialogOpen || state.minimized || state.isParsing || state.isSaving || state.parseResult) {
           resetAndCloseDialog(false);
         } else {
-          clearApiKey();
+          clearCredentialsAndTrust();
         }
         return;
       }

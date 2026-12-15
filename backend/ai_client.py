@@ -1,10 +1,12 @@
-"""Single-request, non-streaming inference against fixed HTTPS destinations."""
+"""Single-request, non-streaming inference against an official or confirmed HTTPS endpoint."""
 
 import json
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from time import monotonic
+
+from .ai_gateway import Gateway, GatewayConnection
 
 MAX_CHARS = 48_000
 MAX_ITEMS = 60
@@ -81,17 +83,20 @@ def _read(response, deadline):
     raise InferenceError("模型回复过长，请缩小页码范围。")
 
 
-def extract(provider: str, model: str, key: str, lines: list) -> dict:
+def extract(provider: str | Gateway, model: str, key: str, lines: list) -> dict:
     """One HTTPS POST. No redirects, fallback services, system proxies or automatic retries."""
-    spec = PROVIDERS[provider]
+    custom = isinstance(provider, Gateway)
+    spec = provider if custom else PROVIDERS[provider]
     payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": json.dumps({"lines": lines}, ensure_ascii=False)},
         ],
-        "response_format": {"type": "json_object"},
     }
+    # Compatible gateways need not implement the optional structured output parameter.
+    if not custom:
+        payload["response_format"] = {"type": "json_object"}
     if provider == "openai":
         payload.update(max_completion_tokens=8192, store=False)
     else:
@@ -102,13 +107,20 @@ def extract(provider: str, model: str, key: str, lines: list) -> dict:
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
     deadline = monotonic() + TIMEOUT
     try:
-        with closing(HTTPSConnection(spec.host, timeout=TIMEOUT)) as connection:
+        connection = (
+            GatewayConnection(spec, timeout=TIMEOUT)
+            if custom
+            else HTTPSConnection(spec.host, timeout=TIMEOUT)
+        )
+        with closing(connection):
             connection.request("POST", spec.path, body=body, headers=headers)
             with closing(connection.getresponse()) as response:
                 data = _read(response, deadline)
     except TimeoutError:
         raise InferenceError("等待模型超时，请缩小页码范围。服务商可能已计费。") from None
     except (HTTPException, OSError, ValueError):
+        if custom:
+            raise InferenceError("无法连接第三方服务，请检查公网域名、HTTPS 证书和网络。") from None
         raise InferenceError("无法连接到模型服务，请检查网络或稍后再试。") from None
 
     try:
@@ -117,7 +129,13 @@ def extract(provider: str, model: str, key: str, lines: list) -> dict:
             raise InferenceError("模型回复被截断，请缩小页码范围。")
         if choice.get("finish_reason") != "stop":
             raise InferenceError("模型没有正常结束，本次未导入数据。")
-        result = json.loads(choice["message"]["content"])
+        content = choice["message"]["content"].strip()
+        if custom and content.startswith("```") and content.endswith("```"):
+            # Accept one complete JSON code block only, never search free text for an answer.
+            fence, _, rest = content.partition("\n")
+            if fence.strip().lower() in {"```", "```json"}:
+                content = rest.removesuffix("```").strip()
+        result = json.loads(content)
         if not isinstance(result, dict) or not isinstance(result.get("items"), list):
             raise TypeError
         if not isinstance(result.get("limited", False), bool):

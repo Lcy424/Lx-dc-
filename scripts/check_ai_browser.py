@@ -70,6 +70,69 @@ def verify_export(page, key):
     expect(loc("#trace-detail-panel")).to_contain_text("1430")
 
 
+def custom_form(page, path, key):
+    loc = page.locator
+    provider = loc("#ai-provider")
+    url = loc("#ai-base-url")
+    trust = loc("#ai-trust-host")
+    submit = loc("#ai-submit")
+    expect(url).to_be_hidden()
+    expect(trust).to_be_hidden()
+    loc("#ai-key").fill(key)
+    provider.select_option("custom")
+    expect(loc("#ai-key")).to_have_value("")
+    expect(loc("#ai-model")).to_have_value("")
+    expect(url).to_be_visible()
+    expect(loc('#ai-gateways option[value="https://openrouter.ai/api/v1"]')).to_have_count(1)
+    expect(submit).to_be_disabled()
+    for invalid in (
+        "http://gateway.example.com",
+        "https://127.0.0.1",
+        "https://gateway.example.com/a/../b",
+        "https://gateway.example.com/?q=test",
+    ):
+        url.fill(invalid)
+        expect(loc("#ai-base-url-error")).to_be_visible()
+        expect(trust).to_be_disabled()
+    url.fill("https://gateway.example.com")
+    expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /v1/chat/completions")
+    trust.check()
+    expect(submit).to_be_disabled()
+    loc("#ai-key").fill(key)
+    url.fill("https://Gateway.Example.com:443/api/v1/")
+    expect(trust).not_to_be_checked()
+    expect(loc("#ai-key")).to_have_value("")
+    expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /api/v1/chat/completions")
+    expect(loc("#ai-target-host")).to_have_text("gateway.example.com")
+    expect(loc("#ai-trust-host-name")).to_have_text("gateway.example.com")
+    loc("#ai-model").fill("org/model:tag")
+    loc("#ai-key").fill(key)
+    expect(submit).to_be_disabled()
+    trust.focus()
+    page.keyboard.press("Space")
+    expect(submit).to_be_enabled()
+    check(page, path, "custom")
+    with page.expect_request("**/_ai/parse") as request:
+        submit.click()
+    data = request.value.post_data_json
+    assert (data["provider"], data["trusted_host"]) == ("custom", "gateway.example.com")
+    assert data["base_url"] == "https://Gateway.Example.com:443/api/v1/"
+    expect(loc("#ai-key")).to_have_value("")
+    expect(trust).not_to_be_checked()
+    expect(loc(".ai-item-card")).to_have_count(3)
+    expect(submit).to_be_disabled()
+    url.fill("https://other.example.com/chat/completions")
+    expect(loc("#ai-results-section")).not_to_be_visible()
+    expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /chat/completions")
+    trust.check()
+    loc("#ai-key").fill(key)
+    provider.select_option("gemini")
+    expect(loc("#ai-key")).to_have_value("")
+    expect(trust).not_to_be_checked()
+    expect(url).to_be_hidden()
+    expect(loc("#ai-target-host")).to_have_text("generativelanguage.googleapis.com")
+
+
 def exercise(page, url, path):
     loc = page.locator
     errors, requests, calls = [], [], []
@@ -94,7 +157,11 @@ def exercise(page, url, path):
     page.on("request", observe)
 
     def model(provider, name, credential, lines):
-        assert provider == "gemini" and credential == key
+        if name == "org/model:tag":
+            assert provider == ai_client.Gateway("gateway.example.com", "/api/v1/chat/completions")
+        else:
+            assert provider == "gemini"
+        assert credential == key
         assert len(lines) == 3 and {line[0] for line in lines} == {2}
         assert "Local only" not in str(lines)
         calls.append(name)
@@ -159,9 +226,11 @@ def exercise(page, url, path):
         loc("#ai-text-preview-summary").click()
         assert not calls and requests == ["config"]
         check(page, path, "form")
+        custom_form(page, path, key)
+        assert requests == ["config", "parse"] and calls == ["org/model:tag"]
         send("fail")
         expect(loc("#ai-parse-error")).to_be_visible()
-        assert calls == ["fail"]
+        assert calls == ["org/model:tag", "fail"]
         send("empty")
         expect(loc("#ai-results-section")).to_be_visible()
         expect(loc(".ai-item-card")).to_have_count(0)
@@ -206,7 +275,7 @@ def exercise(page, url, path):
         expect(loc("#active-paper-badges")).to_contain_text("含 AI 提取")
         expect(loc("#parameter-list")).to_contain_text("1430")
         expect(loc("#parameter-list")).not_to_contain_text("0.72")
-        assert requests.count("parse") == 3 and requests.count("save") == 1
+        assert requests.count("parse") == 4 and requests.count("save") == 1
         assert key not in page.evaluate(
             "() => JSON.stringify([localStorage,sessionStorage,location.href,document.cookie])"
         )
@@ -235,7 +304,7 @@ def exercise(page, url, path):
         expect(loc("#ai-dialog")).not_to_be_visible()
         expect(loc("#count-param-pending")).to_have_text("2")
         verify_export(page, key)
-        assert calls == ["fail", "empty", "chosen-model", "again", "delayed"]
+        assert calls == ["org/model:tag", "fail", "empty", "chosen-model", "again", "delayed"]
         assert not errors, errors
 
 

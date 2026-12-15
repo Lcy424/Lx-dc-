@@ -82,7 +82,11 @@ def test_preview_is_read_only_and_cannot_invent_evidence(
 ):
     config = client.get("/_ai/config")
     assert config.headers["cache-control"] == "no-store"
-    assert {spec["id"] for spec in config.json()["providers"]} == set(ai_client.PROVIDERS)
+    providers = config.json()["providers"]
+    assert {spec["id"] for spec in providers} == set(ai_client.PROVIDERS) | {"custom"}
+    assert (
+        providers[-1]["id"] == "custom" and not providers[-1]["host"] and not providers[-1]["model"]
+    )
     assert not any(s.startswith("/_ai") for s in client.get("/openapi.json").json()["paths"])
     original = client.get(f"/api/papers/{paper}").json()
     assert len(original["parameters"]) == 1
@@ -263,3 +267,93 @@ def test_error_body_never_echoes_user_input(client, paper):
         content=json.dumps(args(paper)),
     )
     assert r.status_code in (415, 422)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"base_url": "https://gateway.example.com/v1"},
+        {"trusted_host": "gateway.example.com"},
+        {"provider": "custom"},
+        {"provider": "custom", "base_url": "https://gateway.example.com/v1"},
+        {"provider": "custom", "trusted_host": "gateway.example.com"},
+        {
+            "provider": "custom",
+            "base_url": "https://gateway.example.com/v1",
+            "trusted_host": "other.example.com",
+        },
+        {
+            "provider": "custom",
+            "base_url": "http://gateway.example.com",
+            "trusted_host": "gateway.example.com",
+        },
+        {
+            "provider": "custom",
+            "base_url": "https://gateway.example.com/v1",
+            "trusted_host": "gateway.example.com",
+            "consent": False,
+        },
+    ],
+)
+def test_official_endpoints_cannot_be_overridden_and_custom_needs_confirmation(
+    client, paper, change
+):
+    r = client.post("/_ai/parse", headers=auth(), json={**args(paper), **change})
+    assert r.status_code in {403, 422}
+    assert "example.com" not in r.text
+
+
+@pytest.mark.parametrize("field", ["model", "base_url"])
+def test_key_in_settings_is_blocked_before_network(client, paper, field):
+    headers = auth()
+    key = headers["Authorization"].split()[1]
+    body = dict(
+        args(paper),
+        provider="custom",
+        base_url="https://gateway.example.com/v1",
+        trusted_host="gateway.example.com",
+    )
+    body[field] += "/" + key.upper()
+    response = client.post("/_ai/parse", headers=headers, json=body)
+    assert response.status_code == 422
+    assert key not in response.text.lower()
+
+
+def test_custom_preview_uses_the_same_evidence_gate_and_is_ephemeral(
+    client, paper, monkeypatch, database, caplog
+):
+    host = "gateway.example.com"
+    headers = auth()
+    key = headers["Authorization"].split()[1]
+    calls = []
+
+    def model(provider, model, token, lines):
+        assert provider == ai_client.Gateway(host, "/api/v1/chat/completions")
+        assert token == key and model == "org/name:tag"
+        assert [line[2] for line in lines] == [FIRST, SECOND, THIRD]
+        assert {line[0] for line in lines} == {2}
+        calls.append(provider)
+        item = {"page": 2, "line": 2, "label": "speed", "unit": "rpm", "value": "1430"}
+        return {"items": [item, dict(item, value="9999"), dict(item, page=1)]}
+
+    monkeypatch.setattr(ai_client, "extract", model)
+    body = dict(
+        args(paper),
+        provider="custom",
+        base_url="https://GATEWAY.example.com:443/api/v1/",
+        trusted_host=host,
+        model="org/name:tag",
+    )
+    before = database.read_bytes()
+    response = client.post("/_ai/parse", headers=headers, json=body)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert len(calls) == 1 and database.read_bytes() == before
+    payload = response.json()
+    assert len(payload["items"]) == 1 and payload["discarded"] == 2
+    assert payload["items"][0]["quote"] == SECOND
+    for private in (key, host, body["model"]):
+        assert (
+            private not in response.text
+            and private not in caplog.text
+            and private.encode() not in before
+        )
