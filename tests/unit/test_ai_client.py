@@ -41,6 +41,48 @@ def answer(content, finish="stop"):
     return json.dumps({"choices": [msg]}).encode()
 
 
+def test_guide_is_only_user_data_and_usage_comes_from_provider(transport):
+    response, calls = transport
+    reply = json.loads(answer('{"items":[],"usage":{"total_tokens":999}}'))
+    reply["usage"] = {
+        "total_tokens": 130,
+        "prompt_tokens": 110,
+        "completion_tokens": 20,
+        "billing_email": "not a counter",
+    }
+    response.write(json.dumps(reply).encode())
+    response.seek(0)
+    prefs = [{"label": "仅提取", "items": ["SYNTHETIC FOCUS"]}]
+    result = ai_client.extract(
+        "qwen", "m", secrets.token_hex(16), [[1, 1, "1 ms"]], preferences=prefs
+    )
+    assert result["usage"] == {"total_tokens": 130, "prompt_tokens": 110, "completion_tokens": 20}
+    system, user = json.loads(calls[0][3])["messages"]
+    assert system == {"role": "system", "content": ai_client.SYSTEM}
+    assert "SYNTHETIC FOCUS" not in system["content"]
+    assert json.loads(user["content"]) == {"lines": [[1, 1, "1 ms"]], "preferences": prefs}
+
+
+def test_model_cannot_forge_usage_or_inject_other_fields(transport):
+    response, _ = transport
+    reply = json.loads(answer('{"items":[],"usage":{"total_tokens":999},"url":"no"}'))
+    reply["usage"] = {"total_tokens": -2, "completion_tokens": False, "prompt_tokens": "private"}
+    response.write(json.dumps(reply).encode())
+    response.seek(0)
+    assert ai_client.extract("openai", "m", secrets.token_hex(16), []) == {"items": []}
+
+
+def test_access_refusal_can_explain_quota_without_disclosing_the_response(transport):
+    response, calls = transport
+    response.status = 403
+    key = secrets.token_hex(20)
+    response.write(json.dumps({"message": "账户余额不足" + key}).encode())
+    response.seek(0)
+    with pytest.raises(ai_client.InferenceError, match="额度") as exc:
+        ai_client.extract("qwen", "m", key, [])
+    assert len(calls) == 1 and key not in str(exc.value)
+
+
 @pytest.mark.parametrize(
     "provider,host,path",
     [

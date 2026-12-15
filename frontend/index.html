@@ -8,6 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect x='1.5' y='1.5' width='33' height='33' rx='7' fill='%23145369' stroke='%230E3E4F' stroke-width='1.5'/%3E%3Cpath d='M8 25.5 C12 24.5, 13.5 14, 18 14 C22.5 14, 24 22, 28.5 10.5' fill='none' stroke='%23FDFCFA' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='18' cy='14' r='2.5' fill='%23F2B866'/%3E%3Ccircle cx='28.5' cy='10.5' r='2.3' fill='%23FDFCFA'/%3E%3Cline x1='7.5' y1='28.5' x2='28.5' y2='28.5' stroke='%239AC2D1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./ai.css">
+  <link rel="stylesheet" href="./ai-guide.css">
   <link rel="stylesheet" href="./library.css">
   <link rel="stylesheet" href="./series-form.css">
   <link rel="stylesheet" href="./photo.css">
@@ -714,6 +715,8 @@
             <div id="ai-text-preview-body" class="ai-text-preview-body"></div>
           </details>
 
+          <div id="ai-guide"></div>
+
           <div class="field">
             <div class="label-row">
               <label for="ai-key">API 密钥 <span class="req">*</span></label>
@@ -725,28 +728,20 @@
           <label id="ai-trust-host-wrap" class="ai-trust-box" for="ai-trust-host" hidden>
             <input type="checkbox" id="ai-trust-host" class="ai-trust-checkbox">
             <span class="ai-trust-text">
-              <span>同意将密钥和所选文字发送至</span>
+              <span>同意将密钥、所选文字和整理后的要求发送至</span>
               <code id="ai-trust-host-name" class="ai-trust-host-code"></code>
             </span>
           </label>
 
-          <p class="ai-consent-note">请确认有权分享所选页文字。服务商可能收费。</p>
+          <p class="ai-consent-note">请确认可分享所选页和整理后的要求。服务商可能收费。</p>
 
           <div id="ai-parse-error" class="form-error" role="alert" hidden></div>
-
-          <div class="ai-parse-actions">
-            <div id="ai-parse-status" class="ai-parse-status" role="status" aria-live="polite" hidden>
-              <span class="ai-spinner" aria-hidden="true"></span>
-              <span id="ai-parse-status-text"></span>
-            </div>
-            <button type="button" id="ai-abort" class="btn btn-secondary btn-sm" hidden>中止等待</button>
-            <button type="button" id="ai-submit" class="btn btn-primary btn-sm" disabled>发送所选页并解析</button>
-          </div>
         </form>
 
         <section id="ai-results-section" class="ai-results-section" aria-label="解析结果预览" hidden>
           <div class="ai-results-head">
             <span id="ai-results-summary" class="ai-results-summary"></span>
+            <button type="button" id="ai-download-usage" class="link-btn">导出使用记录</button>
             <div id="ai-select-actions" class="mini-actions" hidden>
               <button type="button" id="ai-select-all-new" class="link-btn">全选新增</button>
               <button type="button" id="ai-clear-all-new" class="link-btn">清空勾选</button>
@@ -760,9 +755,15 @@
       </div>
 
       <footer class="ai-dialog-footer">
+        <div id="ai-parse-status" class="ai-parse-status" role="status" aria-live="polite" hidden>
+          <span class="ai-spinner" aria-hidden="true"></span>
+          <span id="ai-parse-status-text"></span>
+        </div>
         <span id="ai-footer-summary" class="ai-footer-summary"></span>
         <div class="ai-footer-actions">
           <button type="button" id="ai-cancel-btn" class="btn btn-ghost btn-sm">关闭</button>
+          <button type="button" id="ai-abort" class="btn btn-secondary btn-sm" hidden>中止等待</button>
+          <button type="button" id="ai-submit" class="btn btn-primary btn-sm" disabled>发送所选页并解析</button>
           <button type="button" id="ai-save-btn" class="btn btn-primary btn-sm" hidden disabled>加入待核验</button>
         </div>
       </footer>
@@ -819,6 +820,7 @@
   <script defer src="./photo.js"></script>
   <script defer src="./curves.js"></script>
   <script defer src="./plot.js"></script>
+  <script defer src="./ai-guide.js"></script>
   <script defer src="./ai.js"></script>
   <script defer src="./library.js"></script>
   <script defer src="./review-report.js"></script>

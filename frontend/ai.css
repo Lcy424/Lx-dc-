@@ -100,6 +100,8 @@
 
 .ai-footer-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
   margin-left: auto;
@@ -350,15 +352,10 @@
 }
 
 /* Parse Action Bar */
-.ai-parse-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-}
+.ai-footer-summary:empty { display: none; }
 
 .ai-parse-status {
+  overflow-wrap: anywhere;
   margin-right: auto;
   display: inline-flex;
   align-items: center;
@@ -657,14 +654,6 @@
 
   .ai-page-input {
     width: 64px;
-  }
-
-  .ai-parse-actions {
-    justify-content: stretch;
-  }
-
-  .ai-parse-actions .btn {
-    flex: 1 1 auto;
   }
 
   .ai-parse-status {

@@ -9,6 +9,7 @@
   var LOCAL_DOMAIN_RE = /^(localhost|local|localdomain|internal|home|lan|arpa|onion|invalid|test|example)$/;
 
   var bridge = null;
+  var guide = null;
   var els = {};
 
   var state = {
@@ -673,6 +674,7 @@
     }
 
     var busy = state.isParsing || state.isSaving;
+    guide.setDisabled(busy || !state.configLoaded);
     els.providerSelect.disabled = busy || !state.configLoaded;
     els.modelInput.disabled = busy || !state.configLoaded;
     els.baseUrlInput.disabled = busy || !state.configLoaded;
@@ -695,7 +697,12 @@
     }
 
     var customBlocked = isCustom && (!urlCheck.valid || !modelValid || !els.trustHost.checked);
-    els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy || !range.valid || customBlocked;
+    els.submitBtn.hidden = els.parseForm.hidden || state.isParsing;
+    els.submitBtn.textContent = state.parseResult ? '重新解析' : '发送所选页并解析';
+    els.submitBtn.classList.toggle('btn-secondary', Boolean(state.parseResult));
+    els.submitBtn.classList.toggle('btn-primary', !state.parseResult);
+    els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy ||
+      !range.valid || customBlocked || !guide.ready();
     els.submitBtn.textContent = state.isParsing ? '解析中…' : '发送所选页并解析';
   }
 
@@ -709,6 +716,38 @@
       cb.checked = state.selectedIndices.has(idx);
     }
     updateSaveControls();
+  }
+
+  // Build on demand. No prompt text, raw responses, URL paths or credentials.
+  function downloadUsage() {
+    const result = state.parseResult;
+    if (!result || !result.record) return;
+    const record = result.record;
+    const count = name => {
+      const n = record.usage[name];
+      return Number.isSafeInteger(n) && n >= 0 ? String(n) : '未提供';
+    };
+    const added = result.items.filter(item => !item.existing).length;
+    const lines = [
+      'Paper2Lab  AI 解析使用记录',
+      new Date(record.started).toLocaleString('zh-CN') + ' · 用时 ' + record.seconds + ' 秒',
+      '接收方  ' + record.host, '请求模型  ' + record.model,
+      '文献编号  ' + result.paperId, '选页  ' + formatRangeLabel(result.startPage, result.endPage),
+      '解析方式  ' + (record.hasGuide ? '内置规则与人工要求' : '内置规则'),
+      '候选  可新增 ' + added + ' 项，已有 ' + (result.items.length - added) + ' 项',
+      '排除重复或无依据结果  ' + result.discarded + ' 项',
+      '模型报告省略  ' + (result.limited ? '是' : '否'),
+      '服务商返回的 Token 用量',
+      '输入  ' + count('prompt_tokens'), '输出  ' + count('completion_tokens'),
+      '合计  ' + count('total_tokens'),
+      '本记录仅描述预览。核验状态请查工作台，实际费用请查服务商账单。'
+    ];
+    const file = new Blob(['\uFEFF' + lines.join('\r\n')], {type: 'text/plain;charset=utf-8'});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = 'Paper2Lab-AI使用记录-' + record.started + '.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   function renderResultsSection() {
@@ -1025,6 +1064,7 @@
     state.sessionSeq++;
     abortInFlight();
     clearCredentialsAndTrust();
+    guide.reset();
 
     state.dialogOpen = false;
     state.minimized = false;
@@ -1053,7 +1093,7 @@
     setInlineError(els.parseError, '');
     setInlineError(els.saveError, '');
 
-    if (state.isParsing || state.isSaving || !state.configLoaded) return;
+    if (state.isParsing || state.isSaving || !state.configLoaded || !guide.ready()) return;
 
     var ctx = getContext();
     if (!ctx.ready || !ctx.paper || !ctx.paper.paper_id) {
@@ -1110,6 +1150,7 @@
       return;
     }
     if (!/^[!-~]{8,2048}$/.test(apiKey) ||
+        guide.instruction().toLowerCase().includes(apiKey.toLowerCase()) ||
         model.toLowerCase().includes(apiKey.toLowerCase()) ||
         (isCustom && urlCheck.trimmed.toLowerCase().includes(apiKey.toLowerCase()))) {
       setInlineError(
@@ -1136,6 +1177,8 @@
       end_page: range.endPage,
       consent: true
     };
+    if (guide.instruction()) payloadObj.instruction = guide.instruction();
+    var started = Date.now();
     if (isCustom) {
       payloadObj.base_url = urlCheck.trimmed;
       payloadObj.trusted_host = urlCheck.host;
@@ -1177,6 +1220,7 @@
 
     if (!res.ok) {
       setInlineError(els.parseError, formatSafeError(res.status, res.payload));
+      els.parseError.scrollIntoView({block: 'nearest'});
       renderDialogAll();
       return;
     }
@@ -1215,6 +1259,14 @@
       paperId: reqPaperId,
       startPage: Number(data.start_page) || range.startPage,
       endPage: Number(data.end_page) || range.endPage,
+      record: {
+        started: started,
+        seconds: ((Date.now() - started) / 1000).toFixed(1),
+        host: isCustom ? urlCheck.host : provider.host,
+        model: model,
+        hasGuide: Boolean(payloadObj.instruction),
+        usage: data.usage || {}
+      },
       items: normalizedItems,
       discarded: Math.max(0, Number(data.discarded) || 0),
       limited: Boolean(data.limited)
@@ -1379,6 +1431,25 @@
   }
 
   function bindEvents() {
+    guide = global.AiGuide.mount($('ai-guide'), {
+      onChange: handleRangeChange,
+      preview: async function (instruction) {
+        var key = els.keyInput.value.trim();
+        if ((key.length >= 8 && instruction.includes(key)) ||
+            /sk-[\w-]{8,}|AIza[\w-]{10,}|bearer\s+\S{5,}/i.test(instruction)) {
+          return {sections: [], blocked: true, warnings: ['请将密钥移到 API 密钥栏。']};
+        }
+        var res = await fetchSameOriginJson('/_ai/guide', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({instruction: instruction})
+        });
+        if (!res.ok) {
+          return {sections: [], blocked: true, warnings: [formatSafeError(res.status, res.payload)]};
+        }
+        return res.payload;
+      }
+    });
+    $('ai-download-usage').addEventListener('click', downloadUsage);
     if (bridge && bridge.triggerBtn) {
       bridge.triggerBtn.addEventListener('click', function () {
         openDialog(bridge.triggerBtn);

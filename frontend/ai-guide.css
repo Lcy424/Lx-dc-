@@ -1,0 +1,74 @@
+/* Scoped to the local extraction brief. */
+#ai-guide { display: grid; min-width: 0; gap: 6px; }
+#ai-guide [hidden] { display: none !important; }
+#ai-guide .ai-guide-head {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 4px 8px; min-width: 0;
+}
+#ai-guide .ai-guide-label {
+  display: inline-flex; align-items: baseline; gap: 2px; margin: 0; font-size: 0.84rem;
+  font-weight: 600; line-height: 1.35; color: var(--ink-primary); cursor: pointer;
+}
+#ai-guide .ai-guide-opt {
+  font-size: 0.78rem; font-weight: 400; color: var(--ink-muted);
+}
+#ai-guide .ai-guide-actions {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto;
+}
+#ai-guide .ai-guide-btn {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 24px; padding: 2px 8px; margin: 0; border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs); background: var(--bg-subtle); color: var(--ink-secondary);
+  font-size: 0.76rem; font-weight: 500; line-height: 1.3; white-space: nowrap; cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+#ai-guide .ai-guide-btn-clear {
+  border-color: transparent; background: transparent; color: var(--ink-muted);
+  padding-inline: 5px;
+}
+#ai-guide .ai-guide-textarea {
+  display: block; width: 100%; min-width: 0; min-height: 56px; max-height: 180px; margin: 0;
+  padding: 7px 9px; border: 1px solid var(--border-default); border-radius: var(--radius-sm);
+  background: var(--bg-surface-strong); color: var(--ink-primary); font-size: 0.84rem;
+  line-height: 1.48; resize: vertical;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+#ai-guide .ai-guide-preview {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 10px;
+  border: 1px solid var(--border-subtle); border-left: 2.5px solid var(--accent-primary);
+  border-radius: var(--radius-sm); background: var(--bg-subtle);
+}
+#ai-guide .ai-guide-preview-title {
+  font-size: 0.76rem; font-weight: 700; line-height: 1.3; color: var(--accent-primary);
+}
+#ai-guide .ai-guide-group {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0;
+}
+#ai-guide .ai-guide-group-label {
+  flex: 0 0 auto; max-width: 100%; font-size: 0.78rem; font-weight: 600; line-height: 1.45;
+  color: var(--ink-secondary); overflow-wrap: anywhere;
+}
+#ai-guide .ai-guide-items {
+  flex: 1 1 170px; min-width: 0; margin: 0; padding: 0; list-style: none; display: flex;
+  flex-wrap: wrap; gap: 4px 5px;
+}
+#ai-guide .ai-guide-item {
+  max-width: 100%; padding: 1px 7px; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs); background: var(--bg-surface-strong);
+  color: var(--ink-primary); font-size: 0.79rem; line-height: 1.42; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#ai-guide .ai-guide-warning {
+  padding: 5px 8px; border: 1px solid var(--accent-amber-border);
+  border-left: 2.5px solid var(--accent-amber); border-radius: var(--radius-xs);
+  background: var(--accent-amber-soft); color: #6f3f06; font-size: 0.78rem; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+#ai-guide .ai-guide-group + .ai-guide-group { margin-top: 2px; }
+#ai-guide .ai-guide-btn:hover { text-decoration: underline; }
+#ai-guide .ai-guide-btn:disabled { opacity: .65; cursor: default; }
+#ai-guide .ai-guide-textarea:focus-visible { outline: 2px solid var(--accent-primary); }
+@media (max-width: 420px) {
+  #ai-guide .ai-guide-items { flex-basis: 140px; }
+}

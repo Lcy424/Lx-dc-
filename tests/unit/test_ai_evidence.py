@@ -136,3 +136,32 @@ def test_request_and_result_bounds():
         "test", pages, source_lines(pages, 1, 1), [], {"items": [item] * (MAX_ITEMS + 2)}
     )
     assert result["limited"] and result["discarded"] == MAX_ITEMS + 1 and len(result["items"]) == 1
+
+
+@pytest.mark.parametrize(
+    "quote,value,unit,expected",
+    [
+        ("溶液浓度为 2.75 mg mL-1。", "2.75 mg mL-1", "", ("2.75", "mg mL-1")),
+        ("波长变化约 6.0 nm。", "约 6.0", "nm", ("6.0", "nm")),
+        ("The voltage was approximately 2.4 V.", "approximately 2.4 V", "", ("2.4", "V")),
+        ("浓度 1.1 mg mL-1。", "1.1 mg", "", None),
+        ("约 8.5 nm 和 8.5 eV。", "约 8.5", "eV", None),
+        ("测得 10.52 µm", "0.52 µm", "", None),
+        ("坐标为 0.5，0.8", "0.5，0.8", "", None),
+        ("偏压 1.4 至 4.5 V", "4.5 V", "", None),
+        ("数据 1.3 mA", "约 1.3", "mA", None),
+    ],
+)
+def test_only_repair_verbatim_field_boundaries(quote, value, unit, expected):
+    row = {"page": 1, "line": 1, "label": "", "value": value, "unit": unit}
+    data = preview("test", [quote], source_lines([quote], 1, 1), [], {"items": [row]})
+    if expected is None:
+        assert data["discarded"] == 1 and not data["items"]
+    else:
+        [item] = data["items"]
+        assert (item["value_text"], item["unit"]) == expected
+        assert item["quote"] == quote
+        item.pop("existing")
+        assert (
+            validated("test", [quote], Selection(**item))["verification_status"] == "pending_review"
+        )

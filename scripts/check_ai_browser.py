@@ -133,6 +133,66 @@ def custom_form(page, path, key):
     expect(loc("#ai-target-host")).to_have_text("generativelanguage.googleapis.com")
 
 
+def check_guide(page, path, key, requests, calls):
+    loc = page.locator
+    box = loc("#ai-instruction")
+    submit = loc("#ai-submit")
+    assert box.input_value() == ""
+    before = (list(requests), list(calls))
+    loc("#ai-key").fill(key)
+    box.fill(key)
+    expect(loc(".ai-guide-warning")).to_contain_text("密钥")
+    expect(submit).to_be_disabled()
+    assert (requests, calls) == before
+    loc("#ai-key").fill("")
+
+    # Do not let an earlier response overwrite a subsequent preference.
+    pending = []
+    page.route("**/_ai/guide", lambda route: pending.append(route), times=1)
+    with page.expect_request("**/_ai/guide"):
+        box.fill("优先功率")
+    expect(submit).to_be_disabled()
+    box.fill("只看转速，排除转速")
+    expect(loc(".ai-guide-warning")).to_contain_text("同时")
+    expect(submit).to_be_disabled()
+    with page.expect_response("**/_ai/guide"):
+        pending[0].continue_()
+    expect(loc(".ai-guide-warning")).to_contain_text("同时")
+    loc(".ai-guide-btn-clear").click()
+    expect(loc(".ai-guide-preview")).to_be_hidden()
+    loc(".ai-guide-btn").first.click()
+    expect(loc(".ai-guide-preview")).to_contain_text("退火温度")
+    instruction = "请帮我只看转速，略过参考文献"
+    box.fill(instruction)
+    expect(loc(".ai-guide-item")).to_have_text(["转速", "参考文献"])
+    expect(submit).to_be_enabled()
+    expect(submit).to_be_in_viewport()
+    assert calls == before[1]
+    check(page, path, "organized")
+    loc("#ai-model").fill("guided")
+    loc("#ai-key").fill(key)
+    with page.expect_request("**/_ai/parse") as request:
+        submit.click()
+    assert request.value.post_data_json["instruction"] == instruction
+    expect(loc("#ai-key")).to_have_value("")
+    expect(loc("#ai-results-list")).to_contain_text("1430")
+    with page.expect_download() as event:
+        loc("#ai-download-usage").click()
+    record = event.value.path().read_text(encoding="utf-8-sig")
+    assert "合计  138" in record and "guided" in record and "人工要求" in record
+    assert all(s not in record for s in [key, instruction, "1430 rpm", "Simulated"])
+    box.fill("转速")
+    expect(loc("#ai-results-section")).to_be_hidden()
+    loc("#ai-close").click()
+    expect(box).to_have_value("")
+    assert instruction not in page.evaluate("JSON.stringify([localStorage,sessionStorage])")
+    loc("#btn-ai-parse").click()
+    loc("#ai-end-page").fill("2")
+    loc("#ai-start-page").fill("2")
+    expect(box).to_have_value("")
+    expect(loc(".ai-guide-preview")).to_be_hidden()
+
+
 def exercise(page, url, path):
     loc = page.locator
     errors, requests, calls = [], [], []
@@ -156,7 +216,7 @@ def exercise(page, url, path):
 
     page.on("request", observe)
 
-    def model(provider, name, credential, lines):
+    def model(provider, name, credential, lines, *, preferences=None):
         if name == "org/model:tag":
             assert provider == ai_client.Gateway("gateway.example.com", "/api/v1/chat/completions")
         else:
@@ -173,6 +233,13 @@ def exercise(page, url, path):
             entered.set()
             assert release.wait(timeout=8)
         item = {"page": 2, "line": 1, "label": "speed", "value": "1430", "unit": "rpm"}
+        if name == "guided":
+            assert preferences == [
+                {"label": "仅提取", "items": ["转速"]},
+                {"label": "排除", "items": ["参考文献"]},
+            ]
+            return {"items": [item], "usage": {"total_tokens": 138}}
+        assert preferences is None
         power = dict(item, line=2, label="power", value="12", unit="mW")
         if name == "again":
             return {"items": [power, item]}
@@ -286,6 +353,7 @@ def exercise(page, url, path):
         loc("#ai-provider").select_option("gemini")
         loc("#ai-end-page").fill("2")
         loc("#ai-start-page").fill("2")
+        check_guide(page, path, key, requests, calls)
         send("again")
         expect(old).to_have_count(2)
         expect(summary).to_contain_text("2")
@@ -304,7 +372,15 @@ def exercise(page, url, path):
         expect(loc("#ai-dialog")).not_to_be_visible()
         expect(loc("#count-param-pending")).to_have_text("2")
         verify_export(page, key)
-        assert calls == ["org/model:tag", "fail", "empty", "chosen-model", "again", "delayed"]
+        assert calls == [
+            "org/model:tag",
+            "fail",
+            "empty",
+            "chosen-model",
+            "guided",
+            "again",
+            "delayed",
+        ]
         assert not errors, errors
 
 

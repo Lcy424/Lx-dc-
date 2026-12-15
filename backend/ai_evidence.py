@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .ai_client import MAX_CHARS, MAX_ITEMS
 from .literature import parameter
 from .tables import selected_cell, table_readings
-from .units import UNIT, UNIT_END, UNITS, VALUE, value_key
+from .units import MEASUREMENT, UNIT, UNIT_END, UNITS, VALUE, value_key
 
 MAX_QUOTE = 2000
 # Explicit table headers can establish a derived unit even when inline rules
@@ -68,6 +68,8 @@ def _label(label: str, quote: str, unit: str) -> str:
     # Unverifiable model prose cannot become a label or an instruction in the UI.
     if label and label in quote and label.isprintable() and not re.search(r"[<>{}]", label):
         return label
+    if unit == "rpm":
+        return "转速"
     match = UNIT.fullmatch(unit)
     return UNITS[match.lastgroup][0] if match else "文献参数"
 
@@ -138,6 +140,20 @@ def validated(paper_id: str, pages: list[str], item: Selection) -> dict:
     return parameter("ai", label, value, unit, evidence, "AI 提取，需人工对照原页。")
 
 
+def _fields(p: Proposal, quote: str) -> tuple[str, str]:
+    """Repair only field boundaries inside a verbatim, single numeric expression."""
+    if p.value not in quote or VALUE.fullmatch(p.value):
+        return p.value, p.unit
+    if p.unit and not re.search(
+        re.escape(p.value) + r"[^\S\t\r\n]*" + re.escape(p.unit) + UNIT_END, quote
+    ):
+        return p.value, p.unit
+    value = re.sub(r"^(?:约为?|≈|~|about\s+|approximately\s+)\s*(?=[+−±.\d-])", "", p.value)
+    if not p.unit and (match := MEASUREMENT.fullmatch(value)):
+        return match["number"], match[match.lastgroup]
+    return value, p.unit
+
+
 def preview(paper_id, pages, lines, parameters, result):
     known = existing_keys(parameters)
     items = []
@@ -147,18 +163,19 @@ def preview(paper_id, pages, lines, parameters, result):
         try:
             p = Proposal.model_validate(raw)
             quote = lines[p.page, p.line]
+            value, unit = _fields(p, quote)
             selection = Selection(
                 page=p.page,
                 quote=quote,
                 display_name=p.label or "文献参数",
-                value_text=p.value,
-                unit=p.unit,
+                value_text=value,
+                unit=unit,
             )
             checked = validated(paper_id, pages, selection)
             selection.display_name = checked["display_name"]
         except (KeyError, ValueError):
             continue
-        key = (p.page, quote, value_key(p.value), p.unit)
+        key = (p.page, quote, value_key(value), unit)
         if key not in seen:
             seen.add(key)
             items.append({**selection.model_dump(), "existing": key in known})

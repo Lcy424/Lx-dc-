@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import ai_client, ai_gateway, store
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
+from .ai_guide import MAX_INSTRUCTION, organize
 from .local_request import require_local_json
 from .units import value_key
 
@@ -27,6 +28,12 @@ class Parse(LocalRequest):
     start_page: int
     end_page: int
     consent: bool
+    instruction: str = Field(default="", max_length=MAX_INSTRUCTION)
+
+
+class Guide(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    instruction: str = Field(max_length=MAX_INSTRUCTION)
 
 
 class Save(LocalRequest):
@@ -62,6 +69,13 @@ def router(path: Path) -> APIRouter:
             "max_items": ai_client.MAX_ITEMS,
         }
 
+    @routes.post("/guide")
+    def guide(body: Guide, request: Request):
+        require_local_json(request)
+        if "authorization" in request.headers:
+            raise HTTPException(400, "本地整理无需密钥。")
+        return organize(body.instruction)
+
     @routes.post("/parse")
     def parse(body: Parse, request: Request):
         require_local_json(request)
@@ -81,10 +95,17 @@ def router(path: Path) -> APIRouter:
             else None
         )
         if not match or any(
-            match[1].lower() in value.lower() for value in (body.model, body.base_url)
+            match[1].lower() in value.lower()
+            for value in (body.model, body.base_url, body.instruction)
         ):
             raise ValueError("密钥只能填在 API 密钥栏，请检查输入。")
 
+        # Rebuild the guide independently of the preview. The user controls
+        # preferences, never the system role, paper scope or evidence checks.
+        guide = organize(body.instruction)
+        if guide["blocked"]:
+            raise ValueError("请先修改提取要求，或清空后按默认规则解析。")
+        options = {"preferences": guide["sections"]} if guide["sections"] else {}
         with store.transaction(path) as db:
             pages, parameters = _read_paper(db, body.paper_id)
         lines = source_lines(pages, body.start_page, body.end_page)
@@ -96,17 +117,21 @@ def router(path: Path) -> APIRouter:
                 body.model,
                 match[1],
                 [[p, n, text] for (p, n), text in lines.items()],
+                **options,
             )
         except ai_client.InferenceError as exc:
             raise HTTPException(502, str(exc)) from None
         finally:
             running.release()
-        return {
+        response = {
             "paper_id": body.paper_id,
             "start_page": body.start_page,
             "end_page": body.end_page,
             **preview(body.paper_id, pages, lines, parameters, result),
         }
+        if result.get("usage"):
+            response["usage"] = result["usage"]
+        return response
 
     @routes.post("/save")
     def save(body: Save, request: Request):
