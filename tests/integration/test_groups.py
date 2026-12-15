@@ -119,6 +119,23 @@ def export(client, current, *, full=False):
     ).content
 
 
+def test_handover_limit_includes_zip_directory_and_all_attachments(pair, monkeypatch):
+    first, second, _ = pair
+    current = setup(first, two=True)
+    archive = export(first, current, full=True)
+    # Use the actual length of this small archive so the one-byte boundary runs in CI.
+    monkeypatch.setattr(group_package, "MAX_PACKAGE", len(archive) - 1)
+    body = {**version(current), "include_pdf": True, "may_share": True}
+    assert "512 MiB" in call(first, "export", body, 422).text
+    assert "512 MiB" in str(upload(second, archive, status=422))
+    assert call(second, "list").json() == []
+
+    monkeypatch.setattr(group_package, "MAX_PACKAGE", len(archive))
+    exact = export(first, current, full=True)
+    assert len(exact) == len(archive)
+    assert transfer(second, exact)["added"] == 2
+
+
 def test_no_side_effects_or_credentials_in_private_routes(pair):
     first, _, paths = pair
     assert not any("/_groups" in path for path in first.app.openapi()["paths"])
