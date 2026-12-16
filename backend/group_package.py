@@ -10,8 +10,8 @@ from zipfile import ZIP_STORED, BadZipFile, LargeZipFile, ZipFile
 
 from pydantic import Field, ValidationError
 
+from . import group_handover, store
 from . import group_library as library
-from . import store
 from .literature import MAX_PDF_BYTES, extract_candidates, parse_pdf
 
 MIB = 1024**2
@@ -299,6 +299,10 @@ def preview(path, stream):
         doc = manifest.document
         with library.session(path) as db:
             mode, _ = resolve(db, doc)
+            differences = []
+            if mode == "copy":
+                original, _ = library.read(db, doc.project.id)
+                differences = group_handover.compare(original, doc)
         with store.transaction(path) as db:
             absent, unmatched = library.verify_entries(db, doc, verify_hash=True)
         if unmatched:
@@ -306,6 +310,7 @@ def preview(path, stream):
         return {
             "digest": digest,
             "mode": mode,
+            "differences": differences,
             "name": doc.project.name,
             "goal": doc.project.goal,
             "count": len(doc.project.entries),

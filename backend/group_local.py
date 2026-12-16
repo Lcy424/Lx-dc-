@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field, ValidationError
 from starlette.background import BackgroundTask
 
-from . import group_example, group_package, store
+from . import group_example, group_handover, group_package, store
 from . import group_library as lab
 from .local_request import require_local_json
 from .reader import page_anchors
@@ -99,6 +99,11 @@ def router(path: Path, importing: Lock):
     def save(body: Save):
         with operation(), lab.session(path, write=True) as db:
             return lab.save(db, body.project, body.revision)
+
+    @routes.post("/graduate")
+    def graduate(body: group_handover.Handover):
+        with operation(), lab.session(path, write=True) as db:
+            return group_handover.graduate(db, body)
 
     @routes.post("/archive")
     def archive(body: Archive):
