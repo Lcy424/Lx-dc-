@@ -260,10 +260,8 @@
 
             <!-- Page Image Stage -->
             <div id="page-image-section" class="page-image-section">
-              <div class="page-image-stage" id="page-image-stage">
-                <div id="page-image-placeholder" class="image-placeholder" hidden></div>
-                <div id="page-sheet">
-                  <img id="page-image-el" class="page-image" alt="当前论文原页图像" loading="eager">
+              <div class="page-image-stage" id="page-image-stage" tabindex="0" role="region" aria-label="PDF 连续阅读">
+                <div id="page-stack">
                   <div id="page-highlights" aria-hidden="true"></div>
                 </div>
               </div>
@@ -279,7 +277,7 @@
                 </div>
               </div>
               <div id="page-text-selection-hint" class="selection-hint" hidden></div>
-              <pre id="page-text-content" class="verbatim-text" tabindex="0" aria-label="当前页原文"></pre>
+              <div id="page-text-content" class="verbatim-text" tabindex="0" role="region" aria-label="连续阅读原文"></div>
             </div>
           </article>
 
@@ -655,7 +653,7 @@
           <button type="button" id="btn-close-lightbox" class="icon-btn" aria-label="关闭">×</button>
         </div>
       </header>
-      <div class="lightbox-body" id="lightbox-body">
+      <div class="lightbox-body" id="lightbox-body" tabindex="0">
         <img id="lightbox-img" class="lightbox-img" alt="论文原页大图">
       </div>
     </div>
@@ -1267,6 +1265,7 @@
   <script defer src="./library.js"></script>
   <script defer src="./review-report.js"></script>
   <script defer src="./review-model.js"></script>
+  <script defer src="./continuous-reader.js"></script>
   <script defer src="./reader.js"></script>
   <script defer src="./method-table.js"></script>
   <script defer src="./methods.js"></script>

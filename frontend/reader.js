@@ -4,8 +4,7 @@
 
   const byId = id => document.getElementById(id);
   const layer = byId('page-highlights');
-  const image = byId('page-image-el');
-  const stage = byId('page-image-stage');
+  const stream = global.PaperPageStream;
   const context = byId('page-context-bar');
   const next = byId('btn-next-occurrence');
   const notice = byId('reader-notice');
@@ -50,10 +49,12 @@
   function center() {
     const target = layer.querySelector('.pdf-reading') || layer.firstElementChild;
     if (!target || !layer.clientWidth) return;
+    const stage = stream.stage();
     const area = stage.getBoundingClientRect();
     const point = target.getBoundingClientRect();
     stage.scrollTop += point.top + point.height / 2 - area.top - stage.clientHeight / 2;
     stage.scrollLeft += point.left + point.width / 2 - area.left - stage.clientWidth / 2;
+    stream.remember();
     const visible = target.getBoundingClientRect();
     const header = document.querySelector('.topbar').getBoundingClientRect();
     if (visible.top < header.bottom + 10 || visible.bottom > window.innerHeight - 10) {
@@ -72,6 +73,7 @@
   }
 
   async function locate(paper, page, parameter, index, onEnd) {
+    const image = byId('page-image-el');
     const token = generation;
     const current = () => token === generation;
     function expire(delay) {
@@ -84,7 +86,7 @@
     }
     let locations;
     try {
-      if (parameter && index >= 0 && !image.hidden) {
+      if (parameter && index >= 0 && image && !image.hidden) {
         const load = parameter.parameter_id === 'passage'
           ? global.GroupLibrary.anchors(paper.paper_id, page, parameter.evidence[index].quote)
           : anchors(paper, page);
@@ -97,6 +99,7 @@
     }
     if (!current()) return;
     if (!locations?.length) {
+      const stage = stream.stage();
       context.hidden = false;
       byId('page-context-message').textContent = '第 ' + page + ' 页 · 无法精确定位，请对照原文';
       if (stage.getBoundingClientRect().bottom < 120) stage.scrollIntoView({ block: 'center' });
