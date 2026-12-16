@@ -682,3 +682,17 @@
   border-color: #ecd4ac;
   background: #fff8eb;
 }
+
+.lab-timeline .lab-record-sheet { margin: 0; min-width: 0; overflow-x: auto; }
+.lab-timeline .lab-record-results {
+  width: 100%; border-collapse: collapse; color: #1d3345; font-size: 13px;
+  line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.lab-timeline .lab-record-results :is(th, td) {
+  text-align: right; vertical-align: top; padding: 5px 9px; border-bottom: 1px solid #e1e9ec;
+  white-space: pre-wrap; max-width: 34ch; min-width: 6.2em; overflow-wrap: anywhere;
+}
+.lab-timeline .lab-record-results :is(th, td):first-child { text-align: left; }
+.lab-timeline .lab-record-results th { font-weight: 600; background: #f1f6f8; color: #145369; }
+.lab-timeline .lab-record-results td:empty { background: #f7f8fa; }
+.lab-timeline .lab-record-sheet:focus-visible { outline: 2px solid #145369; outline-offset: -2px; }

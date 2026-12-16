@@ -8,7 +8,7 @@
   const projectForm = $('group-project-form');
   const entryForm = $('group-entry-form');
   const uuid = () => crypto.randomUUID().replaceAll('-', '');
-  let bridge, current, editor, delivery, journal;
+  let bridge, current, editor, delivery, journal, handover;
   let projects = [];
   let papers = [];
   let busy = false;
@@ -179,21 +179,37 @@
     page.close();
   }
 
-  function renderRows() {
-    if (!current) return;
-    const {project, sources, missing, unmatched, archived} = current;
-    const {entries} = project;
-    const query = $('group-search').value.toLowerCase().trim();
-    const filter = $('group-filter').value;
-    const filtered = Boolean(query || filter !== 'all');
-    const rows = entries.map((row, i) => {
+  function taskRows() {
+    const {project, sources, missing, unmatched} = current;
+    return project.entries.map((row, i) => {
       const ref = sources[row.paper_id];
       return {
         ...row, order: i + 1, title: ref.title, authors: ref.authors.join('、'), year: ref.year || '',
         owner: row.owner || project.lead, successor: row.successor || project.successor,
         demo: ref.demo, available: !missing.includes(row.paper_id), unmatched: unmatched.includes(row.id)
       };
-    }).filter(row => {
+    });
+  }
+
+  const taskActions = {
+    onOpen: id => run(() => openSource(id)),
+    onEdit: id => run(() => editEntry(current.project.entries.find(item => item.id === id))),
+    onAccept: (id, checked) => run(async () => {
+      const next = structuredClone(current.project);
+      next.entries.find(row => row.id === id).checked = checked;
+      await persist(next);
+      focusRow(id, 'accept');
+    })
+  };
+
+  function renderRows() {
+    if (!current) return;
+    const {project, archived} = current;
+    const {entries} = project;
+    const query = $('group-search').value.toLowerCase().trim();
+    const filter = $('group-filter').value;
+    const filtered = Boolean(query || filter !== 'all');
+    const rows = taskRows().filter(row => {
       const text = [row.title, row.authors, row.year, row.owner, row.successor, row.why,
         row.caution, row.next, row.excerpt, row.paper_id].join(' ').toLowerCase();
       return text.includes(query) && (filter === 'all' || (filter === 'checked' && row.checked) ||
@@ -203,9 +219,8 @@
     const find = id => entries.find(item => item.id === id);
     global.GroupReading.render($('group-rows'), rows, {
       canMove: !filtered && !archived, readonly: archived, filtered,
-      onOpen: id => run(() => openSource(id)),
+      ...taskActions,
       onRecord: id => run(() => journal.fromEntry(id)),
-      onEdit: id => run(() => editEntry(find(id))),
       onMove: (id, delta) => run(async () => {
         const next = structuredClone(project);
         const idx = entries.indexOf(find(id));
@@ -213,17 +228,12 @@
         next.entries.splice(idx + delta, 0, row);
         await persist(next);
         focusRow(id, delta < 0 ? 'up' : 'down');
-      }),
-      onAccept: (id, checked) => run(async () => {
-        const next = structuredClone(project);
-        next.entries.find(row => row.id === id).checked = checked;
-        await persist(next);
-        focusRow(id, 'accept');
       })
     });
   }
 
   function focusRow(id, actionName) {
+    if (journal.active() === 'handover') return handover.focus(id, actionName);
     if ($('group-reading-view').hidden) journal.show('reading');
     const row = $('group-rows').querySelector('[data-entry-id="' + id + '"]');
     row?.querySelector('[data-action="' + actionName + '"]')?.focus({preventScroll: true});
@@ -320,6 +330,14 @@
     $('group-find').value = '';
     await persist({...base, ...data}, create ? 0 : current.revision);
     if (create && reading) await editEntry(null, reading);
+  }
+
+  async function graduate(plan) {
+    const created = await request('graduate', {...version(), ...plan});
+    action.close();
+    await refresh(created.project.id);
+    journal.show('handover');
+    status('已创建新一届课题。原档保留，可导出交接包。');
   }
 
   async function archive(archived) {
@@ -495,6 +513,7 @@
     if (file.size > 512 * 1024 * 1024) throw new Error('交接包上限为 512 MiB。');
     const draft = await request('preview', upload(file));
     delivery = {file, digest: draft.digest};
+    global.GroupHandover.preview(draft);
     $('group-preview-title').textContent = draft.name;
     $('group-preview-info').textContent = [draft.goal, (draft.lead || '待指定') + ' → ' +
       (draft.successor || '待指定') + ' · ' + draft.count + ' 项阅读', draft.record_count ? draft.record_count + ' 条研究记录 · ' + draft.unresolved + ' 项待跟进' : ''].filter(Boolean).join('\n');
@@ -521,6 +540,7 @@
     action.close();
     $('group-find').value = '';
     await refresh(data.id);
+    if ($('handover-after').checked) journal.show('handover');
     const outcome = {new:'已接收课题', existing:'已保留本机版本', copy:'已另存课题副本'}[data.mode];
     status(outcome + '，新增 ' + data.added + ' 篇 PDF。');
   }
@@ -548,7 +568,10 @@
 
   function init(host) {
     bridge = host;
-    journal = global.GroupRecords.create({read:() => current, persist, run, on, form, showForm, uuid, openSource, syncUrl:bridge.syncUrl});
+    const handlers = {read:() => current, run, on, form, showForm};
+    journal = global.GroupRecords.create({...handlers, persist, uuid, openSource, syncUrl:bridge.syncUrl,
+      renderHandover:() => handover.render()});
+    handover = global.GroupHandover.create({...handlers, rows:taskRows, journal, download, graduate, actions:taskActions});
     for (const modal of [page, action]) {
       modal.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
     }

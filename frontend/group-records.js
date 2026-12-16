@@ -14,15 +14,15 @@
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   };
 
-  function create({read, persist, run, on, form, showForm, uuid, openSource, syncUrl}) {
+  function create({read, persist, run, on, form, showForm, uuid, openSource, syncUrl, renderHandover}) {
     const root = $('group-records');
-    const panes = ['reading', 'history', 'experience'];
+    const panes = ['reading', 'history', 'experience', 'handover'];
     const search = $('record-query');
     const filter = $('record-filter');
     const kind = $('record-kind');
     const recordForm = $('record-form');
     const pending = $('record-pending');
-    let selected, editing, expanded;
+    let selected, editing, expanded, reviewing;
     let view = 'reading';
     let recent = true;
     let unresolved = false;
@@ -37,7 +37,7 @@
 
     function events(items) {
       const {project, sources, missing, unmatched} = read();
-      const entries = new Map(project.entries.map(item => [item.id, item]));
+      const entries = new Map(project.entries.map((item, i) => [item.id, {...item, order:i + 1}]));
       const query = search.value.trim().toLowerCase();
       const result = [];
       for (const row of items) {
@@ -47,12 +47,13 @@
         const evidence = row.entry_ids.map(id => {
           const item = entries.get(id);
           const ref = sources[item.paper_id];
-          return {id, title:ref.title, page:item.page, demo:ref.demo, excerpt:item.excerpt,
+          const task = row.entry_ids.length > 1 ? String(item.order).padStart(2, '0') + '　' + item.why : '';
+          return {id, task, title:ref.title, page:item.page, demo:ref.demo, excerpt:item.excerpt,
             available:!missing.includes(item.paper_id), unmatched:unmatched.includes(id)};
         });
         const words = [row.title, row.date, kinds[row.kind], row.author, row.observation, row.action, row.cause,
           ...row.updates.flatMap(item => [item.date, item.author, item.note]),
-          ...evidence.flatMap(item => [item.title, item.excerpt])];
+          ...evidence.flatMap(item => [item.title, item.task, item.excerpt])];
         if (query && !words.join(' ').toLowerCase().includes(query)) continue;
         const base = {...row, kind:kinds[row.kind], status:state(row), evidence, expanded:row.id === expanded};
         const separate = view === 'history' && !unresolved && !query && row.updates.length;
@@ -71,6 +72,7 @@
 
     function render() {
       if (view === 'reading') return;
+      if (view === 'handover') return renderHandover();
       const rows = events(records());
       $('record-order').textContent = recent ? '最新在前 ↓' : '最早在前 ↑';
       $('record-open').setAttribute('aria-pressed', String(unresolved));
@@ -97,7 +99,7 @@
       types(filter, view === 'experience');
       display();
       syncUrl();
-      if (focusId) {
+      if (focusId && (view === 'history' || view === 'experience')) {
         const row = root.querySelector('[data-record-id="' + focusId + '"]');
         row?.querySelector('summary').focus({preventScroll:true});
         row?.scrollIntoView({block:'nearest'});
@@ -114,14 +116,15 @@
       }
       const notes = records();
       const counts = [project.entries.length, notes.length + notes.reduce((n,r) => n + r.updates.length,0),
-        notes.filter(isExperience).length];
+        notes.filter(isExperience).length, ''];
       for (const [i, key] of panes.entries()) {
         const button = $('group-tab-' + key);
         button.setAttribute('aria-pressed', String(view === key));
         button.querySelector('span').textContent = counts[i];
       }
       $('group-reading-view').hidden = view !== 'reading';
-      $('group-records-view').hidden = view === 'reading';
+      $('group-records-view').hidden = view === 'reading' || view === 'handover';
+      $('group-handover-view').hidden = view !== 'handover';
       render();
     }
 
@@ -132,6 +135,7 @@
 
     function edit(item, entryId) {
       editing = item;
+      reviewing = null;
       const {project, sources, missing} = read();
       recordForm.reset();
       kind.value = item?.kind || filter.value || (view === 'experience' ? 'experience' : 'progress');
@@ -154,10 +158,11 @@
         box.value = ref.id;
         box.checked = chosen.includes(ref.id);
         const title = document.createElement('span');
-        title.textContent = (index+1) + '. ' + (source.demo ? '[模拟] ' : '') + source.title +
+        title.title = source.title;
+        title.textContent = (index+1) + '. ' + (source.demo ? '[模拟] ' : '') + (ref.next || ref.why) +
           ' · 第 ' + ref.page + ' 页' + (missing.includes(ref.paper_id) ? ' · 待补原文' : '');
         const text = document.createElement('small');
-        text.textContent = ref.why;
+        text.textContent = source.title;
         title.append(text);
         label.append(box, title);
         choices.append(label);
@@ -169,6 +174,15 @@
       $('record-title').focus({preventScroll:true});
     }
 
+    function review(entry) {
+      edit(null, entry.id);
+      reviewing = entry.id;
+      $('group-action-title').textContent = '写复核';
+      $('record-title').value = '复核 · ' + Array.from(entry.next || entry.why).slice(0, 55).join('');
+      $('record-links').open = false;
+      $('record-observation').focus({preventScroll:true});
+    }
+
     async function save() {
       const project = structuredClone(read().project);
       project.records ||= [];
@@ -176,13 +190,15 @@
         date:$('record-date').value, pending:pending.checked,
         entry_ids:new FormData(recordForm).getAll('evidence')};
       for (const name of ['title','author','observation','cause','action']) row[name] = $('record-' + name).value.trim();
+      if (reviewing && !row.entry_ids.includes(reviewing)) throw new Error('请保留当前任务的原文依据。');
+      if (reviewing && !row.author) throw new Error('请填写复核记录人。');
       if (!row.title || !row.observation) throw new Error('请填写标题和观察结果。');
       if (row.entry_ids.length > 6) throw new Error('每条记录最多关联 6 处依据。');
       if (editing) project.records[project.records.findIndex(r => r.id === row.id)] = row;
       else project.records.push(row);
       if (project.records.length > 200) throw new Error('本课题已满 200 条记录，请按阶段拆分。');
       await persist(project);
-      show(view === 'experience' && isExperience(row) ? view : 'history', row.id);
+      if (view !== 'handover') show(view === 'experience' && isExperience(row) ? view : 'history', row.id);
     }
 
     function follow(item) {
@@ -207,7 +223,7 @@
       item.updates.push({date:$('follow-date').value, author:$('follow-author').value.trim(), note,
         resolved:$('follow-status').value === 'resolved'});
       await persist(project);
-      show(view, item.id + (view === 'history' ? '-' + (item.updates.length - 1) : ''));
+      if (view !== 'handover') show(view, item.id + (view === 'history' ? '-' + (item.updates.length - 1) : ''));
     }
 
     async function remove() {
@@ -233,8 +249,8 @@
     });
     form('record-form', save);
     form('record-follow-form', append);
-    return {show, display, active:() => view, fromEntry:id => edit(null,id), linked:id => records().some(r => r.entry_ids.includes(id))};
+    return {show, display, follow, review, active:() => view, fromEntry:id => edit(null,id), linked:id => records().some(r => r.entry_ids.includes(id))};
   }
 
-  global.GroupRecords = {create};
+  global.GroupRecords = {create, state};
 })(window);

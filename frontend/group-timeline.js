@@ -78,6 +78,36 @@
     return summary;
   }
 
+  // A compact sheet pasted from a spreadsheet stays plain text in the v2 archive.
+  function tableRows(raw) {
+    if (!raw.includes('\t') || !raw.includes('\n')) return null;
+    const rows = raw.split(/\r?\n/).map(line => line.split('\t'));
+    const width = rows[0].length;
+    if (width < 2 || rows[0].some(label => !label.trim())) return null;
+    return rows.every(row => row.length === width) ? rows : null;
+  }
+
+  function resultsTable(rows) {
+    const box = el('dd', 'lab-record-sheet');
+    box.tabIndex = 0;
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', '复核表，可横向滚动');
+    const table = el('table', 'lab-record-results');
+    const head = table.createTHead();
+    const body = table.createTBody();
+    for (const [index, cells] of rows.entries()) {
+      const tr = (index ? body : head).insertRow();
+      for (const text of cells) {
+        const cell = el(index ? 'td' : 'th', '', text);
+        if (!index) cell.scope = 'col';
+        if (text === '') cell.setAttribute('aria-label', '空白');
+        tr.append(cell);
+      }
+    }
+    box.append(table);
+    return box;
+  }
+
   function buildFields(row) {
     var specs = [
       { key: 'observation', label: '观察' },
@@ -92,7 +122,8 @@
       if (!raw.trim()) continue;
       var pair = el('div', 'lab-record-field');
       pair.appendChild(el('dt', 'lab-record-label', specs[i].label));
-      pair.appendChild(el('dd', 'lab-record-text', raw));
+      const cells = specs[i].key === 'observation' ? tableRows(raw) : null;
+      pair.appendChild(cells ? resultsTable(cells) : el('dd', 'lab-record-text', raw));
       dl.appendChild(pair);
       count += 1;
     }
@@ -160,9 +191,9 @@
       btn.setAttribute('data-entry-id', entryId);
 
       btn.disabled = !available;
-      btn.title = ev.unmatched ? '摘录待核对，仅打开原页' : (ev.excerpt || title);
+      btn.title = [title, ev.unmatched ? '摘录待核对，仅打开原页' : ev.excerpt].filter(Boolean).join('\n');
 
-      btn.appendChild(el('span', 'lab-record-evidence-title', title || entryId));
+      btn.appendChild(el('span', 'lab-record-evidence-title', ev.task || title || entryId));
       if (hasPage) {
         btn.appendChild(el('span', 'lab-record-evidence-page', '第 ' + pageNum + ' 页'));
       }
@@ -307,6 +338,6 @@
   }
 
   global.GroupTimeline = {
-    render: render
+    render: render, tableRows
   };
 })(typeof window !== 'undefined' ? window : this);
