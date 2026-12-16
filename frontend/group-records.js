@@ -14,7 +14,7 @@
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   };
 
-  function create({read, persist, run, on, form, showForm, uuid, openSource, syncUrl, renderHandover}) {
+  function create({read, persist, run, on, form, showForm, uuid, openSource, syncUrl, renderHandover, onAsk}) {
     const root = $('group-records');
     const panes = ['reading', 'history', 'experience', 'handover'];
     const search = $('record-query');
@@ -80,7 +80,7 @@
         state(row) === 'open' && (view !== 'experience' || isExperience(row))).length;
       $('record-new').hidden = Boolean(read().archived);
       global.GroupTimeline.render(root, rows, {
-        view, readonly:read().archived,
+        view, readonly:read().archived, onAsk,
         onOpen:(id, key) => run(async () => { expanded = id; await openSource(key); }),
         onEdit:id => run(() => edit(active(id))),
         onFollow:id => run(() => follow(active(id)))

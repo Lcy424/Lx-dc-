@@ -33,6 +33,12 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 参见[离线演示脚本](docs/submission/group-handover.md)、[包格式和恢复边界](docs/contracts/group-library.md)。本机版没有账号、联网同步或权限系统，组内交接无需 API 密钥。
 
+## 向毕业的交接人询问
+
+课题内打开 **询问与邮箱**，留存联系人并配置自己的发件邮箱。换届时可单独交接名片。展开接手任务或研究记录，划选一段话，也可以在复算表行首点 **询问**。选原页，写明疑点，核对收件人、服务器和正文后填本次 SMTP 授权码并确认发送。
+
+答复可从邮箱下载为 `.eml` 导入，或直接手动摘录。确认归档后，下一届可以沿研究记录回到原页。工作台不会读取收件箱。联系人和原信仅保存在本机，整库备份含有这些信息，请妥善保管。详见[配置、交接与隐私](docs/contracts/group-inquiries.md)和[演练结果](docs/validation/inquiry-workflow.md)。
+
 ## 用模拟样例验证
 
 1. 打开 *Light response of a model sensor*，在第 2 页查看 Figure 1。第 1 页正文写有 23 °C，第 2 页图注写有 25 °C。差异是样例特意设置的，请分开核对。
@@ -127,6 +133,7 @@ uv run --locked --group browser python -m scripts.check_photo_browser --channel 
 uv run --locked --group browser python -m scripts.check_review_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_reader_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_group_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_inquiry_browser --channel chrome
 ```
 
 使用 Edge 时改为 `--channel msedge`。需要保存本地测试截图时追加 `--screenshots tmp/browser`。AI 和联网检索脚本使用自建 PDF 与模拟服务，无需真实密钥，也不访问外部文献库。

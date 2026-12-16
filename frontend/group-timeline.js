@@ -87,7 +87,7 @@
     return rows.every(row => row.length === width) ? rows : null;
   }
 
-  function resultsTable(rows) {
+  function resultsTable(rows, readonly) {
     const box = el('dd', 'lab-record-sheet');
     box.tabIndex = 0;
     box.setAttribute('role', 'region');
@@ -97,6 +97,19 @@
     const body = table.createTBody();
     for (const [index, cells] of rows.entries()) {
       const tr = (index ? body : head).insertRow();
+      if (!readonly) {
+        const action = el('th','ask-row');
+        if(index) {
+          action.scope='row';
+          const ask=el('button','link-btn','询问');
+          ask.type='button';
+          ask.dataset.action='ask';
+          ask.dataset.line=String(index);
+          ask.setAttribute('aria-label','询问第 '+index+' 行');
+          action.append(ask);
+        } else { action.scope='col'; action.textContent='提问'; }
+        tr.append(action);
+      }
       for (const text of cells) {
         const cell = el(index ? 'td' : 'th', '', text);
         if (!index) cell.scope = 'col';
@@ -108,7 +121,7 @@
     return box;
   }
 
-  function buildFields(row) {
+  function buildFields(row, readonly) {
     var specs = [
       { key: 'observation', label: '观察' },
       { key: 'cause', label: '可能原因' },
@@ -123,7 +136,7 @@
       var pair = el('div', 'lab-record-field');
       pair.appendChild(el('dt', 'lab-record-label', specs[i].label));
       const cells = specs[i].key === 'observation' ? tableRows(raw) : null;
-      pair.appendChild(cells ? resultsTable(cells) : el('dd', 'lab-record-text', raw));
+      pair.appendChild(cells ? resultsTable(cells, readonly) : el('dd', 'lab-record-text', raw));
       dl.appendChild(pair);
       count += 1;
     }
@@ -219,7 +232,7 @@
   function buildBody(row, readonly) {
     var inner = el('div', 'lab-record-body-inner');
 
-    var fields = buildFields(row);
+    var fields = buildFields(row, readonly);
     if (fields) inner.appendChild(fields);
 
     var updates = buildUpdates(row);
@@ -238,6 +251,11 @@
       followBtn.type = 'button';
       followBtn.setAttribute('data-action', 'follow');
 
+      const ask=el('button','lab-record-btn','邮件询问');
+      ask.type='button';
+      ask.dataset.action='ask';
+      global.GroupInquiry.preserve(ask);
+      actions.appendChild(ask);
       actions.appendChild(editBtn);
       actions.appendChild(followBtn);
       inner.appendChild(actions);
@@ -325,7 +343,10 @@
       var recordId = recordEl.getAttribute('data-record-id') || '';
       var action = btn.getAttribute('data-action');
 
-      if (action === 'edit' && !readonly && typeof opts.onEdit === 'function') {
+      if (action === 'ask' && !readonly && opts.onAsk) {
+        const line=Number(btn.dataset.line) || 0;
+        opts.onAsk(recordId,line?'':global.GroupInquiry.selection(recordEl),line);
+      } else if (action === 'edit' && !readonly && typeof opts.onEdit === 'function') {
         opts.onEdit(recordId);
       } else if (action === 'follow' && !readonly && typeof opts.onFollow === 'function') {
         opts.onFollow(recordId);

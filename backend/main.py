@@ -21,6 +21,7 @@ from . import (
     experiment_tools,
     group_local,
     group_package,
+    inquiry_local,
     method_drafts,
     openalex,
     pmc,
@@ -424,6 +425,7 @@ def create_app(database: Path | None = None) -> FastAPI:
 
     app.include_router(ai_local.router(path))
     app.include_router(group_local.router(path, importing))
+    app.include_router(inquiry_local.router(path))
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")
     return app
 

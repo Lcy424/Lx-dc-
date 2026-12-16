@@ -80,7 +80,9 @@
       const accept = button('accept', row.checked ? '撤回接手' : '确认接手',
         () => actions.onAccept(row.id, !row.checked), row.checked ? 'btn is-withdraw' : 'btn is-accept');
       accept.disabled = !row.checked && (!row.successor || !row.available || row.unmatched);
-      tools.append(accept, button('note', '写复核', () => actions.onNote(row.id)),
+      const ask=button('ask','询问交接人', () => actions.onAsk(row.id,global.GroupInquiry.selection(body)));
+      global.GroupInquiry.preserve(ask);
+      tools.append(accept, button('note', '写复核', () => actions.onNote(row.id)),ask,
         button('edit', '改任务', () => actions.onEdit(row.id)));
     }
     body.append(fields, tools);

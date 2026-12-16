@@ -8,7 +8,7 @@
   const projectForm = $('group-project-form');
   const entryForm = $('group-entry-form');
   const uuid = () => crypto.randomUUID().replaceAll('-', '');
-  let bridge, current, editor, delivery, journal, handover;
+  let bridge, current, editor, delivery, journal, handover, inquiry;
   let projects = [];
   let papers = [];
   let busy = false;
@@ -192,6 +192,7 @@
   }
 
   const taskActions = {
+    onAsk: (id, quote) => run(() => inquiry.compose({entry:id, quote})),
     onOpen: id => run(() => openSource(id)),
     onEdit: id => run(() => editEntry(current.project.entries.find(item => item.id === id))),
     onAccept: (id, checked) => run(async () => {
@@ -266,7 +267,7 @@
     ].join('');
     $('group-relink').hidden = !missing.length;
     $('group-restore').hidden = !archived;
-    $('group-edit').hidden = $('group-add').hidden = Boolean(archived);
+    $('ask-show').hidden = $('group-edit').hidden = $('group-add').hidden = Boolean(archived);
     renderRows();
     journal.display();
   }
@@ -569,7 +570,10 @@
   function init(host) {
     bridge = host;
     const handlers = {read:() => current, run, on, form, showForm};
+    inquiry = global.GroupInquiry.create({...handlers, request, refresh, version, rows:taskRows,
+      locate:id => journal.show('history',id)});
     journal = global.GroupRecords.create({...handlers, persist, uuid, openSource, syncUrl:bridge.syncUrl,
+      onAsk: (record, quote, line) => run(() => inquiry.compose({record,quote,line})),
       renderHandover:() => handover.render()});
     handover = global.GroupHandover.create({...handlers, rows:taskRows, journal, download, graduate, actions:taskActions});
     for (const modal of [page, action]) {

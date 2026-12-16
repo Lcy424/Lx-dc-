@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="./group-timeline.css">
   <link rel="stylesheet" href="./group-handover.css">
   <link rel="stylesheet" href="./group-tasks.css">
+  <link rel="stylesheet" href="./inquiry.css">
   <link rel="stylesheet" href="./library.css">
   <link rel="stylesheet" href="./series-form.css">
   <link rel="stylesheet" href="./photo.css">
@@ -733,6 +734,7 @@
             <div class="group-tools">
               <button type="button" id="group-edit" class="link-btn">编辑课题</button>
               <button type="button" id="group-restore" class="link-btn" hidden>恢复课题</button>
+              <button type="button" id="ask-show" class="link-btn">询问与邮箱</button>
               <button type="button" id="group-report" class="btn btn-secondary btn-sm">下载清单</button>
               <button type="button" id="group-export" class="btn btn-secondary btn-sm">导出交接包</button>
             </div>
@@ -935,6 +937,114 @@
       <label class="group-check"><input id="group-attach" type="checkbox"> 附上本机已有的 PDF 原文</label>
       <label class="group-check" id="group-rights-label" hidden><input id="group-rights" type="checkbox"> 我有权向接收人分享这些 PDF</label>
       <button class="btn btn-primary" id="group-download" type="submit">下载 ZIP</button>
+    </form>
+    <form id="ask-compose" hidden autocomplete="off">
+      <label id="ask-paper-row">关联原页<select class="select" id="ask-paper"></select></label>
+      <div id="ask-source"></div>
+      <label id="ask-address-book">留存邮箱<select id="ask-contact" class="select"></select></label>
+      <div id="ask-manual" class="group-fields">
+        <label>收件人<input class="input" id="ask-person" maxlength="64" required></label>
+        <label>收件邮箱<input class="input" type="email" id="ask-recipient" maxlength="254" required></label>
+      </div>
+      <label>主题<input id="ask-subject" class="input" maxlength="110" required></label>
+      <label>具体问题<textarea id="ask-question" class="input" rows="3" maxlength="600" required placeholder="想确认哪一步？你试过哪些方法？"></textarea></label>
+      <div class="group-tools ask-starters">
+        <button type="button" id="ask-how" class="link-btn">问操作</button>
+        <button type="button" id="ask-diff" class="link-btn">问差异</button>
+        <button type="button" id="ask-raw" class="link-btn">找原始记录</button>
+      </div>
+      <div class="group-space">
+        <button type="button" class="link-btn" id="ask-configure">配置发件邮箱</button>
+        <button class="btn btn-primary" type="submit" id="ask-preview">预览邮件</button>
+      </div>
+    </form>
+    <form id="ask-settings" hidden autocomplete="off">
+      <div class="group-fields">
+        <label>署名<input id="ask-name" class="input" maxlength="64" required></label>
+        <label>发件邮箱<input id="ask-sender" class="input" type="email" maxlength="254" required></label>
+      </div>
+      <div class="group-fields">
+        <label>SMTP 服务器<input class="input" id="ask-host" maxlength="253" placeholder="学校或服务商的发信域名" required></label>
+        <label>加密方式<select id="ask-port" class="select">
+          <option value="465">SSL/TLS · 465</option>
+          <option value="587">STARTTLS · 587</option>
+        </select></label>
+      </div>
+      <p class="group-foot">按完整邮箱登录。设置仅本页有效，发送时再填授权码。</p>
+      <div class="group-space">
+        <button class="link-btn" type="button" id="ask-settings-back">返回</button>
+        <button class="link-btn" type="button" id="ask-clear">清除设置</button>
+        <button class="btn btn-primary" type="submit" id="ask-config-save">使用此邮箱</button>
+      </div>
+    </form>
+    <form id="ask-check" hidden autocomplete="off">
+      <dl id="ask-envelope"></dl>
+      <div id="ask-body" tabindex="0" aria-label="邮件正文"></div>
+      <label>本次 SMTP 授权码<input type="password" id="ask-code" class="input" maxlength="512" autocomplete="new-password" required></label>
+      <p class="group-foot" id="ask-warning"></p>
+      <div class="group-space">
+        <button class="link-btn" type="button" id="ask-back">返回修改</button>
+        <button class="btn btn-primary" type="submit" id="ask-send">确认发送</button>
+      </div>
+    </form>
+    <form id="ask-mail" hidden autocomplete="off">
+      <div class="group-space">
+        <button type="button" class="btn btn-secondary btn-sm" id="ask-people">留存邮箱</button>
+        <button type="button" class="link-btn" id="ask-from">发件设置</button>
+      </div>
+      <div id="ask-threads"></div>
+      <p class="group-foot">联系邮箱和原信仅存本机。手动确认的摘录才会进入交接记录。</p>
+    </form>
+    <form id="ask-directory" hidden autocomplete="off">
+      <div id="ask-contacts"></div>
+      <div class="group-fields">
+        <label>姓名<input id="ask-new-name" class="input" list="ask-names" maxlength="64" required></label>
+        <datalist id="ask-names"></datalist>
+        <label>邮箱<input id="ask-new-address" type="email" maxlength="254" class="input" required></label>
+      </div>
+      <p class="group-foot" id="ask-card-hint">经本人同意后留存。换电脑时请单独交接名片。</p>
+      <div class="group-space">
+        <button type="button" class="link-btn" id="ask-directory-back">返回</button>
+        <button type="button" class="link-btn" id="ask-import-card">导入名片</button>
+        <input type="file" id="ask-card-file" accept=".vcf,text/vcard" hidden>
+        <button class="btn btn-primary" type="submit" id="ask-contact-save">保存到本课题</button>
+      </div>
+    </form>
+    <form id="ask-answer" hidden autocomplete="off">
+      <div id="ask-state" role="status"></div>
+      <strong id="ask-topic"></strong>
+      <details id="ask-letter"><summary>查看邮件</summary><div id="ask-letter-body"></div></details>
+      <div id="ask-pending">
+        <div class="group-tools">
+          <button type="button" id="ask-import" class="btn btn-secondary btn-sm">导入回信 .eml</button>
+          <input type="file" id="ask-file" accept=".eml,message/rfc822" hidden>
+          <span class="group-foot">或直接写下摘录</span>
+        </div>
+        <div id="ask-imported" hidden>
+          <p>发件地址和回复编号相符，请自行核对身份。</p>
+          <div id="ask-original-reply" tabindex="0"></div>
+          <button type="button" id="ask-extract" class="link-btn">采用划选内容</button>
+        </div>
+        <label>答复摘录<textarea id="ask-note" rows="3" maxlength="600" required class="input" placeholder="仅保留可交接的答复，去掉签名和私人信息"></textarea></label>
+        <details id="ask-shared">
+          <summary>核对交接内容</summary>
+          <p id="ask-review-info"></p>
+          <label>提问依据<textarea id="ask-observation" class="input" rows="3" maxlength="1000" required></textarea></label>
+        </details>
+        <div class="group-space">
+          <label>问题状态<select id="ask-judgement" class="select">
+            <option value="open">仍需核实</option>
+            <option value="resolved">已核实此问题</option>
+          </select></label>
+          <button class="btn btn-primary" type="submit" id="ask-save">确认归档</button>
+        </div>
+      </div>
+      <button class="link-btn" type="button" id="ask-goto" hidden>查看研究记录</button>
+      <button class="link-btn" type="button" id="ask-correct" hidden>修改后重新预览</button>
+      <div class="group-space">
+        <button type="button" class="link-btn" id="ask-history">全部询问</button>
+        <button type="button" class="link-btn" id="ask-delete">删除本机信件</button>
+      </div>
     </form>
     <div id="group-action-status" role="status" aria-live="polite"></div>
   </dialog>
@@ -1162,6 +1272,8 @@
   <script defer src="./group-tasks.js"></script>
   <script defer src="./group-handover.js"></script>
   <script defer src="./group-records.js"></script>
+  <script defer src="./inquiry-contacts.js"></script>
+  <script defer src="./inquiry.js"></script>
   <script defer src="./groups.js"></script>
   <script defer src="./app.js"></script>
 </body>

@@ -83,6 +83,12 @@
     });
     if (notes.childNodes.length) details.append(notes);
     if (clean(row.excerpt)) details.append(el('blockquote', 'group-reading-excerpt-body', row.excerpt));
+    if (!opts.readonly && opts.onAsk) {
+      const ask=makeBtn('ask','询问交接人','group-reading-btn is-log',false,'询问交接人',
+        () => opts.onAsk(id,global.GroupInquiry.selection(article)));
+      global.GroupInquiry.preserve(ask);
+      details.append(ask);
+    }
     if (!opts.readonly && opts.onRecord) details.append(
       makeBtn('record','＋ 研究记录','group-reading-btn is-log',false,'引用该条目建立研究记录',() => fire(opts.onRecord,id))
     );
