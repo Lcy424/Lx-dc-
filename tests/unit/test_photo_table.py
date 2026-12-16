@@ -241,7 +241,7 @@ def test_worker_errors_do_not_echo_paths_or_secrets(monkeypatch):
 
     def fail(command, **kw):
         assert "MODEL_API_KEY" not in kw["env"]
-        assert "-I" in command and "example-secret" not in str(command)
+        assert "-I" in command and "-B" in command and "example-secret" not in str(command)
         assert kw["input"] == b"pixels"
         raise subprocess.TimeoutExpired(command, 1, stderr="example-secret")
 

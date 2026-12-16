@@ -4,6 +4,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -22,6 +23,14 @@ class ToolError(Exception):
 
 
 def interpreter(tool: str) -> Path:
+    runtime = ROOT.parent / "runtime"
+    if (
+        tool in {"ocr", "origin"}
+        and Path(sys.executable) == runtime / "python.exe"
+        and (runtime / "python312._pth").is_file()
+    ):
+        # The Windows distribution includes both workers in the isolated runtime.
+        return Path(sys.executable)
     folder = ROOT / "storage" / (tool + "-env")
     return folder / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -67,7 +76,7 @@ def _worker(tool: str, payload: bytes, timeout: int, folder=None) -> bytes:
     env = {k: v for k, v in os.environ.items() if k.lower() in keep}
     try:
         job = subprocess.run(
-            [str(python), "-I", "-X", "utf8", str(script)],
+            [str(python), "-I", "-B", "-X", "utf8", str(script)],
             cwd=folder or ROOT,
             env=env,
             input=payload,
