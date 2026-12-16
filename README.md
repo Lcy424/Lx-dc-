@@ -6,6 +6,10 @@
 
 ## 启动
 
+**Windows 桌面版**　运行 `Paper2Lab-版本-win-x64-setup.exe`，或完整解压免安装包并打开 `Paper2Lab.exe`。两者共用当前用户的本机文献库，无需安装 Python。首次使用可从 **课题组 → 导入交接包** 接收已有课题。桌面版独立存储，卸载保留资料。参见[安装、备份和构建](desktop/windows/README.md)。
+
+### 从源码启动
+
 在仓库根目录运行，需要 Git、[uv](https://github.com/astral-sh/uv) 和现代浏览器。本分支使用 Python 3.12 验证，项目依赖锁定在 `uv.lock`。首次安装需要联网，本地流程无需 Node、外部模型或 API 密钥。
 
 ```powershell
