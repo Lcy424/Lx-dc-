@@ -57,6 +57,14 @@ def archive(client, version=VERSION):
     return res.content
 
 
+def archive_contents(raw):
+    # ZIP timestamps change between exports. Keep duplicate entries and private metadata visible.
+    with ZipFile(io.BytesIO(raw)) as z:
+        return z.comment, [
+            (item.filename, item.comment, item.extra, z.read(item)) for item in z.infolist()
+        ]
+
+
 @pytest.fixture(scope="module")
 def sample():
     with group_example.example() as fp:
@@ -92,7 +100,7 @@ def confirm(ref):
 def test_ask_receive_and_handover(desk, sample):
     c, db, sent = desk
     assert PREFIX not in json.dumps(c.app.openapi())
-    before = archive(c)
+    before = archive_contents(archive(c))
     post(c, "contact", {**VERSION, **CONTACT})
     post(c, "contact", {**VERSION, **CONTACT})
     people = post(c, "list", REF)["contacts"]
@@ -114,7 +122,7 @@ def test_ask_receive_and_handover(desk, sample):
     assert m["To"] == CONTACT["address"] and m["From"] == DRAFT["sender"]
     assert m.get_content().rstrip() == view["body"] and not m.is_multipart()
     assert m["Subject"] == DRAFT["subject"] and not m["Cc"] and not m["Bcc"]
-    assert archive(c) == before
+    assert archive_contents(archive(c)) == before
     # Re-open the app to verify that only the private outbox survives, not the send token.
     with TestClient(create_app(db), base_url=URL) as other:
         post(other, "send", send, 409)
@@ -128,7 +136,7 @@ def test_ask_receive_and_handover(desk, sample):
         raw = answer.as_bytes(policy=policy.SMTP)
         content = post(other, "reply", {**target, "eml": base64.b64encode(raw).decode()})
         assert "第九列" in content["text"] and "private_attachment" not in content["text"]
-        assert archive(other) == before
+        assert archive_contents(archive(other)) == before
         app = {
             **target,
             "revision": 1,
@@ -164,7 +172,7 @@ def test_ask_receive_and_handover(desk, sample):
             assert item.entry_ids == [DRAFT["entry"]] and item.status == "open"
         post(other, "remove", {**target, "revision": 2})
         assert not post(other, "list", REF)["history"]
-        assert archive(other, {**REF, "revision": 2}) == raw
+        assert archive_contents(archive(other, {**REF, "revision": 2})) == archive_contents(raw)
     assert all(
         send["code"].encode() not in f.read_bytes() for f in db.parent.iterdir() if f.is_file()
     )
