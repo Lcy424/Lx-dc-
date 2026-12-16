@@ -1,0 +1,12 @@
+illuminance_lx,voltage_mV,data_origin
+0,3.0,simulated
+50,46.1,simulated
+100,88.2,simulated
+150,122.4,simulated
+200,157.5,simulated
+250,182.1,simulated
+300,211.2,simulated
+350,227.3,simulated
+400,246.4,simulated
+450,258.3,simulated
+500,269.6,simulated

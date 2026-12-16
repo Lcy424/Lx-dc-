@@ -1,0 +1,235 @@
+[
+  {
+    "id": "jade",
+    "field": "诗歌意象翻译",
+    "profile": "humanities",
+    "url": "https://pdf.hanspub.org/cnc20230400000_23366895.pdf",
+    "sha256": "30ef07abb448c7b7b1be435d950d194335f3d6f76c6e3c939b1549ee9276e21d",
+    "page": 5,
+    "lines": [
+      25,
+      36
+    ],
+    "targets": [
+      [
+        "译本所用的不同意象",
+        30
+      ],
+      [
+        "比较译者如何保留或转换意象",
+        34
+      ]
+    ]
+  },
+  {
+    "id": "style",
+    "field": "语料库译者风格",
+    "profile": "humanities",
+    "url": "https://pdf.hanspub.org/ml20240300000_26063008.pdf",
+    "sha256": "f754c9b60a6a7a4781943371dbb78a3b05f5b92cebea5cc2b4c3fc35f6ca8022",
+    "page": 1,
+    "lines": [
+      12,
+      17
+    ],
+    "targets": [
+      [
+        "译本比较框架",
+        13
+      ],
+      [
+        "韵律差异",
+        15
+      ]
+    ]
+  },
+  {
+    "id": "archives",
+    "field": "制度史与法律史",
+    "profile": "humanities",
+    "url": "https://www1.ihp.sinica.edu.tw/storage/publishBookItem/%E9%9B%8603_%E6%9D%8E%E4%BB%81%E6%B7%B5_%E5%AE%9A%E7%A8%BF.pdf",
+    "sha256": "4abb37f738a68b98d648ccd0cff1ef72f062b6410cfdb024f3e5ec5e8f7d8b85",
+    "page": 2,
+    "lines": [
+      3,
+      8
+    ],
+    "targets": [
+      [
+        "史料整理与课题拓展",
+        6
+      ],
+      [
+        "宋至清的讨论范围",
+        8
+      ]
+    ]
+  },
+  {
+    "id": "court",
+    "field": "秦汉简牍与行政史",
+    "profile": "humanities",
+    "url": "https://www1.ihp.sinica.edu.tw/storage/publish2L/95-1-2%20%E9%99%B3%E9%9F%BB%E9%9D%92.pdf",
+    "sha256": "0b8448839c46b67bed4545fae4b559508c18b9bf3a8c3c6966183742f996e17d",
+    "page": 1,
+    "lines": [
+      13,
+      19
+    ],
+    "targets": [
+      [
+        "分析采用的简牍",
+        13
+      ],
+      [
+        "朝代之间的变化",
+        15
+      ]
+    ]
+  },
+  {
+    "id": "analects",
+    "field": "《论语》与比较伦理学",
+    "profile": "humanities",
+    "url": "https://www.mdpi.com/2077-1444/14/11/1367/pdf",
+    "sha256": "75f473489a226b6791e9b6528c75181dab98e4e629ac05aea9a4bf259870348e",
+    "page": 1,
+    "lines": [
+      28,
+      43
+    ],
+    "targets": [
+      [
+        "解释方法或比较问题",
+        33
+      ],
+      [
+        "对道德与偶然性之关系的判断",
+        41
+      ]
+    ]
+  },
+  {
+    "id": "housing",
+    "field": "质性访谈与住房研究",
+    "profile": "humanities",
+    "url": "https://www.mdpi.com/2076-0760/13/3/170/pdf",
+    "sha256": "7c4d47cf0168acef1395ee80e5b9981347743f1508951768375290131c07d6ba",
+    "page": 1,
+    "lines": [
+      35,
+      49
+    ],
+    "targets": [
+      [
+        "访谈资料",
+        42
+      ],
+      [
+        "方法的可行性和后续建议",
+        47
+      ]
+    ]
+  },
+  {
+    "id": "fiction",
+    "field": "数字人文与叙事网络",
+    "profile": "humanities",
+    "url": "https://aclanthology.org/2024.nlp4dh-1.45.pdf",
+    "sha256": "61247b51c9ee747888bbc4e33d2fd56755b311245bdfad4026fff7850e1f9450",
+    "page": 1,
+    "lines": [
+      11,
+      24
+    ],
+    "targets": [
+      [
+        "文本标注来源",
+        16
+      ],
+      [
+        "虚构叙事的社交网络特征",
+        20
+      ]
+    ]
+  },
+  {
+    "id": "gravity",
+    "field": "冷原子重力测量",
+    "profile": "science",
+    "url": "https://arxiv.org/pdf/1803.11492",
+    "sha256": "ae4048d23d83cbced6f571c8aa9bbd2d6d6ad7756ad5b5328d6c33b303c00ad5",
+    "page": 1,
+    "lines": [
+      12,
+      20
+    ],
+    "targets": [
+      [
+        "平台扰动与测量方法",
+        14
+      ],
+      [
+        "测量或比对结果",
+        19
+      ]
+    ]
+  },
+  {
+    "id": "ice",
+    "field": "高山冰川雷达",
+    "profile": "science",
+    "url": "https://tc.copernicus.org/articles/11/469/2017/tc-11-469-2017.pdf",
+    "sha256": "2a6804eacab4715182f42fa2de7bf830c5363193a5e784c6833da53d79c9c672",
+    "page": 1,
+    "lines": [
+      24,
+      35
+    ],
+    "targets": [
+      [
+        "雷达和冰层对照",
+        28
+      ],
+      [
+        "反射与尘层的关系",
+        31
+      ]
+    ]
+  },
+  {
+    "id": "snow",
+    "field": "降雪颗粒成像",
+    "profile": "science",
+    "url": "https://amt.copernicus.org/articles/18/2261/2025/amt-18-2261-2025.pdf",
+    "sha256": "5eacb68de4daf1b784525a31fb0c141c7a38c44c57fb549ed469edcf6b267ee5",
+    "page": 1,
+    "lines": [
+      14,
+      27
+    ],
+    "targets": [
+      [
+        "成像方法",
+        16
+      ],
+      [
+        "观测仪器的结果比较",
+        24
+      ]
+    ]
+  },
+  {
+    "id": "networks",
+    "field": "参考文献负例",
+    "profile": "humanities",
+    "url": "https://aclanthology.org/2020.emnlp-main.47.pdf",
+    "sha256": "4222c4b6a3cd939c7d2449cd402ab116e29dc9d6021c3a5e9afcf74dc4471d9d",
+    "page": 11,
+    "lines": [
+      2,
+      9
+    ],
+    "targets": []
+  }
+]

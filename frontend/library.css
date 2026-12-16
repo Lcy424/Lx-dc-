@@ -1,0 +1,145 @@
+/* Online Literature Search & Open-Access PDF Download */
+.online-entry { padding: 0 14px 10px; }
+.online-search-btn { width: 100%; }
+
+.online-dialog {
+  width: min(640px, calc(100vw - 20px));
+  max-width: none;
+  max-height: min(86dvh, 720px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.online-dialog:not([open]) { display: none; }
+.online-dialog::backdrop { background: rgba(18, 25, 31, 0.56); backdrop-filter: blur(2px); }
+
+.online-dialog-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  min-width: 0;
+}
+
+.online-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.online-dialog-title { margin: 0; font-size: 0.98rem; font-weight: 700; }
+
+.online-dialog-body {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.online-search-form { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.online-source-select { width: auto; flex: 0 0 auto; max-width: 100%; }
+.online-search-form .input { flex: 1; min-width: 0; }
+.online-search-form .btn { flex-shrink: 0; }
+
+.online-privacy-note {
+  margin: 8px 0 0;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.online-status { font-size: 0.84rem; line-height: 1.45; overflow-wrap: anywhere; }
+.online-status:not(:empty) {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-primary-border);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+.online-status.is-warn:not(:empty) { border-color: var(--accent-amber-border); background: var(--accent-amber-soft); color: var(--accent-amber); }
+.online-status.is-error:not(:empty) { border-color: var(--accent-danger-border); background: var(--accent-danger-soft); color: var(--accent-danger); }
+.online-status.is-ok:not(:empty) { border-color: var(--accent-verified-border); background: var(--accent-verified-soft); color: var(--accent-verified); }
+
+.online-results:not(:empty) {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.online-result {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.online-result-title { margin: 0; font-size: 0.92rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.online-result-authors { margin: 0; font-size: 0.81rem; color: var(--ink-secondary); overflow-wrap: anywhere; }
+
+.online-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+  font-size: 0.79rem;
+  color: var(--ink-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.online-source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  border: 1px solid var(--accent-primary-border);
+  white-space: nowrap;
+}
+
+.online-doi { font-family: var(--font-mono); font-size: 0.76rem; overflow-wrap: anywhere; }
+.online-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
+.online-ext-link { font-size: 0.81rem; color: var(--ink-secondary); text-decoration: underline; text-underline-offset: 2px; }
+.online-ext-link:hover { color: var(--accent-primary); }
+
+.online-no-dl {
+  font-size: 0.77rem;
+  color: var(--ink-muted);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 480px) {
+  .online-dialog { width: calc(100vw - 16px); max-height: 90dvh; }
+  .online-dialog-header, .online-dialog-body { padding-left: 11px; padding-right: 11px; }
+  .online-search-form { flex-wrap: wrap; gap: 6px; }
+  .online-source-select { flex: 1 0 100%; width: 100%; }
+  .online-search-form .input { flex: 1 1 0; }
+  .online-result { padding: 9px 10px; }
+}

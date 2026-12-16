@@ -1,0 +1,43 @@
+#handover-person { width: auto; max-width: min(20em, 100%); }
+#handover-progress, #handover-hint, #handover-summary, #handover-questions {
+  color: var(--ink-secondary); font-size: .9rem; line-height: 1.6;
+}
+#handover-hint { margin: 5px 0 12px; }
+#handover-decision {
+  text-align: left; max-width: 100%; padding: 4px 0; white-space: normal;
+  color: var(--accent-primary); line-height: 1.55;
+}
+#handover-results:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+#handover-results button { padding: 3px 0; text-align: left; max-width: 100%; white-space: normal; }
+#handover-issues { margin-top: 24px; }
+#handover-heading { margin: 0 0 5px; color: var(--ink-primary); font-size: .96rem; }
+#handover-questions > div {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: baseline; gap: 12px; padding-block: 8px; border-top: 1px solid var(--border-subtle);
+}
+#handover-questions button { white-space: normal; text-align: left; padding: 2px 0; }
+#handover-plan { max-height: min(42dvh, 360px); overflow: auto; }
+#handover-plan fieldset {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  padding: 6px 5px 10px; border: 0; margin: 0; min-width: 0;
+}
+#handover-plan details { grid-column: 1 / -1; font-size: .9rem; }
+#handover-plan summary { color: var(--accent-primary); cursor: pointer; }
+#handover-plan label { margin-top: 4px; }
+#handover-plan button { display: block; text-align: left; padding: 4px 0; white-space: normal; }
+#handover-plan legend { padding: 0; max-width: 100%; font-size: .95rem; }
+#handover-changes summary { color: var(--accent-primary); cursor: pointer; font-weight: 600; }
+#handover-diff {
+  max-height: 30dvh; overflow: auto; font-size: .91rem; line-height: 1.6;
+  margin: 5px 0; padding-left: 1.25em;
+}
+#handover-diff li { margin: 5px 0; }
+#group-page .group-tabs { flex-wrap: wrap; }
+@media (max-width: 650px) {
+  #handover-questions > div { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+  #handover-questions span { grid-column: 1 / -1; grid-row: 2; }
+  #group-page .group-tabs button span { display: none; }
+}
+@media (max-width: 355px) {
+  #group-page .group-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+}

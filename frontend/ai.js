@@ -1,0 +1,1783 @@
+(function (global) {
+  'use strict';
+
+  var DEFAULT_MAX_CHARS = 48000;
+  var DEFAULT_MAX_ITEMS = 60;
+  var CUSTOM_PROVIDER_ID = 'custom';
+  var BASE_URL_MAX_LEN = 512;
+  var DOMAIN_LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+  var LOCAL_DOMAIN_RE = /^(localhost|local|localdomain|internal|home|lan|arpa|onion|invalid|test|example)$/;
+
+  var bridge = null;
+  var guide = null;
+  var purpose = null;
+  var connection = null;
+  var els = {};
+
+  var state = {
+    initialized: false,
+    configLoaded: false,
+    configLoading: false,
+    configPromise: null,
+    configError: '',
+    providers: [],
+    maxChars: DEFAULT_MAX_CHARS,
+    maxItems: DEFAULT_MAX_ITEMS,
+    selectedProviderId: '',
+    trustedUrl: '',
+
+    dialogOpen: false,
+    minimized: false,
+    minimizedPage: null,
+    activePaperId: null,
+    lastTriggerEl: null,
+
+    sessionSeq: 0,
+    isParsing: false,
+    isSaving: false,
+    parseAbort: null,
+    saveAbort: null,
+
+    rangeState: null,
+    parseResult: null, // { paperId, startPage, endPage, items, discarded, limited }
+    selectedIndices: new Set(),
+
+    pointerDownOnBackdrop: false
+  };
+
+  // =========================================================================
+  // Safe Helpers (Zero innerHTML, Zero Key Persistence, Same-Origin Only)
+  // =========================================================================
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function clearEl(node) {
+    if (!node) return;
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function createEl(tag, opts, children) {
+    var node = document.createElement(tag);
+    if (opts) {
+      if (opts.className) node.className = opts.className;
+      if (opts.text !== undefined && opts.text !== null) node.textContent = String(opts.text);
+      if (opts.id) node.id = opts.id;
+      if (opts.type) node.type = opts.type;
+      if (opts.title) node.title = opts.title;
+      if (opts.disabled !== undefined) node.disabled = Boolean(opts.disabled);
+      if (opts.attrs) {
+        var keys = Object.keys(opts.attrs);
+        for (var i = 0; i < keys.length; i++) {
+          node.setAttribute(keys[i], String(opts.attrs[keys[i]]));
+        }
+      }
+      if (opts.onClick) {
+        node.addEventListener('click', opts.onClick);
+      }
+    }
+    if (Array.isArray(children)) {
+      for (var c = 0; c < children.length; c++) {
+        if (children[c] !== null && children[c] !== undefined) {
+          if (typeof children[c] === 'string') {
+            node.appendChild(document.createTextNode(children[c]));
+          } else {
+            node.appendChild(children[c]);
+          }
+        }
+      }
+    }
+    return node;
+  }
+
+  function isSameOriginUrl(url) {
+    if (global.Paper2LabAPI && typeof global.Paper2LabAPI.isSafeUrl === 'function') {
+      return global.Paper2LabAPI.isSafeUrl(url);
+    }
+    if (typeof url !== 'string') return false;
+    var trimmed = url.trim();
+    if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed) || /^[/\\]{2}/.test(trimmed)) {
+      return false;
+    }
+    try {
+      var loc = global.location;
+      if (!loc || !loc.origin || loc.origin === 'null') return false;
+      var parsed = new URL(trimmed, loc.href);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      return parsed.origin === loc.origin;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function countUnicodeChars(str) {
+    if (typeof str !== 'string' || !str) return 0;
+    var count = 0;
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
+        var next = str.charCodeAt(i + 1);
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+          i++;
+        }
+      }
+      count++;
+    }
+    return count;
+  }
+
+  function formatInt(num) {
+    var n = Number(num);
+    if (!isFinite(n)) return '0';
+    try {
+      return Math.round(n).toLocaleString('en-US');
+    } catch (_) {
+      return String(Math.round(n));
+    }
+  }
+
+  function sanitizeServerDetail(raw) {
+    if (typeof raw !== 'string') return '';
+    var cleaned = raw.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return '';
+    if (/<[a-z/!][^>]*>/i.test(cleaned)) return '';
+    cleaned = cleaned.replace(/\bBearer\s+\S+/gi, 'Bearer [已隐藏]');
+    if (cleaned.length > 240) {
+      cleaned = cleaned.slice(0, 240) + '…';
+    }
+    return cleaned;
+  }
+
+  function formatSafeError(status, payload) {
+    if (payload && typeof payload === 'object') {
+      var detail = sanitizeServerDetail(payload.detail);
+      if (detail) return detail;
+    }
+    if (status === 400) return '请求参数无效，请检查后重试。';
+    if (status === 401 || status === 403) return '密钥无效或无权访问该模型服务。';
+    if (status === 404) return 'AI 解析接口不可用或目标文献不存在。';
+    if (status === 409) return '当前文献状态冲突，请刷新后重试。';
+    if (status === 413 || status === 422) return '所选内容或参数不符合要求，请调整页码范围后重试。';
+    if (status === 429) return '请求过于频繁，请稍后再试。';
+    if (status === 502 || status === 503 || status === 504) return '模型服务响应超时或暂不可用，请稍后再试。';
+    if (status >= 500) return '本地服务处理异常，请稍后再试。';
+    if (status === 0) return '无法连接本地服务，请确认服务正在运行。';
+    return '请求失败，请检查设置后重试。';
+  }
+
+  function clearApiKey() {
+    if (els.keyInput) {
+      els.keyInput.value = '';
+    }
+  }
+
+  function clearTrustHost() {
+    state.trustedUrl = '';
+    if (els.trustHost) {
+      els.trustHost.checked = false;
+    }
+  }
+
+  function clearCredentialsAndTrust() {
+    clearApiKey();
+    clearTrustHost();
+  }
+
+  function isCustomProvider(provider) {
+    return Boolean(provider && provider.id === CUSTOM_PROVIDER_ID);
+  }
+
+  function isValidModelId(model) {
+    return /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/.test(model);
+  }
+
+  // Check the original spelling first. URL alone would silently normalize dot segments.
+  function evaluateBaseUrl(raw) {
+    var value = raw.trim();
+    var invalid = { valid: false, empty: !value, error: '请使用公网 HTTPS 域名，去掉账号、参数和特殊路径。' };
+    var match = /^https:\/\/([a-z0-9.-]{1,253})(?::443)?((?:\/[a-z0-9._~-]+)*\/?)$/i.exec(value);
+    if (!match || value.length > BASE_URL_MAX_LEN) return invalid;
+    var host = match[1].toLowerCase();
+    var labels = host.split('.');
+    var tld = labels[labels.length - 1];
+    var path = match[2].replace(/\/$/, '') || '/v1';
+    if (labels.length < 2 || !/^[a-z]{2,63}$/.test(tld) || LOCAL_DOMAIN_RE.test(tld) ||
+        labels.some(function (label) { return !DOMAIN_LABEL_RE.test(label); }) ||
+        path.split('/').some(function (part) { return part === '.' || part === '..'; })) {
+      return invalid;
+    }
+    try {
+      if (new URL(value).hostname !== host) return invalid;
+    } catch (_) { return invalid; }
+    if (!path.endsWith('/chat/completions')) path += '/chat/completions';
+    return { valid: true, trimmed: value, host: host, resolvedPath: path };
+  }
+
+  function setInlineError(el, message) {
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = '';
+    } else {
+      el.textContent = String(message);
+      el.hidden = false;
+    }
+  }
+
+  function getContext() {
+    if (!bridge || typeof bridge.getContext !== 'function') {
+      return { ready: false, paper: null, pages: [], activePage: 1 };
+    }
+    var ctx = bridge.getContext();
+    return ctx || { ready: false, paper: null, pages: [], activePage: 1 };
+  }
+
+  function isSameActivePaper(paperId) {
+    var ctx = getContext();
+    return Boolean(ctx.ready && ctx.paper && String(ctx.paper.paper_id) === String(paperId));
+  }
+
+  function getTotalPages(ctx) {
+    var paperCount = ctx && ctx.paper ? Number(ctx.paper.page_count) : 0;
+    var pagesLen = ctx && Array.isArray(ctx.pages) ? ctx.pages.length : 0;
+    return Math.max(1, paperCount || pagesLen || 1);
+  }
+
+  function getPageRecord(pages, pageNum) {
+    if (!Array.isArray(pages)) return null;
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i] && Number(pages[i].page) === Number(pageNum)) {
+        return pages[i];
+      }
+    }
+    var byIdx = pages[pageNum - 1];
+    if (byIdx && (byIdx.page === undefined || Number(byIdx.page) === Number(pageNum))) {
+      return byIdx;
+    }
+    return null;
+  }
+
+  function getSelectedProvider() {
+    for (var i = 0; i < state.providers.length; i++) {
+      if (state.providers[i].id === state.selectedProviderId) {
+        return state.providers[i];
+      }
+    }
+    return state.providers.length > 0 ? state.providers[0] : null;
+  }
+
+  function formatRangeLabel(startPage, endPage) {
+    if (!isFinite(startPage) || !isFinite(endPage)) return '范围无效';
+    return startPage === endPage
+      ? ('第 ' + startPage + ' 页')
+      : ('第 ' + startPage + '–' + endPage + ' 页');
+  }
+
+  function abortInFlight() {
+    if (state.parseAbort) {
+      try { state.parseAbort.abort(); } catch (_) {}
+      state.parseAbort = null;
+    }
+    if (state.saveAbort) {
+      try { state.saveAbort.abort(); } catch (_) {}
+      state.saveAbort = null;
+    }
+    state.isParsing = false;
+    state.isSaving = false;
+  }
+
+  function showDialogModal(dialogEl) {
+    if (!dialogEl) return;
+    if (typeof dialogEl.showModal === 'function') {
+      if (!dialogEl.open) dialogEl.showModal();
+    } else {
+      dialogEl.setAttribute('open', '');
+    }
+  }
+
+  function closeDialogModal(dialogEl) {
+    if (!dialogEl) return;
+    if (typeof dialogEl.close === 'function') {
+      if (dialogEl.open) dialogEl.close();
+    } else {
+      dialogEl.removeAttribute('open');
+    }
+  }
+
+  // =========================================================================
+  // Same-Origin Safe Fetch Helper
+  // =========================================================================
+
+  async function fetchSameOriginJson(url, options) {
+    if (!isSameOriginUrl(url)) {
+      return { ok: false, status: 0, payload: null, aborted: false };
+    }
+    var opts = Object.assign({}, options, {
+      mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
+      redirect: 'error', referrerPolicy: 'no-referrer'
+    });
+    var response;
+    try {
+      var pending = fetch(url, opts);
+      opts.headers = null;
+      response = await pending;
+    } catch (err) {
+      opts.headers = null;
+      if (err && err.name === 'AbortError') {
+        return { ok: false, status: 0, payload: null, aborted: true };
+      }
+      return { ok: false, status: 0, payload: null, aborted: false };
+    }
+
+    var text = '';
+    try {
+      text = await response.text();
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return { ok: false, status: 0, payload: null, aborted: true };
+      }
+      text = '';
+    }
+
+    var payload = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (_) {
+        payload = null;
+      }
+    }
+
+    return {
+      ok: response.ok,
+      status: response.status,
+      payload: payload,
+      aborted: false
+    };
+  }
+
+  // =========================================================================
+  // Config Loading (Strictly Only on First Open, Cached Thereafter)
+  // =========================================================================
+
+  function parseConfigPayload(data) {
+    if (!data || typeof data !== 'object') return null;
+    var rawProviders = Array.isArray(data.providers) ? data.providers : [];
+    var providers = [];
+    for (var i = 0; i < rawProviders.length; i++) {
+      var p = rawProviders[i];
+      if (!p || typeof p !== 'object') continue;
+      var id = typeof p.id === 'string' ? p.id.trim() : '';
+      var name = typeof p.name === 'string' ? p.name.trim() : '';
+      var host = typeof p.host === 'string' ? p.host.trim() : '';
+      var model = typeof p.model === 'string' ? p.model.trim() : '';
+      var isCustom = id === CUSTOM_PROVIDER_ID;
+      if (!id || (!isCustom && !host)) continue;
+      providers.push({
+        id: id,
+        name: name || id,
+        host: isCustom ? '' : host,
+        model: model
+      });
+    }
+    var maxChars = Number(data.max_chars);
+    var maxItems = Number(data.max_items);
+    return {
+      providers: providers,
+      maxChars: (isFinite(maxChars) && maxChars > 0) ? Math.floor(maxChars) : DEFAULT_MAX_CHARS,
+      maxItems: (isFinite(maxItems) && maxItems > 0) ? Math.floor(maxItems) : DEFAULT_MAX_ITEMS
+    };
+  }
+
+  function ensureConfigLoaded() {
+    if (state.configLoaded) {
+      return Promise.resolve(true);
+    }
+    if (state.configPromise) {
+      return state.configPromise;
+    }
+
+    state.configLoading = true;
+    state.configError = '';
+    renderConfigArea();
+
+    state.configPromise = (async function () {
+      var res = await fetchSameOriginJson('/_ai/config', {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      });
+
+      state.configLoading = false;
+      state.configPromise = null;
+
+      if (!res.ok) {
+        state.configError = formatSafeError(res.status, res.payload);
+        if (state.dialogOpen) renderDialogAll();
+        return false;
+      }
+
+      var parsed = parseConfigPayload(res.payload);
+      if (!parsed) {
+        state.configError = 'AI 配置格式无效，请检查本地服务。';
+        if (state.dialogOpen) renderDialogAll();
+        return false;
+      }
+
+      state.providers = parsed.providers;
+      state.maxChars = parsed.maxChars;
+      state.maxItems = parsed.maxItems;
+      var gateways = Array.isArray(res.payload.gateways) ? res.payload.gateways : [];
+      var suggestions = $('ai-gateways');
+      suggestions.replaceChildren();
+      gateways.forEach(function (entry) {
+        suggestions.appendChild(createEl('option', { text: entry.name, attrs: { value: entry.url } }));
+      });
+      purpose.setPrompts(res.payload.prompts, res.payload.disciplines);
+      state.configLoaded = true;
+      state.configError = '';
+
+      if (state.providers.length > 0) {
+        var defaultProvider = state.providers[0];
+        state.selectedProviderId = defaultProvider.id;
+        renderProviderOptions();
+        els.modelInput.value = defaultProvider.model;
+      } else {
+        state.selectedProviderId = '';
+        renderProviderOptions();
+        els.modelInput.value = '';
+      }
+      clearTrustHost();
+
+      if (state.dialogOpen) {
+        renderDialogAll();
+        focusInitialInput();
+      }
+      return true;
+    })();
+
+    return state.configPromise;
+  }
+
+  // =========================================================================
+  // Page Range, Unicode Character Count & Verbatim Preview
+  // =========================================================================
+
+  function evaluateRange() {
+    var ctx = getContext();
+    var totalPages = getTotalPages(ctx);
+    var maxChars = state.maxChars || DEFAULT_MAX_CHARS;
+
+    var rawStart = els.startPage ? String(els.startPage.value || '').trim() : '';
+    var rawEnd = els.endPage ? String(els.endPage.value || '').trim() : '';
+
+    var result = {
+      valid: false,
+      startPage: NaN,
+      endPage: NaN,
+      totalPages: totalPages,
+      charCount: 0,
+      maxChars: maxChars,
+      error: '',
+      pageEntries: []
+    };
+
+    if (!/^\d+$/.test(rawStart) || !/^\d+$/.test(rawEnd)) {
+      result.error = '请输入 1–' + totalPages + ' 之间的整数页码。';
+      state.rangeState = result;
+      return result;
+    }
+
+    var startPage = parseInt(rawStart, 10);
+    var endPage = parseInt(rawEnd, 10);
+    result.startPage = startPage;
+    result.endPage = endPage;
+
+    if (startPage < 1 || startPage > totalPages || endPage < 1 || endPage > totalPages) {
+      result.error = '页码越界（本文共 ' + totalPages + ' 页），请调整页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    if (startPage > endPage) {
+      result.error = '起始页不能大于结束页，请调整页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    var pages = Array.isArray(ctx.pages) ? ctx.pages : [];
+    var texts = [];
+    for (var p = startPage; p <= endPage; p++) {
+      var rec = getPageRecord(pages, p);
+      var txt = (rec && typeof rec.text === 'string') ? rec.text : '';
+      texts.push(txt);
+      result.pageEntries.push({
+        page: p,
+        text: txt,
+        chars: countUnicodeChars(txt)
+      });
+    }
+
+    var combined = texts.join('');
+    result.charCount = result.pageEntries.reduce(function (sum, entry) { return sum + entry.chars; }, 0);
+
+    if (combined.trim().length === 0) {
+      result.error = '所选页无可用文字内容，请调整页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    if (result.charCount > maxChars) {
+      result.error = '所选页共 ' + formatInt(result.charCount) + ' 个字符，超出 ' + formatInt(maxChars) + ' 字符上限，请缩小页码范围。';
+      state.rangeState = result;
+      return result;
+    }
+
+    result.valid = true;
+    state.rangeState = result;
+    return result;
+  }
+
+  function renderTextPreviewBody(range) {
+    clearEl(els.textPreviewBody);
+    if (!range || !range.pageEntries || range.pageEntries.length === 0) {
+      els.textPreviewBody.appendChild(createEl('div', {
+        className: 'micro-label',
+        text: range && range.error ? range.error : '当前范围无可预览文字。'
+      }));
+      return;
+    }
+
+    var frag = document.createDocumentFragment();
+    var multi = range.pageEntries.length > 1;
+    for (var i = 0; i < range.pageEntries.length; i++) {
+      var entry = range.pageEntries[i];
+      if (multi) {
+        frag.appendChild(createEl('div', {
+          className: 'ai-preview-page-head',
+          text: '第 ' + entry.page + ' 页 · ' + formatInt(entry.chars) + ' 字符'
+        }));
+      }
+      frag.appendChild(createEl('pre', {
+        className: 'ai-preview-pre',
+        text: entry.text.trim().length > 0 ? entry.text : '（该页无提取文字）'
+      }));
+    }
+    els.textPreviewBody.appendChild(frag);
+  }
+
+  // =========================================================================
+  // Dialog Rendering
+  // =========================================================================
+
+  function renderProviderOptions() {
+    clearEl(els.providerSelect);
+    var official = createEl('optgroup', { attrs: { label: '官方服务' } });
+    var custom = createEl('optgroup', { attrs: { label: '第三方服务' } });
+    state.providers.forEach(function (p) {
+      var group = isCustomProvider(p) ? custom : official;
+      group.appendChild(createEl('option', { text: p.name, attrs: { value: p.id } }));
+    });
+    if (official.children.length) els.providerSelect.appendChild(official);
+    if (custom.children.length) els.providerSelect.appendChild(custom);
+    if (state.selectedProviderId) {
+      els.providerSelect.value = state.selectedProviderId;
+    }
+  }
+
+  function renderConfigArea() {
+    if (state.configLoading) {
+      els.configState.hidden = false;
+      els.configState.classList.remove('is-error');
+      els.configStateText.textContent = '正在加载 AI 服务配置…';
+      els.btnReloadConfig.hidden = true;
+      els.parseForm.hidden = true;
+      return;
+    }
+
+    if (state.configError) {
+      els.configState.hidden = false;
+      els.configState.classList.add('is-error');
+      els.configStateText.textContent = state.configError;
+      els.btnReloadConfig.hidden = false;
+      els.parseForm.hidden = true;
+      return;
+    }
+
+    if (state.configLoaded && state.providers.length === 0) {
+      els.configState.hidden = false;
+      els.configState.classList.add('is-error');
+      els.configStateText.textContent = '当前未配置可用的 AI 服务商。';
+      els.btnReloadConfig.hidden = true;
+      els.parseForm.hidden = true;
+      return;
+    }
+
+    els.configState.hidden = true;
+    els.parseForm.hidden = !state.configLoaded;
+  }
+
+  // The active destination and its secret move together. Editing never changes a live request.
+  function settingsTarget() {
+    const provider = getSelectedProvider();
+    const custom = isCustomProvider(provider);
+    const url = custom ? els.baseUrlInput.value.trim() : '';
+    const model = els.modelInput.value.trim();
+    const sameTarget = connection && provider && provider.id === connection.provider.id && url === connection.url;
+    return {provider, custom, url, model, sameTarget};
+  }
+
+  function renderSettings() {
+    const {provider, custom, url, model, sameTarget} = settingsTarget();
+    const check = custom && evaluateBaseUrl(url);
+    const invalidUrl = custom && !check.valid && !check.empty;
+    const invalidModel = Boolean(model && !isValidModelId(model));
+    els.modelInput.placeholder = custom ? 'org/model:tag' : '模型名称';
+    els.modelInput.setAttribute('aria-invalid', String(invalidModel));
+    setInlineError(els.modelError, invalidModel ? '请填写服务商给出的模型 ID。' : '');
+    els.customUrlField.hidden = !custom;
+    setInlineError(els.baseUrlError, invalidUrl ? check.error : '');
+    els.baseUrlInput.setAttribute('aria-invalid', String(invalidUrl));
+    els.baseUrlHint.hidden = !check.valid;
+    els.baseUrlHint.textContent = check.valid ? '请求路径 ' + check.resolvedPath : '';
+    $('ai-settings-host').textContent = custom ? check.host || '请填写有效地址' : provider?.host || '';
+    $('ai-settings-clear').hidden = !connection;
+    els.keyInput.placeholder = sameTarget ? '已配置，留空沿用' : '输入当前服务商的 API 密钥';
+    $('ai-settings-save').disabled = !provider || (custom && !check.valid) || !isValidModelId(model) ||
+      !(sameTarget || els.keyInput.value.trim());
+    setInlineError($('ai-settings-error'), '');
+  }
+
+  async function openSettings() {
+    if (state.isParsing || state.isSaving) return;
+    const page = $('ai-settings-page');
+    $('ai-settings-back').textContent = state.dialogOpen ? '← 返回解析' : '← 返回工作台';
+    $('ai-settings-form').hidden = true;
+    $('ai-settings-retry').hidden = true;
+    $('ai-settings-status').textContent = '正在读取本机配置…';
+    clearCredentialsAndTrust();
+    if (!page.open) showDialogModal(page);
+    bridge.syncUrl();
+    const ok = await ensureConfigLoaded();
+    if (!page.open) return;
+    if (!ok || !state.providers.length) {
+      $('ai-settings-status').textContent = state.configError || '暂无可用服务商。';
+      $('ai-settings-retry').hidden = false;
+      return;
+    }
+    $('ai-settings-status').textContent = connection ? '本页已配置 · ' + connection.provider.name : '';
+    const provider = connection?.provider || state.providers[0];
+    state.selectedProviderId = provider.id;
+    els.providerSelect.value = provider.id;
+    els.modelInput.value = connection?.model || provider.model;
+    els.baseUrlInput.value = connection?.url || '';
+    $('ai-settings-form').hidden = false;
+    renderSettings();
+    els.providerSelect.focus();
+  }
+
+  function forgetConnection() {
+    connection = null;
+    clearCredentialsAndTrust();
+    els.baseUrlInput.value = '';
+    els.modelInput.value = '';
+    if (state.dialogOpen) renderFormState();
+  }
+
+  function bindSettings() {
+    const page = $('ai-settings-page');
+    ['btn-ai-settings', 'ai-configure', 'ai-settings-retry'].forEach(id => {
+      $(id).addEventListener('click', openSettings);
+    });
+    $('ai-settings-back').addEventListener('click', () => page.close());
+    page.addEventListener('close', () => {
+      clearCredentialsAndTrust();
+      bridge.syncUrl();
+      if (state.dialogOpen) renderFormState();
+    });
+    $('ai-settings-clear').addEventListener('click', () => {
+      forgetConnection();
+      openSettings().then(() => { $('ai-settings-status').textContent = '已清除本页配置'; });
+    });
+    els.providerSelect.addEventListener('change', () => {
+      state.selectedProviderId = els.providerSelect.value;
+      els.baseUrlInput.value = '';
+      els.modelInput.value = getSelectedProvider()?.model || '';
+      clearCredentialsAndTrust();
+      renderSettings();
+    });
+    els.baseUrlInput.addEventListener('input', () => {
+      clearCredentialsAndTrust();
+      renderSettings();
+    });
+    els.keyInput.addEventListener('input', renderSettings);
+    els.modelInput.addEventListener('input', renderSettings);
+    $('ai-settings-form').addEventListener('submit', event => {
+      event.preventDefault();
+      renderSettings();
+      if (!page.open || $('ai-settings-save').disabled) return;
+      const {provider, model, url, sameTarget} = settingsTarget();
+      const key = els.keyInput.value.trim() || (sameTarget && connection.key);
+      if (!key || !/^[!-~]{8,2048}$/.test(key) ||
+          [key, connection?.key].some(secret => secret &&
+            [model, url].some(value => value.toLowerCase().includes(secret.toLowerCase())))) {
+        setInlineError($('ai-settings-error'), '请检查密钥格式，勿将密钥放进模型名称或地址。');
+        return;
+      }
+      connection = {provider, model, url, key};
+      clearCredentialsAndTrust();
+      page.close();
+      if (!state.dialogOpen) bridge.notify('已应用 AI 配置，仅当前标签页有效。');
+    });
+    global.addEventListener('pagehide', forgetConnection);
+    global.addEventListener('pageshow', event => {
+      if (!event.persisted) return;
+      forgetConnection();
+      if (page.open) openSettings();
+    });
+  }
+
+
+  function renderFormState() {
+    var ctx = getContext();
+    var paper = ctx.paper;
+    var totalPages = getTotalPages(ctx);
+
+    els.dialogPaper.textContent = paper
+      ? ((paper.title || '未命名文献') + '（共 ' + totalPages + ' 页）')
+      : '';
+    els.dialogPaper.title = paper ? String(paper.title || '') : '';
+
+    els.startPage.max = String(totalPages);
+    els.endPage.max = String(totalPages);
+
+    var provider = connection?.provider;
+    var isCustom = isCustomProvider(provider);
+    var urlCheck = isCustom ? evaluateBaseUrl(connection.url) : null;
+    $('ai-connection-name').textContent = connection
+      ? provider.name + ' · ' + connection.model : '请先配置 AI 服务';
+    els.trustHostWrap.hidden = !isCustom;
+    els.targetStrip.classList.toggle('is-custom', isCustom);
+    els.trustHostName.textContent = isCustom ? urlCheck.host : '';
+    els.targetHost.textContent = isCustom ? urlCheck.host + urlCheck.resolvedPath : provider?.host || '未配置';
+    if (!isCustom || state.trustedUrl !== connection.url) clearTrustHost();
+
+    var range = evaluateRange();
+    purpose.setContext(paper?.title || '', range.pageEntries, range.valid);
+    guide.setPurpose(purpose.value());
+    if (range.valid) {
+      els.scopeSummary.textContent = formatRangeLabel(range.startPage, range.endPage) +
+        ' · ' + formatInt(range.charCount) + ' / ' + formatInt(range.maxChars) + ' 字符';
+      els.scopeSummary.classList.remove('is-error');
+      setInlineError(els.rangeError, '');
+      els.textPreviewSummary.textContent = '预览选中页原文（' + formatRangeLabel(range.startPage, range.endPage) + '）';
+    } else {
+      var countPart = range.pageEntries.length > 0
+        ? (' · ' + formatInt(range.charCount) + ' / ' + formatInt(range.maxChars) + ' 字符')
+        : '';
+      els.scopeSummary.textContent = (range.pageEntries.length > 0
+        ? formatRangeLabel(range.startPage, range.endPage)
+        : '范围无效') + countPart;
+      els.scopeSummary.classList.add('is-error');
+      setInlineError(els.rangeError, range.error);
+      els.textPreviewSummary.textContent = '预览选中页原文';
+    }
+
+    if (els.textPreviewDetails.open) {
+      renderTextPreviewBody(range);
+    }
+
+    var busy = state.isParsing || state.isSaving;
+    guide.setDisabled(busy || !state.configLoaded);
+    purpose.setDisabled(busy || !state.configLoaded);
+    $('ai-configure').disabled = busy;
+    els.startPage.disabled = busy || !state.configLoaded;
+    els.endPage.disabled = busy || !state.configLoaded;
+    els.btnRangeCurrent.disabled = busy || !state.configLoaded;
+    els.btnRangeAll.disabled = busy || !state.configLoaded;
+
+    var trustDisabled = busy || !state.configLoaded || !isCustom || !urlCheck.valid;
+    els.trustHost.disabled = trustDisabled;
+    els.trustHostWrap.classList.toggle('is-disabled', trustDisabled);
+
+    els.parseStatus.hidden = !state.isParsing;
+    els.btnAbort.hidden = !state.isParsing;
+    if (state.isParsing && provider && range) {
+      var statusHost = els.targetHost.textContent;
+      els.parseStatusText.textContent = '正在向 ' + statusHost + ' 发送并解析' +
+        formatRangeLabel(range.startPage, range.endPage) + '…';
+    }
+
+    var customBlocked = isCustom && (!urlCheck.valid || !els.trustHost.checked);
+    els.submitBtn.hidden = els.parseForm.hidden || state.isParsing;
+    const hasResult = state.parseResult && !state.parseResult.local;
+    if (hasResult) $('ai-local-clues').hidden = true;
+    els.submitBtn.textContent = hasResult ? '重新解析' : '发送所选页并解析';
+    els.submitBtn.classList.toggle('btn-secondary', Boolean(hasResult));
+    els.submitBtn.classList.toggle('btn-primary', !hasResult);
+    els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy ||
+      !connection || !range.valid || customBlocked || !guide.ready();
+  }
+
+  function syncCheckboxesFromState() {
+    if (!els.resultsList) return;
+    var checkboxes = els.resultsList.querySelectorAll('.ai-item-checkbox[data-item-index]');
+    for (var i = 0; i < checkboxes.length; i++) {
+      var cb = checkboxes[i];
+      if (cb.disabled) continue;
+      var idx = Number(cb.getAttribute('data-item-index'));
+      cb.checked = state.selectedIndices.has(idx);
+    }
+    updateSaveControls();
+  }
+
+  // Build on demand. No prompt text, raw responses, URL paths or credentials.
+  function downloadUsage() {
+    const result = state.parseResult;
+    if (!result || result.local || !result.record) return;
+    const record = result.record;
+    const count = name => {
+      const n = record.usage[name];
+      return Number.isSafeInteger(n) && n >= 0 ? String(n) : '未提供';
+    };
+    const added = result.items.filter(item => !item.existing).length;
+    const lines = [
+      'Paper2Lab  AI 解析使用记录',
+      new Date(record.started).toLocaleString('zh-CN') + ' · 用时 ' + record.seconds + ' 秒',
+      '接收方  ' + record.host, '请求模型  ' + record.model,
+      '文献编号  ' + result.paperId, '选页  ' + formatRangeLabel(result.startPage, result.endPage),
+      '解析目的  ' + ({extract:'提取数据', prelab:'预实验报告', plot:'论文绘图', humanities:'人文社科研读', science:'理工研读'})[record.purpose],
+      '学科视角  ' + (record.field || '通用'),
+      '解析方式  ' + (record.hasGuide ? '内置规则与人工要求' : '内置规则'),
+      result.reading ? '已定位研读要点  ' + result.passages.length + ' 条' :
+      record.purpose === 'prelab' ? '原文操作  ' + result.steps.length + ' 步' :
+        '候选  可新增 ' + added + ' 项，已有 ' + (result.items.length - added) + ' 项',
+      '排除重复或无依据结果  ' + result.discarded + ' 项',
+      '模型报告省略  ' + (result.limited ? '是' : '否'),
+      '服务商返回的 Token 用量',
+      '输入  ' + count('prompt_tokens'), '输出  ' + count('completion_tokens'),
+      '合计  ' + count('total_tokens'),
+      '本记录仅描述预览。核验状态请查工作台，实际费用请查服务商账单。'
+    ];
+    if (result.reading) {
+      lines.push('仅显示原文  ' + result.passages.filter(row => !row.point).length + ' 条',
+        '引文之外的本机线索  ' + result.clues.length + ' 条（最多列 12 条，不计为 AI 命中）');
+    }
+    const file = new Blob(['\uFEFF' + lines.join('\r\n')], {type: 'text/plain;charset=utf-8'});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = 'Paper2Lab-AI使用记录-' + record.started + '.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  function renderResultsSection() {
+    var res = state.parseResult;
+    global.AiOutput.render($('ai-output'), res, {
+      locate: handleLocateQuote,
+      onReading: note => global.GroupLibrary.addReading(res.paperId, note),
+      sourceCharts: async () => {
+        const reply = await fetchSameOriginJson('/_ai/source-charts', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({paper_id: res.paperId, start_page: res.startPage, end_page: res.endPage})
+        });
+        const data = reply.payload;
+        if (!reply.ok || data?.paper_id !== res.paperId || data.start_page !== res.startPage ||
+            data.end_page !== res.endPage || !Array.isArray(data.charts)) throw new Error();
+        return data;
+      },
+      onMethods: async result => {
+        await bridge.onMethods(result.paperId, result.steps);
+        if (result === state.parseResult) resetAndCloseDialog(false);
+      },
+      current: () => res === state.parseResult && state.dialogOpen && isSameActivePaper(res.paperId)
+    });
+    if (!res) {
+      clearEl(els.resultsList);
+      els.resultsSection.hidden = true;
+      els.saveBtn.hidden = true;
+      els.footerSummary.textContent = '';
+      setInlineError(els.saveError, '');
+      return;
+    }
+
+    els.resultsSection.hidden = false;
+    $('ai-download-usage').hidden = Boolean(res.local);
+    var items = res.items || [];
+    var newCards = document.createDocumentFragment();
+    var existingList = createEl('div', { className: 'ai-existing-list' });
+    // Keep the model's original index for selection and save, even after grouping.
+    items.forEach(function (item, idx) {
+      var target = item.existing ? existingList : newCards;
+      target.appendChild(buildCandidateCard(item, idx));
+    });
+    var newCount = newCards.childElementCount;
+    var existingCount = existingList.childElementCount;
+    var wasOpen = Boolean(els.resultsList.querySelector('.ai-existing-group[open]'));
+
+    var rangeText = formatRangeLabel(res.startPage, res.endPage);
+    if (res.local) {
+      els.resultsSummary.textContent = rangeText + ' · 本机筛选，未发送';
+    } else if (res.reading) {
+      els.resultsSummary.textContent = rangeText + ' · AI 研读 ' + res.passages.length + ' 条，待核对';
+    } else if (res.record.purpose === 'prelab') {
+      els.resultsSummary.textContent = rangeText + ' · ' + res.steps.length + ' 步操作';
+    } else if (items.length === 0) {
+      els.resultsSummary.textContent = rangeText + ' · 未提取到候选参数';
+    } else if (newCount === 0) {
+      els.resultsSummary.textContent = rangeText + ' · 无新增候选';
+    } else if (existingCount === 0) {
+      els.resultsSummary.textContent = rangeText + ' · 可新增 ' + newCount + ' 项';
+    } else {
+      els.resultsSummary.textContent = rangeText + ' · 可新增 ' + newCount + ' 项，已有 ' + existingCount + ' 项';
+    }
+
+    els.selectActions.hidden = newCount <= 1;
+
+    clearEl(els.resultsNotices);
+    if (res.discarded > 0) {
+      els.resultsNotices.appendChild(createEl('div', {
+        className: 'ai-notice-line',
+        text: '已排除 ' + res.discarded + ' 条重复或无法核对的结果。'
+      }));
+    }
+    if (res.limited) {
+      els.resultsNotices.appendChild(createEl('div', {
+        className: 'ai-notice-line is-warn',
+        text: '模型仅返回了部分结果，可缩小页码范围再试。'
+      }));
+    }
+    els.resultsNotices.hidden = els.resultsNotices.childNodes.length === 0;
+
+    clearEl(els.resultsList);
+    els.resultsList.hidden = res.reading || res.record.purpose === 'prelab';
+    if (els.resultsList.hidden) {
+      updateSaveControls();
+      return;
+    }
+    if (items.length === 0) {
+      els.resultsList.appendChild(createEl('div', {
+        className: 'empty-block',
+        text: '所选页未提取到新的候选参数，可调整页码范围或使用人工补录。'
+      }));
+    } else {
+      els.resultsList.appendChild(newCards);
+      if (existingCount) {
+        var group = createEl('details', { className: 'ai-existing-group' }, [
+          createEl('summary', { text: '查看已有 ' + existingCount + ' 项' }),
+          existingList
+        ]);
+        group.open = wasOpen;
+        els.resultsList.appendChild(group);
+      }
+    }
+    updateSaveControls();
+  }
+
+  function buildCandidateCard(item, idx) {
+    var isExisting = Boolean(item.existing);
+    var card = createEl('article', {
+      className: 'ai-item-card' + (isExisting ? ' is-existing' : '')
+    });
+
+    var cb = createEl('input', {
+      type: 'checkbox',
+      className: 'ai-item-checkbox',
+      disabled: isExisting || state.isSaving,
+      attrs: {
+        'aria-label': '勾选参数：' + String(item.display_name || '未命名参数'),
+        'data-item-index': idx
+      }
+    });
+    cb.checked = !isExisting && state.selectedIndices.has(idx);
+    if (!isExisting) {
+      cb.addEventListener('change', function () {
+        if (cb.checked) state.selectedIndices.add(idx);
+        else state.selectedIndices.delete(idx);
+        updateSaveControls();
+      });
+    }
+
+    var unitText = typeof item.unit === 'string' ? item.unit.trim() : '';
+    var valChip = createEl('span', { className: 'ai-item-val' }, [
+      createEl('span', { className: 'ai-item-val-num', text: item.value_text || '未识别' }),
+      unitText
+        ? createEl('span', { className: 'ai-item-val-unit', text: unitText })
+        : createEl('span', { className: 'ai-item-val-empty', text: '无单位' })
+    ]);
+
+    var checkLabel = createEl('label', { className: 'ai-item-check-label' }, [
+      cb,
+      createEl('span', { className: 'ai-item-name', text: item.display_name || '未命名参数' }),
+      valChip
+    ]);
+
+    var metaGroup = createEl('div', { className: 'ai-item-meta' }, [
+      createEl('span', { className: 'mono-pill', text: '第 ' + item.page + ' 页' }),
+      isExisting
+        ? createEl('span', {
+          className: 'badge badge-muted',
+          text: '已有',
+          title: '该参数已存在，不会重复添加'
+        })
+        : null,
+      createEl('button', {
+        type: 'button',
+        className: 'link-btn',
+        text: '定位原句',
+        disabled: state.isSaving,
+        onClick: function () {
+          handleLocateQuote(item);
+        }
+      })
+    ]);
+
+    card.appendChild(createEl('div', { className: 'ai-item-top' }, [checkLabel, metaGroup]));
+
+    var quoteText = typeof item.quote === 'string' ? item.quote : '';
+    if (quoteText) {
+      var compactSnippet = quoteText.replace(/\s+/g, ' ').trim();
+      var details = createEl('details', { className: 'ai-item-quote' }, [
+        createEl('summary', null, [
+          createEl('span', { className: 'ai-quote-toggle', text: '原句' }),
+          createEl('span', { className: 'ai-quote-snippet', text: compactSnippet })
+        ]),
+        createEl('blockquote', {
+          className: 'ai-item-quote-full',
+          text: quoteText
+        })
+      ]);
+      card.appendChild(details);
+    }
+
+    return card;
+  }
+
+  function updateSaveControls() {
+    var res = state.parseResult;
+    if (!res) {
+      els.saveBtn.hidden = true;
+      els.footerSummary.textContent = '';
+      return;
+    }
+
+    var newCount = 0;
+    for (var i = 0; i < res.items.length; i++) {
+      if (!res.items[i].existing) newCount++;
+    }
+
+    var selectedCount = state.selectedIndices.size;
+    els.saveBtn.hidden = newCount === 0;
+    els.saveBtn.disabled = state.isSaving || state.isParsing || newCount === 0 || selectedCount === 0;
+    els.saveBtn.textContent = state.isSaving
+      ? '加入中…'
+      : (selectedCount > 0 ? ('加入待核验（' + selectedCount + '）') : '加入待核验');
+
+    if (selectedCount > 0) {
+      els.footerSummary.textContent = '已选 ' + selectedCount + ' 项';
+    } else if (newCount > 0) {
+      els.footerSummary.textContent = '请勾选需要加入待核验的参数';
+    } else {
+      els.footerSummary.textContent = '';
+    }
+  }
+
+  function renderMinimizedBar() {
+    clearEl(els.minimizedBar);
+    if (!state.minimized || !state.parseResult) {
+      els.minimizedBar.hidden = true;
+      return;
+    }
+    els.minimizedBar.hidden = false;
+    var count = state.selectedIndices.size;
+    els.minimizedBar.appendChild(createEl('span', {
+      className: 'ai-minimized-text',
+      text: '原文 · 第 ' + (state.minimizedPage || 1) + ' 页'
+    }));
+    els.minimizedBar.appendChild(createEl('button', {
+      type: 'button',
+      className: 'btn btn-primary btn-xs',
+      text: (state.parseResult.local ? '返回原文线索' : '返回 AI 结果') + (count > 0 ? '（' + count + '）' : ''),
+      onClick: restoreFromMinimized
+    }));
+    els.minimizedBar.appendChild(createEl('button', {
+      type: 'button',
+      className: 'icon-btn',
+      text: '×',
+      attrs: { 'aria-label': '关闭 AI 结果' },
+      onClick: function () {
+        resetAndCloseDialog(true);
+      }
+    }));
+  }
+
+  function renderDialogAll() {
+    renderConfigArea();
+    renderFormState();
+    renderResultsSection();
+  }
+
+  // =========================================================================
+  // Dialog Lifecycle (Open / Minimize / Restore / Close / Paper Switch)
+  // =========================================================================
+
+  function syncTriggerButton() {
+    if (!bridge || !bridge.triggerBtn) return;
+    var ctx = getContext();
+    bridge.triggerBtn.disabled = !Boolean(ctx.ready);
+  }
+
+  function focusInitialInput() {
+    if (!state.configLoaded || !state.providers.length) return els.closeBtn.focus();
+    if (!connection) return $('ai-configure').focus();
+    els.startPage.focus();
+  }
+
+  function openDialog(triggerEl) {
+    var ctx = getContext();
+    if (!ctx.ready || !ctx.paper) return;
+
+    var paperId = String(ctx.paper.paper_id);
+    state.lastTriggerEl = triggerEl || (bridge && bridge.triggerBtn) || document.activeElement;
+
+    // If minimized for the same paper, restore intact results directly
+    if (state.minimized && state.parseResult && state.activePaperId === paperId) {
+      restoreFromMinimized();
+      return;
+    }
+
+    // Fresh open for current paper
+    state.minimized = false;
+    state.minimizedPage = null;
+    renderMinimizedBar();
+
+    if (state.activePaperId !== paperId) {
+      state.parseResult = null;
+      state.selectedIndices = new Set();
+    }
+    state.activePaperId = paperId;
+
+    var totalPages = getTotalPages(ctx);
+    var defaultPage = Math.max(1, Math.min(totalPages, Number(ctx.activePage) || 1));
+    els.startPage.value = String(defaultPage);
+    els.endPage.value = String(defaultPage);
+    els.textPreviewDetails.open = false;
+
+    clearCredentialsAndTrust();
+    setInlineError(els.parseError, '');
+    setInlineError(els.saveError, '');
+
+    state.dialogOpen = true;
+    renderDialogAll();
+    showDialogModal(els.dialog);
+
+    if (!state.configLoaded && !state.configLoading) {
+      ensureConfigLoaded();
+    } else {
+      focusInitialInput();
+    }
+  }
+
+  function handleLocateQuote(item) {
+    if (!bridge || typeof bridge.jumpToQuote !== 'function') return;
+    aiModule.minimizeForReader(item.page || 1);
+    bridge.jumpToQuote(item.page || 1, item.quote || '', state.parseResult?.reading);
+  }
+
+  function restoreFromMinimized() {
+    var ctx = getContext();
+    if (!ctx.ready || !ctx.paper || String(ctx.paper.paper_id) !== String(state.activePaperId || '')) {
+      resetAndCloseDialog(false);
+      return;
+    }
+    clearCredentialsAndTrust();
+    state.minimized = false;
+    state.minimizedPage = null;
+    renderMinimizedBar();
+    state.dialogOpen = true;
+    renderDialogAll();
+    showDialogModal(els.dialog);
+    if (els.saveBtn && !els.saveBtn.hidden && !els.saveBtn.disabled) {
+      els.saveBtn.focus();
+    } else if (els.closeBtn) {
+      els.closeBtn.focus();
+    }
+  }
+
+  function resetAndCloseDialog(restoreFocus) {
+    state.sessionSeq++;
+    abortInFlight();
+    clearCredentialsAndTrust();
+    guide.reset();
+    purpose.reset();
+
+    state.dialogOpen = false;
+    state.minimized = false;
+    state.minimizedPage = null;
+    state.parseResult = null;
+    state.selectedIndices = new Set();
+
+    setInlineError(els.parseError, '');
+    setInlineError(els.saveError, '');
+    els.textPreviewDetails.open = false;
+    clearEl(els.textPreviewBody);
+    clearEl(els.resultsList);
+    renderMinimizedBar();
+    closeDialogModal(els.dialog);
+
+    if (restoreFocus && state.lastTriggerEl && typeof state.lastTriggerEl.focus === 'function' && !state.lastTriggerEl.disabled) {
+      try { state.lastTriggerEl.focus(); } catch (_) {}
+    }
+  }
+
+  // =========================================================================
+  // Parse & Save Actions (Explicit User Click Only, No Auto-Retry)
+  // =========================================================================
+
+  function showLocalClues() {
+    const paperId = state.activePaperId;
+    if (!state.dialogOpen || state.isParsing || state.isSaving || !isSameActivePaper(paperId)) return;
+    const range = evaluateRange();
+    const mode = purpose.value();
+    if (!range.valid || !['humanities', 'science'].includes(mode)) return;
+    // Local evidence can be read and handed on without a configured model.
+    state.parseResult = {
+      paperId, startPage: range.startPage, endPage: range.endPage,
+      local: true, reading: true, record: {purpose: mode},
+      items: [], passages: [], clues: global.AiReading.clues(range.pageEntries, purpose.field()),
+      demo: Boolean(getContext().paper?.is_demo), hasTable: global.AiReading.hasTable(range.pageEntries)
+    };
+    state.selectedIndices.clear();
+    setInlineError(els.parseError, '');
+    renderDialogAll();
+    els.resultsSection.scrollIntoView({block: 'nearest'});
+  }
+
+  async function handleParseSubmit() {
+    setInlineError(els.parseError, '');
+    setInlineError(els.saveError, '');
+
+    if (state.isParsing || state.isSaving || !state.configLoaded || !guide.ready()) return;
+
+    var ctx = getContext();
+    if (!ctx.ready || !ctx.paper || !ctx.paper.paper_id) {
+      setInlineError(els.parseError, '请等待文献加载完成后再解析。');
+      return;
+    }
+
+    if (!connection) {
+      setInlineError(els.parseError, '请先配置 AI 服务。');
+      return;
+    }
+    var provider = connection.provider;
+    var model = connection.model;
+    var isCustom = isCustomProvider(provider);
+    var urlCheck = isCustom ? evaluateBaseUrl(connection.url) : null;
+    if (isCustom && (!urlCheck.valid || !els.trustHost.checked || state.trustedUrl !== connection.url)) {
+      setInlineError(els.parseError, '请确认接收密钥和文字的域名。');
+      els.trustHost.focus();
+      return;
+    }
+
+    var range = evaluateRange();
+    renderFormState();
+    if (!range.valid) {
+      setInlineError(els.parseError, range.error || '请调整页码范围。');
+      els.startPage.focus();
+      return;
+    }
+
+    var apiKey = connection.key;
+    if (guide.instruction().toLowerCase().includes(apiKey.toLowerCase())) {
+      setInlineError(els.parseError, '请从解析要求中移除密钥。');
+      return;
+    }
+
+    var reqPaperId = String(ctx.paper.paper_id);
+    var reqSeq = ++state.sessionSeq;
+
+    var headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer ' + apiKey
+    };
+    var payloadObj = {
+      paper_id: reqPaperId,
+      provider: provider.id,
+      model: model,
+      start_page: range.startPage,
+      end_page: range.endPage,
+      consent: true
+    };
+    if (purpose.value() !== "extract") payloadObj.purpose = purpose.value();
+    const field = purpose.field();
+    if (field) payloadObj.discipline = purpose.discipline();
+    if (guide.instruction()) payloadObj.instruction = guide.instruction();
+    var started = Date.now();
+    if (isCustom) {
+      payloadObj.base_url = urlCheck.trimmed;
+      payloadObj.trusted_host = urlCheck.host;
+    }
+    var bodyStr = JSON.stringify(payloadObj);
+
+    // Discard the temporary copy and require fresh third-party consent for every request.
+    apiKey = '';
+    clearCredentialsAndTrust();
+
+    abortInFlight();
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    state.parseAbort = controller;
+    state.isParsing = true;
+    state.parseResult = null;
+    state.selectedIndices = new Set();
+    renderDialogAll();
+
+    var resPromise = fetchSameOriginJson('/_ai/parse', {
+      method: 'POST',
+      headers: headers,
+      body: bodyStr,
+      signal: controller ? controller.signal : undefined
+    });
+    headers = null;
+
+    var res = await resPromise;
+
+    // A cancelled request may settle after another paper or request has opened.
+    if (reqSeq !== state.sessionSeq || !state.dialogOpen || !isSameActivePaper(reqPaperId)) return;
+    state.parseAbort = null;
+    state.isParsing = false;
+
+    if (res.aborted) {
+      setInlineError(els.parseError, '已中止解析等待。');
+      renderDialogAll();
+      return;
+    }
+
+    if (!res.ok) {
+      setInlineError(els.parseError, formatSafeError(res.status, res.payload));
+      els.parseError.scrollIntoView({block: 'nearest'});
+      renderDialogAll();
+      return;
+    }
+
+    var data = res.payload;
+    if (!data || typeof data !== 'object') {
+      setInlineError(els.parseError, '服务端返回数据格式异常，请稍后再试。');
+      renderDialogAll();
+      return;
+    }
+
+    if (data.paper_id !== reqPaperId || data.start_page !== range.startPage ||
+        data.end_page !== range.endPage || !Array.isArray(data.items)) {
+      setInlineError(els.parseError, '返回结果与所选文献或页码不符，已忽略。');
+      renderDialogAll();
+      return;
+    }
+
+    var rawItems = data.items;
+    var normalizedItems = [];
+    for (var i = 0; i < rawItems.length; i++) {
+      var it = rawItems[i];
+      if (!it || !Number.isInteger(it.page) || it.page < range.startPage || it.page > range.endPage) continue;
+      var itemObj = {
+        page: it.page,
+        display_name: typeof it.display_name === 'string' ? it.display_name.trim() : '',
+        value_text: (it.value_text !== undefined && it.value_text !== null) ? String(it.value_text).trim() : '',
+        unit: typeof it.unit === 'string' ? it.unit.trim() : '',
+        quote: typeof it.quote === 'string' ? it.quote : '',
+        existing: Boolean(it.existing)
+      };
+      normalizedItems.push(itemObj);
+    }
+
+    const reading = ['humanities', 'science'].includes(payloadObj.purpose);
+    const passages = Array.isArray(data.passages) ? data.passages : [];
+    state.parseResult = {
+      paperId: reqPaperId,
+      startPage: Number(data.start_page) || range.startPage,
+      endPage: Number(data.end_page) || range.endPage,
+      record: {
+        started: started,
+        seconds: ((Date.now() - started) / 1000).toFixed(1),
+        host: isCustom ? urlCheck.host : provider.host,
+        model: model,
+        purpose: payloadObj.purpose || "extract",
+        field: field?.name,
+        hasGuide: Boolean(payloadObj.instruction),
+        usage: data.usage || {}
+      },
+      items: normalizedItems,
+      reading, passages, hasTable: reading && global.AiReading.hasTable(range.pageEntries),
+      clues: reading ? global.AiReading.clues(range.pageEntries, field, passages) : [],
+      steps: Array.isArray(data.steps) ? data.steps : [],
+      demo: Boolean(ctx.paper.is_demo),
+      charts: Array.isArray(data.charts) ? data.charts : [],
+      others: Array.isArray(data.other_readings) ? data.other_readings : [],
+      otherCount: Number(data.other_count) || 0,
+      discarded: Math.max(0, Number(data.discarded) || 0),
+      limited: Boolean(data.limited)
+    };
+    state.selectedIndices = new Set();
+
+    renderDialogAll();
+
+    try {
+      els.resultsSection.scrollIntoView({ block: 'nearest' });
+    } catch (_) {}
+  }
+
+  function handleAbortParse() {
+    if (!state.isParsing) return;
+    if (state.parseAbort) {
+      try { state.parseAbort.abort(); } catch (_) {}
+      state.parseAbort = null;
+    }
+    state.sessionSeq++;
+    state.isParsing = false;
+    clearCredentialsAndTrust();
+    setInlineError(els.parseError, '已中止解析等待。');
+    renderDialogAll();
+  }
+
+  async function handleSaveSelected() {
+    setInlineError(els.saveError, '');
+    if (state.isSaving || state.isParsing || !state.parseResult) return;
+
+    var reqPaperId = String(state.parseResult.paperId || '');
+    if (!reqPaperId || !isSameActivePaper(reqPaperId)) {
+      resetAndCloseDialog(false);
+      return;
+    }
+
+    var payloadItems = [];
+    var items = state.parseResult.items || [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].existing || !state.selectedIndices.has(i)) continue;
+      payloadItems.push({
+        page: Number(items[i].page),
+        display_name: String(items[i].display_name || ''),
+        value_text: String(items[i].value_text || ''),
+        unit: typeof items[i].unit === 'string' ? items[i].unit : '',
+        quote: String(items[i].quote || '')
+      });
+    }
+
+    if (payloadItems.length === 0) {
+      setInlineError(els.saveError, '请至少勾选 1 项新增参数。');
+      return;
+    }
+
+    var reqSeq = ++state.sessionSeq;
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    state.saveAbort = controller;
+    state.isSaving = true;
+    clearCredentialsAndTrust();
+    renderDialogAll();
+
+    var res = await fetchSameOriginJson('/_ai/save', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json'
+      },
+      body: JSON.stringify({
+        paper_id: reqPaperId,
+        items: payloadItems
+      }),
+      signal: controller ? controller.signal : undefined
+    });
+
+    if (reqSeq !== state.sessionSeq || !state.dialogOpen || !isSameActivePaper(reqPaperId)) return;
+    state.saveAbort = null;
+    state.isSaving = false;
+
+    if (res.aborted) {
+      renderDialogAll();
+      return;
+    }
+
+    if (!res.ok) {
+      setInlineError(els.saveError, formatSafeError(res.status, res.payload));
+      renderDialogAll();
+      return;
+    }
+
+    var data = res.payload || {};
+    if (data.paper_id !== reqPaperId || !Number.isInteger(data.added) || !Number.isInteger(data.skipped)) {
+      setInlineError(els.saveError, '保存响应与当前文献不匹配，请刷新页面核对。');
+      renderDialogAll();
+      return;
+    }
+
+    var savedMeta = {
+      added: Math.max(0, Number(data.added) || 0),
+      skipped: Math.max(0, Number(data.skipped) || 0)
+    };
+
+    resetAndCloseDialog(true);
+
+    if (bridge && typeof bridge.onSaved === 'function') {
+      bridge.onSaved(reqPaperId, savedMeta);
+    }
+  }
+
+  // =========================================================================
+  // DOM Caching & Event Wiring
+  // =========================================================================
+
+  function cacheElements() {
+    els = {
+      dialog: $('ai-dialog'),
+      dialogPaper: $('ai-dialog-paper'),
+      closeBtn: $('ai-close'),
+      configState: $('ai-config-state'),
+      configStateText: $('ai-config-state-text'),
+      btnReloadConfig: $('ai-reload-config'),
+      parseForm: $('ai-parse-form'),
+      providerSelect: $('ai-provider'),
+      modelInput: $('ai-model'),
+      customUrlField: $('ai-custom-url-field'),
+      baseUrlInput: $('ai-base-url'),
+      baseUrlHint: $('ai-base-url-hint'),
+      baseUrlError: $('ai-base-url-error'),
+      targetStrip: $('ai-target-strip'),
+      modelError: $('ai-model-error'),
+      targetHost: $('ai-target-host'),
+      scopeSummary: $('ai-scope-summary'),
+      startPage: $('ai-start-page'),
+      endPage: $('ai-end-page'),
+      btnRangeCurrent: $('ai-range-current'),
+      btnRangeAll: $('ai-range-all'),
+      rangeError: $('ai-range-error'),
+      textPreviewDetails: $('ai-text-preview-details'),
+      textPreviewSummary: $('ai-text-preview-summary'),
+      textPreviewBody: $('ai-text-preview-body'),
+      keyInput: $('ai-key'),
+      trustHostWrap: $('ai-trust-host-wrap'),
+      trustHost: $('ai-trust-host'),
+      trustHostName: $('ai-trust-host-name'),
+      parseError: $('ai-parse-error'),
+      parseStatus: $('ai-parse-status'),
+      parseStatusText: $('ai-parse-status-text'),
+      btnAbort: $('ai-abort'),
+      submitBtn: $('ai-submit'),
+      resultsSection: $('ai-results-section'),
+      resultsSummary: $('ai-results-summary'),
+      selectActions: $('ai-select-actions'),
+      btnSelectAllNew: $('ai-select-all-new'),
+      btnClearAllNew: $('ai-clear-all-new'),
+      resultsNotices: $('ai-results-notices'),
+      resultsList: $('ai-results-list'),
+      saveError: $('ai-save-error'),
+      footerSummary: $('ai-footer-summary'),
+      cancelBtn: $('ai-cancel-btn'),
+      saveBtn: $('ai-save-btn'),
+      minimizedBar: $('ai-minimized-bar')
+    };
+  }
+
+  function bindEvents() {
+    purpose = global.AiPurpose.mount($('ai-purpose'), {onChange: handleRangeChange, onLocal: showLocalClues});
+    guide = global.AiGuide.mount($('ai-guide'), {
+      onChange: handleRangeChange,
+      preview: async function (instruction) {
+        var key = connection?.key || '';
+        if ((key.length >= 8 && instruction.toLowerCase().includes(key.toLowerCase())) ||
+            /sk-[\w-]{8,}|AIza[\w-]{10,}|bearer\s+\S{5,}/i.test(instruction)) {
+          return {sections: [], blocked: true, warnings: ['请只在 AI 配置页填写密钥。']};
+        }
+        var res = await fetchSameOriginJson('/_ai/guide', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({instruction: instruction})
+        });
+        if (!res.ok) {
+          return {sections: [], blocked: true, warnings: [formatSafeError(res.status, res.payload)]};
+        }
+        return res.payload;
+      }
+    });
+    $('ai-download-usage').addEventListener('click', downloadUsage);
+    if (bridge && bridge.triggerBtn) {
+      bridge.triggerBtn.addEventListener('click', function () {
+        openDialog(bridge.triggerBtn);
+      });
+    }
+
+    els.closeBtn.addEventListener('click', function () {
+      resetAndCloseDialog(true);
+    });
+    els.cancelBtn.addEventListener('click', function () {
+      resetAndCloseDialog(true);
+    });
+
+    // Native Escape handling via dialog cancel event
+    els.dialog.addEventListener('cancel', function (evt) {
+      evt.preventDefault();
+      resetAndCloseDialog(true);
+    });
+
+    els.dialog.addEventListener('close', function () {
+      if (els.dialog.open) return;
+      clearCredentialsAndTrust();
+      if (state.dialogOpen) {
+        state.dialogOpen = false;
+        state.sessionSeq++;
+        abortInFlight();
+      }
+    });
+
+    // Backdrop click closes dialog (ignoring drags started inside dialog)
+    els.dialog.addEventListener('mousedown', function (evt) {
+      state.pointerDownOnBackdrop = evt.target === els.dialog;
+    });
+    els.dialog.addEventListener('click', function (evt) {
+      if (state.pointerDownOnBackdrop && evt.target === els.dialog) {
+        resetAndCloseDialog(true);
+      }
+      state.pointerDownOnBackdrop = false;
+    });
+
+    // Never allow implicit native form submission
+    els.parseForm.addEventListener('submit', function (evt) {
+      evt.preventDefault();
+    });
+
+    els.btnReloadConfig.addEventListener('click', function () {
+      ensureConfigLoaded();
+    });
+
+    bindSettings();
+
+    function handleRangeChange() {
+      if (state.isParsing || state.isSaving) return;
+      setInlineError(els.parseError, '');
+      setInlineError(els.saveError, '');
+      state.parseResult = null;
+      state.selectedIndices.clear();
+      renderDialogAll();
+    }
+
+    els.trustHost.addEventListener('change', function () {
+      var check = evaluateBaseUrl(connection?.url || '');
+      state.trustedUrl = check.valid && els.trustHost.checked ? check.trimmed : '';
+      setInlineError(els.parseError, '');
+      renderFormState();
+    });
+    els.startPage.addEventListener('input', handleRangeChange);
+    els.startPage.addEventListener('change', handleRangeChange);
+    els.endPage.addEventListener('input', handleRangeChange);
+    els.endPage.addEventListener('change', handleRangeChange);
+
+    els.btnRangeCurrent.addEventListener('click', function () {
+      var ctx = getContext();
+      var total = getTotalPages(ctx);
+      var cur = Math.max(1, Math.min(total, Number(ctx.activePage) || 1));
+      els.startPage.value = String(cur);
+      els.endPage.value = String(cur);
+      handleRangeChange();
+    });
+
+    els.btnRangeAll.addEventListener('click', function () {
+      var ctx = getContext();
+      var total = getTotalPages(ctx);
+      els.startPage.value = '1';
+      els.endPage.value = String(total);
+      handleRangeChange();
+    });
+
+    els.textPreviewDetails.addEventListener('toggle', function () {
+      if (els.textPreviewDetails.open) {
+        renderTextPreviewBody(state.rangeState || evaluateRange());
+      }
+    });
+
+    els.keyInput.addEventListener('input', function () {
+      if (!els.parseError.hidden) {
+        setInlineError(els.parseError, '');
+      }
+    });
+
+    els.submitBtn.addEventListener('click', handleParseSubmit);
+    els.btnAbort.addEventListener('click', handleAbortParse);
+    els.saveBtn.addEventListener('click', handleSaveSelected);
+
+    els.btnSelectAllNew.addEventListener('click', function () {
+      if (!state.parseResult || state.isSaving) return;
+      state.selectedIndices = new Set();
+      var items = state.parseResult.items || [];
+      for (var i = 0; i < items.length; i++) {
+        if (!items[i].existing) state.selectedIndices.add(i);
+      }
+      syncCheckboxesFromState();
+    });
+
+    els.btnClearAllNew.addEventListener('click', function () {
+      if (!state.parseResult || state.isSaving) return;
+      state.selectedIndices = new Set();
+      syncCheckboxesFromState();
+    });
+
+  }
+
+  // =========================================================================
+  // Public Module Interface
+  // =========================================================================
+
+  var aiModule = {
+    init: function (hostBridge) {
+      bridge = hostBridge || null;
+      cacheElements();
+      if (!els.dialog || state.initialized) return;
+      state.initialized = true;
+      clearCredentialsAndTrust();
+      bindEvents();
+      syncTriggerButton();
+    },
+
+    openSettings,
+
+    minimizeForReader: function (page) {
+      if (!state.dialogOpen || !state.parseResult) return;
+      clearCredentialsAndTrust();
+      state.minimized = true;
+      state.minimizedPage = page;
+      state.dialogOpen = false;
+      closeDialogModal(els.dialog);
+      renderMinimizedBar();
+    },
+
+    openPrelab: function (trigger) {
+      if (!state.initialized || state.isParsing || state.isSaving) return;
+      if (state.minimized && state.parseResult?.record.purpose !== 'prelab') resetAndCloseDialog(false);
+      purpose.reset('prelab');
+      openDialog(trigger);
+    },
+
+    onContextChange: function (paperChanged) {
+      syncTriggerButton();
+      if (!state.initialized) return;
+      var ctx = getContext();
+
+      if (paperChanged || !ctx.ready) {
+        if (state.dialogOpen || state.minimized || state.isParsing || state.isSaving || state.parseResult) {
+          resetAndCloseDialog(false);
+        } else {
+          clearCredentialsAndTrust();
+        }
+        return;
+      }
+
+      if (state.dialogOpen && !state.isParsing && !state.isSaving) {
+        if (ctx.paper && String(ctx.paper.paper_id) !== String(state.activePaperId || '')) {
+          resetAndCloseDialog(false);
+        } else {
+          renderFormState();
+        }
+      }
+    }
+  };
+
+  global.Paper2LabAI = aiModule;
+})(window);

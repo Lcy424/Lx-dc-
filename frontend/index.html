@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="研迹 Paper2Lab — 可溯源文献参数核验、实验记录与图表对照工作台">
+  <title>研迹 Paper2Lab</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect x='1.5' y='1.5' width='33' height='33' rx='7' fill='%23145369' stroke='%230E3E4F' stroke-width='1.5'/%3E%3Cpath d='M8 25.5 C12 24.5, 13.5 14, 18 14 C22.5 14, 24 22, 28.5 10.5' fill='none' stroke='%23FDFCFA' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='18' cy='14' r='2.5' fill='%23F2B866'/%3E%3Ccircle cx='28.5' cy='10.5' r='2.3' fill='%23FDFCFA'/%3E%3Cline x1='7.5' y1='28.5' x2='28.5' y2='28.5' stroke='%239AC2D1' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./ai.css">
+  <link rel="stylesheet" href="./ai-guide.css">
+  <link rel="stylesheet" href="./ai-purpose.css">
+  <link rel="stylesheet" href="./ai-clues.css">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./group-list.css">
+  <link rel="stylesheet" href="./groups.css">
+  <link rel="stylesheet" href="./group-timeline.css">
+  <link rel="stylesheet" href="./group-handover.css">
+  <link rel="stylesheet" href="./group-tasks.css">
+  <link rel="stylesheet" href="./inquiry.css">
+  <link rel="stylesheet" href="./library.css">
+  <link rel="stylesheet" href="./series-form.css">
+  <link rel="stylesheet" href="./photo.css">
+  <link rel="stylesheet" href="./photo-camera.css">
+  <link rel="stylesheet" href="./review-report.css">
+  <link rel="stylesheet" href="./reader.css">
+  <link rel="stylesheet" href="./method-table.css">
+</head>
+<body>
+  <a class="skip-link" href="#workspace-main">跳至主工作区</a>
+
+  <!-- Top Bar: Brand + Single 4-Step Navigation + Import -->
+  <header class="topbar" role="banner">
+    <div class="topbar-left">
+      <button
+        type="button"
+        id="btn-toggle-sidebar"
+        class="icon-btn mobile-only"
+        aria-label="展开文献库"
+        aria-expanded="false"
+        aria-controls="library-sidebar"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+
+      <div class="brand" aria-label="研迹 Paper2Lab">
+        <div class="brand-seal" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="30" height="30" fill="none">
+            <rect x="1.5" y="1.5" width="33" height="33" rx="6" fill="#145369" stroke="#0E3E4F" stroke-width="1.5"></rect>
+            <path d="M8 25.5 C12 24.5, 13.5 14, 18 14 C22.5 14, 24 22, 28.5 10.5" stroke="#FDFCFA" stroke-width="2.2" stroke-linecap="round"></path>
+            <circle cx="18" cy="14" r="2.4" fill="#F2B866"></circle>
+            <circle cx="28.5" cy="10.5" r="2.2" fill="#FDFCFA"></circle>
+            <line x1="7.5" y1="28.5" x2="28.5" y2="28.5" stroke="#9AC2D1" stroke-width="1.4" stroke-linecap="round"></line>
+          </svg>
+        </div>
+        <h1 class="brand-name">研迹 <span class="brand-en">Paper2Lab</span></h1>
+      </div>
+    </div>
+
+    <!-- Single Workflow Navigation -->
+    <nav class="workflow-nav" aria-label="工作流导航">
+      <button type="button" class="workflow-step is-active" data-nav-view="evidence" data-nav-tab="params" id="nav-step-evidence" aria-current="page">
+        <span class="step-label">核验</span>
+        <span class="step-count" id="nav-meta-params"></span>
+      </button>
+      <button type="button" class="workflow-step" data-nav-view="evidence" data-nav-tab="run" id="nav-step-run">
+        <span class="step-label">建档</span>
+        <span class="step-count" id="nav-meta-runs"></span>
+      </button>
+      <button type="button" class="workflow-step" data-nav-view="compare" data-nav-tab="plot" id="nav-step-compare">
+        <span class="step-label">绘图</span>
+        <span class="step-count" id="nav-meta-plots"></span>
+      </button>
+      <button type="button" class="workflow-step" data-nav-view="compare" data-nav-tab="trace" id="nav-step-trace">
+        <span class="step-label">回查</span>
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button type="button" id="btn-group-library" class="btn btn-secondary btn-sm" title="课题组文献库">课题组</button>
+      <button type="button" id="btn-ai-settings" class="btn btn-secondary btn-sm" title="AI 配置" aria-label="AI 配置">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 6h6m6 0h4M4 12h12m4 0h0M4 18h2m6 0h8"/>
+          <circle cx="13" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="9" cy="18" r="2.5"/>
+        </svg>
+        <span>AI 配置</span>
+      </button>
+      <button type="button" id="btn-refresh-all" class="icon-btn" title="刷新同步" aria-label="刷新同步">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+        </svg>
+      </button>
+      <button type="button" id="btn-open-pdf-upload" class="btn btn-primary btn-sm">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <span>导入 PDF</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Region -->
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+  <!-- Main Shell -->
+  <div class="app-shell">
+    <!-- Left Rail: Literature Library -->
+    <aside id="library-sidebar" class="library-sidebar" aria-label="文献库">
+      <div class="sidebar-head">
+        <div class="sidebar-title-row">
+          <h2 class="sidebar-title">文献库</h2>
+          <span class="count-chip" id="library-count">0 篇</span>
+        </div>
+        <button type="button" id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="收起文献库">×</button>
+      </div>
+
+      <div class="search-box">
+        <label class="sr-only" for="paper-search-input">搜索文献</label>
+        <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          id="paper-search-input"
+          class="input search-input"
+          placeholder="搜索本地文献…"
+          autocomplete="off"
+        >
+        <button type="button" id="btn-clear-search" class="clear-search-btn" aria-label="清空搜索" hidden>×</button>
+      </div>
+
+      <div class="online-entry">
+        <button
+          type="button"
+          id="btn-online-search"
+          class="btn btn-secondary btn-sm online-search-btn"
+          aria-haspopup="dialog"
+          aria-controls="online-dialog"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path>
+          </svg>
+          <span>联网找论文</span>
+        </button>
+      </div>
+
+      <div id="pdf-dropzone" class="pdf-dropzone" role="region" aria-label="导入 PDF">
+        <input type="file" id="pdf-file-input" accept="application/pdf,.pdf" class="sr-only">
+        <button type="button" id="btn-dropzone-trigger" class="dropzone-trigger" title="支持有文字层的 PDF，本地单文件不超过 256 MiB、100 页，重复文件自动去重">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="12" y1="17" x2="12" y2="11"></line>
+            <polyline points="9 14 12 11 15 14"></polyline>
+          </svg>
+          <span>拖入 PDF</span>
+        </button>
+        <div id="pdf-upload-status" class="inline-status" hidden aria-live="polite"></div>
+      </div>
+
+      <div id="paper-list-container" class="paper-list" role="list" aria-label="文献列表">
+        <div class="empty-block">正在加载…</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main id="workspace-main" class="workspace-main" tabindex="-1">
+      <section id="global-error-banner" class="alert-banner alert-danger" role="alert" hidden>
+        <div class="alert-body">
+          <strong id="global-error-title">无法连接本地服务</strong>
+          <p id="global-error-message"></p>
+        </div>
+        <button type="button" id="btn-retry-load" class="btn btn-secondary btn-sm">重试</button>
+      </section>
+
+      <section id="workspace-empty" class="workspace-empty" hidden>
+        <div class="empty-card">
+          <h2>还没有文献</h2>
+          <p>导入一篇本地 PDF 即可查看原页并核验参数。</p>
+          <button type="button" id="btn-empty-import-pdf" class="btn btn-primary">导入 PDF</button>
+        </div>
+      </section>
+
+      <div id="workspace-content" class="workspace-content" hidden>
+        <!-- Compact Paper Identity Header -->
+        <section class="paper-header-bar" aria-label="当前文献">
+          <div class="paper-header-info">
+            <div class="paper-title-line">
+              <h2 id="active-paper-title" class="paper-title"></h2>
+              <div class="paper-badges" id="active-paper-badges"></div>
+            </div>
+            <div class="paper-meta-row" id="active-paper-meta"></div>
+          </div>
+          <div class="paper-header-actions">
+            <button type="button" id="btn-ai-parse" class="btn btn-secondary btn-sm" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path>
+                <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+              </svg>
+              <span>AI 解析</span>
+            </button>
+            <a id="active-paper-pdf-link" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener noreferrer" download>原 PDF</a>
+            <button class="btn btn-ghost btn-sm" id="btn-paper-info" type="button" aria-controls="paper-info" title="查看作者和文献信息">信息</button>
+          </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 1: ORIGINAL PAGE + VERIFICATION / RUN CREATION        -->
+        <!-- ========================================================= -->
+        <section id="view-evidence" class="evidence-grid" aria-label="论文原页与核验工作区">
+          <!-- Left: Original PDF Page Viewer (Single Toolbar) -->
+          <article class="panel page-viewer-panel" aria-label="论文原页">
+            <header class="panel-header viewer-header">
+              <div class="pager-group" role="group" aria-label="翻页">
+                <button type="button" id="btn-prev-page" class="btn btn-secondary btn-xs" aria-label="上一页">上一页</button>
+                <label class="sr-only" for="page-select">选择页码</label>
+                <select id="page-select" class="select select-xs" aria-label="页码"></select>
+                <button type="button" id="btn-next-page" class="btn btn-secondary btn-xs" aria-label="下一页">下一页</button>
+                <button type="button" id="btn-jump-demo-fig1" class="btn btn-amber btn-xs" hidden>第 2 页 Fig.1</button>
+              </div>
+
+              <div class="viewer-tools">
+                <div class="segmented-control" role="group" aria-label="显示方式">
+                  <button type="button" class="seg-btn is-active" data-page-display="image">PDF</button>
+                  <button type="button" class="seg-btn" data-page-display="text" title="切换到可复制的原文">文本</button>
+                </div>
+
+                <div class="zoom-group">
+                  <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-xs" aria-label="缩小">−</button>
+                  <span id="zoom-level-label" class="mono-text">100%</span>
+                  <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-xs" aria-label="放大">+</button>
+                  <button type="button" id="btn-open-lightbox" class="btn btn-secondary btn-xs">全屏</button>
+                </div>
+              </div>
+            </header>
+
+            <!-- Floating controls for ambiguous matches or missing coordinates. -->
+            <div id="page-context-bar" class="page-context-bar" hidden>
+              <span id="page-context-message" class="page-context-message" role="status"></span>
+              <button type="button" id="btn-next-occurrence" class="btn btn-ghost btn-xs" hidden>下一处</button>
+              <button type="button" id="btn-clear-quote-highlight" class="btn btn-ghost btn-xs" aria-label="清除高亮">×</button>
+            </div>
+            <span class="sr-only" id="reader-notice" role="status"></span>
+
+            <!-- Page Image Stage -->
+            <div id="page-image-section" class="page-image-section">
+              <div class="page-image-stage" id="page-image-stage">
+                <div id="page-image-placeholder" class="image-placeholder" hidden></div>
+                <div id="page-sheet">
+                  <img id="page-image-el" class="page-image" alt="当前论文原页图像" loading="eager">
+                  <div id="page-highlights" aria-hidden="true"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- On-Demand Verbatim Page Text -->
+            <div id="page-text-section" class="page-text-section" hidden>
+              <div class="page-text-header">
+                <h3 class="subpanel-title" id="page-text-heading">当页原文</h3>
+                <div class="page-text-actions">
+                  <button type="button" id="btn-use-selection-quote" class="btn btn-secondary btn-xs" disabled>划选填入引文</button>
+                  <button type="button" id="btn-collapse-text" class="btn btn-ghost btn-xs">返回 PDF</button>
+                </div>
+              </div>
+              <div id="page-text-selection-hint" class="selection-hint" hidden></div>
+              <pre id="page-text-content" class="verbatim-text" tabindex="0" aria-label="当前页原文"></pre>
+            </div>
+          </article>
+
+          <!-- Right: Verification OR Run Creation (Controlled directly by Top Nav) -->
+          <article class="panel workbench-panel" aria-label="文献信息、核验与建档">
+            <header class="reader-side-head" id="reader-side-head">
+              <div class="reader-tabs" role="tablist" aria-label="阅读侧栏">
+                <button id="reader-method-tab" role="tab" aria-selected="false" aria-controls="method-panel" tabindex="-1" type="button">操作报告</button>
+                <button id="reader-review-tab" role="tab" aria-selected="true" aria-controls="tab-panel-params" type="button">实验核验</button>
+                <button id="reader-info-tab" role="tab" aria-selected="false" aria-controls="paper-info" tabindex="-1" type="button">文献信息</button>
+              </div>
+              <div id="review-export-slot"></div>
+            </header>
+            <section id="method-panel" role="tabpanel" aria-labelledby="reader-method-tab" hidden>
+              <div class="method-toolbar">
+                <div class="method-toolbar-info">
+                  <strong id="method-count">实验操作表</strong>
+                  <span id="method-status" role="status"></span>
+                </div>
+                <button type="button" id="method-generate" class="btn btn-secondary btn-sm">AI 提取步骤</button>
+                <button type="button" id="method-export" class="btn btn-primary btn-sm" hidden>导出 Word</button>
+              </div>
+              <div id="method-rows"></div>
+            </section>
+            <section id="paper-info" role="tabpanel" tabindex="0" aria-labelledby="reader-info-tab" hidden></section>
+            <!-- PANEL 1: Parameter Verification -->
+            <div id="tab-panel-params" class="tab-panel" role="tabpanel" aria-labelledby="reader-review-tab">
+              <div class="subtoolbar">
+                <div class="filter-pills" role="group" aria-label="筛选参数">
+                  <button type="button" class="filter-pill is-active" data-param-filter="all">全部 <span class="pill-num" id="count-param-all">0</span></button>
+                  <button type="button" class="filter-pill" data-param-filter="pending_review">待核验 <span class="pill-num" id="count-param-pending">0</span></button>
+                  <button type="button" class="filter-pill" data-param-filter="verified">已核验 <span class="pill-num" id="count-param-verified">0</span></button>
+                  <button type="button" class="filter-pill" data-param-filter="rejected">已剔除 <span class="pill-num" id="count-param-rejected">0</span></button>
+                </div>
+                <div class="subtoolbar-right">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="filter-current-page-only">
+                    <span>仅本页</span>
+                  </label>
+                  <button type="button" id="btn-toggle-manual-param" class="btn btn-primary btn-xs" aria-expanded="false" aria-controls="manual-param-drawer">
+                    + 补录
+                  </button>
+                </div>
+              </div>
+
+              <!-- Manual Parameter Supplement Drawer -->
+              <section id="manual-param-drawer" class="drawer-card" aria-label="补录参数" hidden>
+                <div class="drawer-head">
+                  <h4>补录参数</h4>
+                  <button type="button" id="btn-close-manual-param" class="icon-btn" aria-label="关闭补录">×</button>
+                </div>
+
+                <form id="manual-param-form" class="form-grid" novalidate>
+                  <div class="form-row-2">
+                    <div class="field">
+                      <label for="mp-display-name">参数名 <span class="req">*</span></label>
+                      <input type="text" id="mp-display-name" name="display_name" class="input" required maxlength="120" placeholder="如：温度、投加量">
+                    </div>
+                    <div class="field">
+                      <label for="mp-value-text">参数值 <span class="req">*</span></label>
+                      <input type="text" id="mp-value-text" name="value_text" class="input mono-input" required maxlength="120" placeholder="如：25 或 1-10">
+                    </div>
+                  </div>
+
+                  <div class="form-row-2">
+                    <div class="field">
+                      <label for="mp-unit">单位（无单位可留空）</label>
+                      <input type="text" id="mp-unit" name="unit" class="input mono-input" maxlength="60" placeholder="如：°C、ms">
+                    </div>
+                    <div class="field">
+                      <label for="mp-page">页码 <span class="req">*</span></label>
+                      <div class="input-with-btn">
+                        <select id="mp-page" name="page" class="select" required></select>
+                        <button type="button" id="btn-mp-sync-page" class="btn btn-secondary btn-xs">当前页</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="field">
+                    <div class="label-row">
+                      <label for="mp-quote">原文引文 <span class="req">*</span></label>
+                      <div class="mini-actions">
+                        <button type="button" id="btn-mp-open-text" class="link-btn">打开原文</button>
+                        <button type="button" id="btn-mp-paste-selection" class="link-btn">填入划选</button>
+                      </div>
+                    </div>
+                    <textarea id="mp-quote" name="quote" class="textarea mono-input" rows="3" required placeholder="复制或划选该页包含参数值的原句…"></textarea>
+                    <div id="mp-quote-check" class="validation-checklist" aria-live="polite"></div>
+                  </div>
+
+                  <div id="mp-form-error" class="form-error" role="alert" hidden></div>
+
+                  <div class="form-actions">
+                    <button type="button" id="btn-mp-cancel" class="btn btn-ghost btn-sm">取消</button>
+                    <button type="submit" id="btn-mp-submit" class="btn btn-primary btn-sm">提交补录</button>
+                  </div>
+                </form>
+              </section>
+
+              <div id="parameter-list" class="parameter-list" aria-live="polite"></div>
+
+              <div class="panel-footer-bar">
+                <span class="footer-summary" id="param-footer-summary"></span>
+                <button type="button" id="btn-goto-create-run" class="btn btn-primary btn-sm">去建档 →</button>
+              </div>
+            </div>
+
+            <!-- PANEL 2: Create Experiment Record -->
+            <div id="tab-panel-run" class="tab-panel" hidden>
+              <form id="create-run-form" class="run-form" novalidate>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="run-target-figure">目标图号 <span class="req">*</span></label>
+                    <input type="text" id="run-target-figure" name="target_figure" class="input mono-input" required maxlength="120" placeholder="如：Figure 1">
+                    <div id="detected-figure-suggestions" class="suggestion-row" aria-label="快捷图号"></div>
+                  </div>
+                  <div class="field">
+                    <label for="run-source-page">对应页码 <span class="req">*</span></label>
+                    <div class="input-with-btn">
+                      <select id="run-source-page" name="source_page" class="select" required></select>
+                      <button type="button" id="btn-run-sync-page" class="btn btn-secondary btn-xs">当前页</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <div class="label-row">
+                    <label>引用已核验参数 <span class="req">*</span> <span class="micro-label" id="run-verified-counter"></span></label>
+                    <div class="mini-actions">
+                      <button type="button" id="btn-select-all-verified" class="link-btn">全选</button>
+                      <button type="button" id="btn-clear-all-verified" class="link-btn">清空</button>
+                    </div>
+                  </div>
+                  <div id="run-verified-params-list" class="verified-checklist" role="group" aria-label="已核验参数"></div>
+                </div>
+
+                <div class="field">
+                  <label for="run-change-input">相对论文改动（选填，独立保存）</label>
+                  <div class="input-with-btn">
+                    <input type="text" id="run-change-input" class="input" maxlength="240" placeholder="如：反应温度改为 30 °C（回车添加）">
+                    <button type="button" id="btn-add-change" class="btn btn-secondary btn-sm">添加</button>
+                  </div>
+                  <ul id="run-changes-list" class="changes-list" aria-label="实际改动"></ul>
+                </div>
+
+                <fieldset class="field origin-fieldset">
+                  <legend>数据来源 <span class="req">*</span></legend>
+                  <div id="run-origin-demo-readonly" class="origin-readonly-row" title="模拟文献固定使用模拟数据" hidden>
+                    <span class="badge badge-simulated">模拟数据</span>
+                  </div>
+                  <div class="origin-options" id="run-origin-options">
+                    <label class="origin-card" data-origin-card="simulated" title="数据来源：simulated">
+                      <input type="radio" name="data_origin" value="simulated">
+                      <span class="origin-card-title">模拟数据</span>
+                    </label>
+                    <label class="origin-card" data-origin-card="public" title="数据来源：public">
+                      <input type="radio" name="data_origin" value="public">
+                      <span class="origin-card-title">公开数据</span>
+                    </label>
+                    <label class="origin-card" data-origin-card="real" title="数据来源：real">
+                      <input type="radio" name="data_origin" value="real">
+                      <span class="origin-card-title">真实数据</span>
+                    </label>
+                  </div>
+                </fieldset>
+
+                <div class="field">
+                  <label for="run-notes">备注（选填）</label>
+                  <textarea id="run-notes" name="notes" class="textarea" rows="2" maxlength="500" placeholder="记录批次或说明…"></textarea>
+                </div>
+
+                <div id="run-form-error" class="form-error" role="alert" hidden></div>
+
+                <div class="form-actions">
+                  <button type="button" id="btn-run-reset" class="btn btn-ghost btn-sm">重置</button>
+                  <button type="submit" id="btn-run-submit" class="btn btn-primary">创建记录</button>
+                </div>
+              </form>
+            </div>
+          </article>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- VIEW 2: PLOTTING, SIDE-BY-SIDE COMPARISON & TRACEABILITY   -->
+        <!-- ========================================================= -->
+        <section id="view-compare" class="compare-workspace" aria-label="绘图对照与记录回查" hidden>
+          <!-- Section A: CSV Upload, Preview & Column Selection -->
+          <article class="panel plot-builder-panel" id="plot-builder-section" aria-label="数据与绘图">
+            <header class="panel-header">
+              <h3 class="panel-title">数据与绘图</h3>
+              <div class="panel-header-tools">
+                <button type="button" id="btn-jump-history-plots" class="link-btn" hidden></button>
+                <details class="info-disclosure">
+                  <summary class="link-btn">格式要求</summary>
+                  <div class="disclosure-popover">
+                    UTF-8 CSV，≤2 MiB、≤10,000 行、≤128 列。一条实验记录绑定一份数据文件，可更换 X/Y 列多次绘图；若含 data_origin 列须与记录一致。
+                  </div>
+                </details>
+              </div>
+            </header>
+
+            <div id="compare-no-runs-empty" class="empty-block empty-block-lg" hidden>
+              <p>还没有实验记录，请先核验参数并建档。</p>
+              <button type="button" id="btn-compare-create-run" class="btn btn-primary btn-sm">去建档</button>
+            </div>
+
+            <div id="plot-builder-body" class="plot-builder-body" hidden>
+              <div class="builder-grid">
+                <div class="builder-col">
+                  <div class="field">
+                    <label for="plot-run-select">实验记录</label>
+                    <select id="plot-run-select" class="select"></select>
+                  </div>
+
+                  <div id="selected-run-summary" class="run-context-strip" hidden></div>
+
+                  <div class="csv-upload-box" id="csv-dropzone">
+                    <input type="file" id="csv-file-input" accept=".csv,text/csv" class="sr-only">
+                    <div class="csv-upload-actions">
+                      <button type="button" id="btn-photo" class="btn btn-primary btn-sm">拍照录表</button>
+                      <button type="button" id="btn-pick-csv" class="btn btn-secondary btn-sm">选择 CSV</button>
+                      <button type="button" id="btn-photo-download" class="btn btn-ghost btn-sm" hidden>下载已核表格</button>
+                      <button type="button" id="btn-use-demo-csv" class="btn btn-amber btn-sm">用模拟 CSV</button>
+                      <a id="link-download-demo-csv" class="btn btn-ghost btn-sm" href="/api/demo.csv" download="demo.csv">下载样例</a>
+                      <button type="button" id="btn-load-bound-csv" class="btn btn-secondary btn-sm" hidden>载入已绑文件</button>
+                    </div>
+                    <p id="csv-source-status" class="csv-source-status"></p>
+                  </div>
+
+                  <div id="csv-origin-warning" class="inline-alert inline-alert-amber" role="status" hidden></div>
+                  <div id="csv-error-banner" class="form-error" role="alert" hidden></div>
+                </div>
+
+                <div class="builder-col">
+                  <div class="preview-header-row">
+                    <h4 class="subpanel-title">数据预览</h4>
+                    <span id="csv-preview-meta" class="mono-pill">未载入</span>
+                  </div>
+
+                  <div id="csv-preview-wrap" class="csv-preview-wrap">
+                    <div class="empty-block">选择 CSV 后预览前 5 行数据</div>
+                  </div>
+
+                  <form id="create-plot-form" class="column-select-bar" novalidate>
+                    <div class="field">
+                      <label for="plot-x-select">X 轴</label>
+                      <select id="plot-x-select" class="select mono-input" disabled></select>
+                    </div>
+                    <button type="button" id="btn-swap-xy" class="icon-btn swap-btn" title="互换 X/Y" aria-label="互换 X 和 Y 列" disabled>⇄</button>
+                    <div class="field">
+                      <label for="plot-y-select">Y 轴</label>
+                      <select id="plot-y-select" class="select mono-input" disabled></select>
+                    </div>
+                    <div class="plot-submit-wrap">
+                      <button type="button" id="btn-series" class="btn btn-secondary" disabled>组合绘图</button>
+                      <button type="submit" id="btn-create-plot" class="btn btn-primary" disabled>生成图表</button>
+                    </div>
+                  </form>
+                  <div id="plot-form-error" class="form-error" role="alert" hidden></div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Section B: Side-by-Side Comparison (Only shown when active run has a plot) -->
+          <article class="panel comparison-panel" id="comparison-section" aria-label="原页与绘图对照" hidden>
+            <header class="panel-header">
+              <h3 class="panel-title">原页与绘图对照</h3>
+              <div class="plot-switcher-controls">
+                <label class="sr-only" for="plot-history-select">切换图表</label>
+                <select id="plot-history-select" class="select select-xs" aria-label="切换图表"></select>
+              </div>
+            </header>
+
+            <div id="comparison-content" class="comparison-content" hidden>
+              <div id="plot-origin-banner" class="origin-ribbon" role="note"></div>
+
+              <div class="side-by-side-grid" id="side-by-side-grid">
+                <section class="compare-card compare-card-paper" aria-label="论文原页">
+                  <header class="compare-card-head">
+                    <h4 id="compare-source-heading" class="compare-card-title"></h4>
+                    <div class="compare-card-actions">
+                      <button type="button" id="btn-compare-zoom-page" class="btn btn-secondary btn-xs">放大</button>
+                      <button type="button" id="btn-compare-jump-page" class="btn btn-ghost btn-xs">看原页</button>
+                    </div>
+                  </header>
+                  <div class="compare-paper-stage">
+                    <div id="compare-page-fallback" class="empty-block" hidden>未找到对应页图像。</div>
+                    <img id="compare-page-img" class="compare-paper-img" alt="论文对应原页图像">
+                  </div>
+                </section>
+
+                <section class="compare-card compare-card-plot" aria-label="复现绘图">
+                  <header class="compare-card-head">
+                    <h4 id="compare-plot-heading" class="compare-card-title"></h4>
+                    <div class="compare-card-actions">
+                      <button type="button" id="btn-zoom-chart" class="btn btn-secondary btn-xs">放大</button>
+                      <div class="segmented-control" role="group" aria-label="图型">
+                        <button type="button" class="seg-btn is-active" data-chart-mode="line-scatter">折线+点</button>
+                        <button type="button" class="seg-btn" data-chart-mode="scatter">散点</button>
+                        <button type="button" class="seg-btn" data-chart-mode="line">折线</button>
+                      </div>
+                      <label class="checkbox-inline micro-checkbox">
+                        <input type="checkbox" id="toggle-chart-grid" checked>
+                        <span>网格</span>
+                      </label>
+                    </div>
+                  </header>
+
+                  <div class="compare-chart-stage" id="compare-chart-stage" tabindex="0" aria-label="复现数据图表，按左右键可查看坐标">
+                    <div id="svg-plot-mount" class="svg-plot-mount"></div>
+                  </div>
+
+                  <div class="chart-telemetry-bar">
+                    <span id="chart-point-readout" class="point-readout" aria-live="polite">悬停图表查看坐标</span>
+                    <div id="chart-stats-strip" class="chart-stats-strip"></div>
+                  </div>
+                  <details id="chart-sources" class="chart-sources" hidden>
+                    <summary>各曲线与原始数据</summary>
+                    <div id="chart-source-list"></div>
+                  </details>
+                </section>
+              </div>
+
+              <div class="export-bar" role="region" aria-label="导出">
+                <span class="export-label">导出</span>
+                <a id="export-plot-csv-link" class="btn btn-secondary btn-xs" href="#" download>选列 CSV</a>
+                <a id="export-raw-csv-link" class="btn btn-secondary btn-xs" href="#" download>原始 CSV</a>
+                <a id="export-paper-pdf-link" class="btn btn-secondary btn-xs" href="#" target="_blank" rel="noopener noreferrer" download>原 PDF</a>
+                <button type="button" id="btn-export-origin" class="btn btn-secondary btn-xs" title="用本机 Origin 生成可编辑工程">Origin 工程</button>
+                <button type="button" id="btn-export-svg" class="btn btn-secondary btn-xs">SVG</button>
+                <button type="button" id="btn-export-png" class="btn btn-secondary btn-xs">PNG</button>
+                <button type="button" id="btn-export-json" class="btn btn-ghost btn-xs">JSON</button>
+                <button type="button" id="btn-export-md" class="btn btn-ghost btn-xs">手账 MD</button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Section C: Record Lookup & Provenance Traceability -->
+          <article class="panel traceability-panel" id="traceability-section" aria-label="记录回查">
+            <header class="panel-header">
+              <h3 class="panel-title">记录回查</h3>
+              <span class="mono-pill" id="trace-count-badge">0 条记录</span>
+            </header>
+
+            <div class="trace-layout">
+              <div class="trace-list-col">
+                <div id="trace-runs-list" class="trace-runs-list"></div>
+              </div>
+              <div class="trace-detail-col" id="trace-detail-panel">
+                <div class="empty-block">选择记录即可回查参数证据与数据来源。</div>
+              </div>
+            </div>
+          </article>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Fullscreen Page Lightbox -->
+  <div id="lightbox-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
+    <div class="modal-dialog modal-lightbox">
+      <header class="modal-header">
+        <div class="modal-title-group">
+          <h3 id="lightbox-title">论文原页</h3>
+          <span id="lightbox-subtitle" class="mono-pill"></span>
+        </div>
+        <div class="modal-controls">
+          <button type="button" id="btn-lightbox-zoom-out" class="btn btn-secondary btn-xs">缩小</button>
+          <span id="lightbox-zoom-label" class="mono-text">100%</span>
+          <button type="button" id="btn-lightbox-zoom-in" class="btn btn-secondary btn-xs">放大</button>
+          <button type="button" id="btn-lightbox-reset" class="btn btn-ghost btn-xs">重置</button>
+          <button type="button" id="btn-close-lightbox" class="icon-btn" aria-label="关闭">×</button>
+        </div>
+      </header>
+      <div class="lightbox-body" id="lightbox-body">
+        <img id="lightbox-img" class="lightbox-img" alt="论文原页大图">
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Parse Dialog -->
+  <dialog id="review-export-dialog" class="review-export-dialog" aria-labelledby="review-export-title">
+    <form method="dialog">
+      <button class="icon-btn" aria-label="关闭导出窗口">×</button>
+      <h3 id="review-export-title">导出实验核验报告</h3>
+    </form>
+    <p id="review-export-scope"></p>
+    <div class="review-export-actions">
+      <button type="button" class="btn btn-primary" data-report-format="pdf">下载 PDF</button>
+      <button type="button" class="btn btn-secondary" data-report-format="docx">下载 Word</button>
+    </div>
+    <p id="review-export-status" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="group-page" class="workspace-page" aria-labelledby="group-title">
+    <header class="workspace-head">
+      <div class="group-tools">
+        <button type="button" id="group-back" class="link-btn">← 返回工作台</button>
+        <h2 id="group-title">课题组文献库</h2>
+      </div>
+      <div class="group-tools">
+        <button type="button" id="group-example" class="link-btn">体验示例</button>
+        <input id="group-file" type="file" accept=".zip,application/zip" hidden>
+        <button type="button" id="group-import" class="btn btn-secondary btn-sm">导入交接包</button>
+        <button type="button" id="group-create" class="btn btn-primary btn-sm">＋ 新建课题</button>
+      </div>
+    </header>
+    <div class="group-layout">
+      <aside class="group-nav">
+        <div class="group-space">
+          <strong>本机课题</strong>
+          <button type="button" id="group-refresh" class="link-btn">刷新</button>
+        </div>
+        <input id="group-find" type="search" class="input" aria-label="搜索全组文献与经验" placeholder="全组检索" maxlength="100">
+        <div class="group-tools group-shortcuts">
+          <button type="button" id="group-pending" class="link-btn" aria-pressed="false">待接手</button>
+          <button type="button" id="group-unresolved" class="link-btn" aria-pressed="false">待跟进</button>
+          <button type="button" id="group-experience" class="link-btn" aria-pressed="false">全组经验</button>
+          <button type="button" id="group-failures" class="link-btn" aria-pressed="false">失败记录</button>
+          <button type="button" id="group-cautions" class="link-btn" aria-pressed="false">注意事项</button>
+        </div>
+        <nav id="group-projects" aria-label="切换课题"></nav>
+        <details id="group-archive-list" hidden>
+          <summary>已归档</summary>
+          <nav id="group-archived" aria-label="已归档课题"></nav>
+        </details>
+      </aside>
+      <section class="group-work">
+        <div id="group-status" role="status"></div>
+        <div id="group-results" hidden>
+          <div class="group-space">
+            <h3 id="group-matches" aria-live="polite"></h3>
+            <button id="group-search-close" type="button" class="link-btn">返回课题</button>
+          </div>
+          <div id="group-hits"></div>
+        </div>
+        <div id="group-welcome" hidden>
+          <div class="group-welcome-body">
+            <h3>课题组文献库</h3>
+            <p>整理文献、研究历程与实验经验。</p>
+            <div class="group-tools">
+              <button type="button" id="group-try" class="btn btn-primary">查看示例</button>
+              <button type="button" id="group-start" class="btn btn-secondary">新建课题</button>
+            </div>
+            <small>模拟资料，确认后导入本机。</small>
+          </div>
+        </div>
+        <div id="group-current" hidden>
+          <div class="group-space">
+            <div>
+              <div id="group-origin" class="group-eyebrow"></div>
+              <h3 id="group-name"></h3>
+            </div>
+            <div class="group-tools">
+              <button type="button" id="group-edit" class="link-btn">编辑课题</button>
+              <button type="button" id="group-restore" class="link-btn" hidden>恢复课题</button>
+              <button type="button" id="ask-show" class="link-btn">询问与邮箱</button>
+              <button type="button" id="group-report" class="btn btn-secondary btn-sm">下载清单</button>
+              <button type="button" id="group-export" class="btn btn-secondary btn-sm">导出交接包</button>
+            </div>
+          </div>
+          <p id="group-goal"></p>
+          <div id="group-summary" class="group-tools">
+            <strong id="group-people"></strong>
+            <span id="group-progress"></span>
+            <progress id="group-meter" aria-label="接手进度"></progress>
+          </div>
+          <details id="group-message" hidden><summary>交接留言</summary><p id="group-note"></p></details>
+          <div id="group-absent" hidden>
+            <span id="group-warning"></span>
+            <button type="button" class="link-btn" id="group-relink">补入原文</button>
+            <input type="file" id="group-original" accept=".pdf,application/pdf" hidden>
+          </div>
+          <div class="group-tabs" role="group" aria-label="课题视图">
+            <button type="button" id="group-tab-reading" aria-pressed="true">阅读清单 <span></span></button>
+            <button type="button" id="group-tab-handover" aria-pressed="false">接手单 <span></span></button>
+            <button type="button" id="group-tab-history" aria-pressed="false">研究历程 <span></span></button>
+            <button type="button" id="group-tab-experience" aria-pressed="false">经验与失败 <span></span></button>
+          </div>
+          <div id="group-reading-view">
+            <div class="group-space group-list-head">
+              <div class="group-tools">
+                <input id="group-search" type="search" class="input" placeholder="文献、交接人、笔记" aria-label="搜索阅读条目">
+                <select id="group-filter" class="select" aria-label="阅读状态">
+                  <option value="all">全部</option>
+                  <option value="pending">待接手</option>
+                  <option value="checked">已接手</option>
+                  <option value="missing">缺原文</option>
+                  <option value="todo">有待办</option>
+                </select>
+                <button type="button" id="group-add" class="btn btn-primary btn-sm">＋ 添加文献</button>
+              </div>
+            </div>
+            <div id="group-rows"></div>
+          </div>
+          <div id="group-handover-view" hidden>
+            <div class="group-space group-list-head">
+              <div class="group-tools">
+                <select id="handover-person" class="select" aria-label="按接手人查看"></select>
+                <span id="handover-progress" role="status"></span>
+              </div>
+              <div class="group-tools">
+                <button type="button" id="handover-download" class="link-btn">下载接手单</button>
+                <button type="button" id="handover-new" class="btn btn-secondary btn-sm">交给下一届</button>
+              </div>
+            </div>
+            <button type="button" id="handover-decision" class="link-btn" hidden></button>
+            <div id="handover-results" hidden></div>
+            <p id="handover-hint"></p>
+            <div id="handover-tasks"></div>
+            <section id="handover-issues" aria-labelledby="handover-heading" hidden>
+              <h4 id="handover-heading"></h4>
+              <div id="handover-questions"></div>
+            </section>
+          </div>
+          <div id="group-records-view" hidden>
+            <div class="group-space group-list-head">
+              <div class="group-tools">
+                <input type="search" id="record-query" class="input" aria-label="搜索本课题的研究记录" placeholder="搜索记录" maxlength="100">
+                <select class="select" id="record-filter" aria-label="记录类型"></select>
+                <button type="button" id="record-open" class="link-btn" aria-pressed="false">待跟进</button>
+              </div>
+              <div class="group-tools">
+                <button type="button" id="record-order" class="link-btn" title="切换时间顺序">最新在前 ↓</button>
+                <button type="button" id="record-new" class="btn btn-primary btn-sm">＋ 记录</button>
+              </div>
+            </div>
+            <div id="group-records"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="group-action" aria-labelledby="group-action-title">
+    <div class="group-space">
+      <h3 id="group-action-title"></h3>
+      <button type="button" id="group-cancel" class="icon-btn" aria-label="取消">×</button>
+    </div>
+    <form id="group-project-form" autocomplete="off" hidden>
+      <label>课题名称<input name="name" class="input" maxlength="96" placeholder="例如 光电器件稳定性" required></label>
+      <label>研究问题<textarea name="goal" class="input" rows="2" maxlength="600" placeholder="希望下一届解决什么问题？"></textarea></label>
+      <div class="form-row-2">
+        <label>交接人<input name="lead" class="input" maxlength="64"></label>
+        <label>接手人<input name="successor" class="input" maxlength="64"></label>
+      </div>
+      <label>交接留言<textarea name="note" class="input" rows="3" maxlength="1600" placeholder="当前进展、尚未解决的分歧或资料去向"></textarea></label>
+      <div class="group-space">
+        <button type="button" id="group-archive" class="link-btn" hidden>归档课题</button>
+        <button type="submit" class="btn btn-primary" id="group-project-save">保存课题</button>
+      </div>
+    </form>
+
+    <form id="handover-form" autocomplete="off" hidden>
+      <p id="handover-summary"></p>
+      <label>新课题名称<input name="name" class="input" maxlength="96" required></label>
+      <div class="group-fields">
+        <label>本届交接人<input name="lead" class="input" maxlength="64" required></label>
+        <label>新一届牵头人<input name="successor" class="input" maxlength="64" required></label>
+      </div>
+      <label>首次组会要交付什么<textarea name="action" rows="2" class="input" maxlength="600" placeholder="例如，提交复算表并列出缺少的原始记录"></textarea></label>
+      <div id="handover-plan"></div>
+      <div class="group-space">
+        <p class="group-foot">新建独立课题，上届原档保留。</p>
+        <button type="submit" class="btn btn-primary" id="handover-create">创建接手单</button>
+      </div>
+    </form>
+
+    <form id="group-entry-form" autocomplete="off" hidden>
+      <label id="entry-destination-label" hidden>加入课题<select id="entry-destination" class="select"></select></label>
+      <label>文献<select id="entry-paper" class="select" required></select></label>
+      <div class="group-fields">
+        <label>用途<select id="entry-kind" class="select">
+          <option value="intro">入门</option><option value="method">方法</option>
+          <option value="evidence">证据</option><option value="debate">争议</option>
+        </select></label>
+        <label>原文页码<input id="entry-page" class="input" type="number" step="1" min="1" required></label>
+      </div>
+      <label id="entry-pick-label">原文依据<select id="entry-pick" class="select"></select></label>
+      <div id="entry-comment" hidden>
+        <button type="button" class="link-btn" id="entry-use-note">把这一步的科研批注带入注意事项</button>
+      </div>
+      <label><span id="entry-source-label">摘录（可留空，仅定位页码）</span>
+        <textarea id="entry-excerpt" class="input" rows="3" maxlength="1800" placeholder="从上方选择，或粘贴该页的连续原文"></textarea>
+      </label>
+      <label>为什么读<input id="entry-why" class="input" maxlength="600" required placeholder="这篇解决什么问题？"></label>
+      <label>注意事项<textarea id="entry-caution" class="input" rows="2" maxlength="600" placeholder="未复现的结果、方法差异或需要核对的说法"></textarea></label>
+      <label>下一步<input id="entry-next" class="input" maxlength="600" placeholder="下一位成员可以直接接手的任务"></label>
+      <div class="form-row-2">
+        <label>交接人<input id="entry-owner" class="input" maxlength="64"></label>
+        <label>接手人<input id="entry-successor" class="input" maxlength="64"></label>
+      </div>
+      <div class="group-space">
+        <button type="button" id="entry-remove" class="link-btn" hidden>移出课题</button>
+        <button type="submit" class="btn btn-primary" id="entry-save">保存条目</button>
+      </div>
+    </form>
+
+    <form id="record-form" autocomplete="off" hidden>
+      <div class="group-fields">
+        <label>类型<select id="record-kind" class="select"></select></label>
+        <label>日期<input id="record-date" type="date" class="input" min="0001-01-01" max="9999-12-31" required></label>
+      </div>
+      <label>标题<input id="record-title" class="input" maxlength="120" required></label>
+      <label>观察与结果<textarea id="record-observation" class="input" rows="3" maxlength="1000" placeholder="写结果，或从表格粘贴带表头的数据（最多 1000 字）" required></textarea></label>
+      <label>可能原因<textarea id="record-cause" class="input" rows="2" maxlength="600" placeholder="可选，保留尚未证实的判断"></textarea></label>
+      <label>处理与下一步<textarea id="record-action" class="input" rows="2" maxlength="600"></textarea></label>
+      <div class="group-fields">
+        <label>记录人<input id="record-author" class="input" maxlength="64"></label>
+        <label class="group-check" id="record-pending-label"><input type="checkbox" id="record-pending"> 待跟进</label>
+      </div>
+      <details id="record-links">
+        <summary id="record-link-label">关联依据</summary>
+        <div id="record-evidence"></div>
+      </details>
+      <div class="group-space">
+        <button type="button" id="record-remove" class="link-btn">删除记录</button>
+        <button type="submit" id="record-save" class="btn btn-primary">保存记录</button>
+      </div>
+    </form>
+
+    <form id="record-follow-form" autocomplete="off" hidden>
+      <strong id="follow-title"></strong>
+      <div class="group-fields">
+        <label>跟进日期<input id="follow-date" type="date" class="input" max="9999-12-31" required></label>
+        <label>跟进人<input id="follow-author" class="input" maxlength="64"></label>
+      </div>
+      <label>复查结果<textarea id="follow-note" class="input" rows="3" maxlength="600" required></textarea></label>
+      <div class="group-space">
+        <select id="follow-status" class="select" aria-label="跟进状态" required>
+          <option value="">选择状态</option><option value="open">待跟进</option><option value="resolved">已解决</option>
+        </select>
+        <button type="submit" id="follow-save" class="btn btn-primary">追加跟进</button>
+      </div>
+    </form>
+
+    <form id="group-preview" hidden>
+      <p id="group-preview-title"></p>
+      <p id="group-preview-info"></p>
+      <ul id="group-preview-list"></ul>
+      <p id="group-preview-mode"></p>
+      <details id="handover-changes" hidden>
+        <summary>与本机同一课题的差异</summary>
+        <ul id="handover-diff"></ul>
+      </details>
+      <p class="group-foot">仅导入可信来源的交接包。</p>
+      <div class="group-space">
+        <label class="group-check"><input type="checkbox" id="handover-after"> 导入后看接手单</label>
+        <button id="group-confirm" class="btn btn-primary" type="submit">确认导入</button>
+      </div>
+    </form>
+
+    <form id="group-delivery" hidden>
+      <strong id="group-export-title"></strong>
+      <p>含课题成员、阅读清单、摘录及全部研究记录。</p>
+      <p class="group-foot">未加密 · 上限 512 MiB。请核对分享范围。</p>
+      <label class="group-check"><input id="group-attach" type="checkbox"> 附上本机已有的 PDF 原文</label>
+      <label class="group-check" id="group-rights-label" hidden><input id="group-rights" type="checkbox"> 我有权向接收人分享这些 PDF</label>
+      <button class="btn btn-primary" id="group-download" type="submit">下载 ZIP</button>
+    </form>
+    <form id="ask-compose" hidden autocomplete="off">
+      <label id="ask-paper-row">关联原页<select class="select" id="ask-paper"></select></label>
+      <div id="ask-source"></div>
+      <label id="ask-address-book">留存邮箱<select id="ask-contact" class="select"></select></label>
+      <div id="ask-manual" class="group-fields">
+        <label>收件人<input class="input" id="ask-person" maxlength="64" required></label>
+        <label>收件邮箱<input class="input" type="email" id="ask-recipient" maxlength="254" required></label>
+      </div>
+      <label>主题<input id="ask-subject" class="input" maxlength="110" required></label>
+      <label>具体问题<textarea id="ask-question" class="input" rows="3" maxlength="600" required placeholder="想确认哪一步？你试过哪些方法？"></textarea></label>
+      <div class="group-tools ask-starters">
+        <button type="button" id="ask-how" class="link-btn">问操作</button>
+        <button type="button" id="ask-diff" class="link-btn">问差异</button>
+        <button type="button" id="ask-raw" class="link-btn">找原始记录</button>
+      </div>
+      <div class="group-space">
+        <button type="button" class="link-btn" id="ask-configure">配置发件邮箱</button>
+        <button class="btn btn-primary" type="submit" id="ask-preview">预览邮件</button>
+      </div>
+    </form>
+    <form id="ask-settings" hidden autocomplete="off">
+      <div class="group-fields">
+        <label>署名<input id="ask-name" class="input" maxlength="64" required></label>
+        <label>发件邮箱<input id="ask-sender" class="input" type="email" maxlength="254" required></label>
+      </div>
+      <div class="group-fields">
+        <label>SMTP 服务器<input class="input" id="ask-host" maxlength="253" placeholder="学校或服务商的发信域名" required></label>
+        <label>加密方式<select id="ask-port" class="select">
+          <option value="465">SSL/TLS · 465</option>
+          <option value="587">STARTTLS · 587</option>
+        </select></label>
+      </div>
+      <p class="group-foot">按完整邮箱登录。设置仅本页有效，发送时再填授权码。</p>
+      <div class="group-space">
+        <button class="link-btn" type="button" id="ask-settings-back">返回</button>
+        <button class="link-btn" type="button" id="ask-clear">清除设置</button>
+        <button class="btn btn-primary" type="submit" id="ask-config-save">使用此邮箱</button>
+      </div>
+    </form>
+    <form id="ask-check" hidden autocomplete="off">
+      <dl id="ask-envelope"></dl>
+      <div id="ask-body" tabindex="0" aria-label="邮件正文"></div>
+      <label>本次 SMTP 授权码<input type="password" id="ask-code" class="input" maxlength="512" autocomplete="new-password" required></label>
+      <p class="group-foot" id="ask-warning"></p>
+      <div class="group-space">
+        <button class="link-btn" type="button" id="ask-back">返回修改</button>
+        <button class="btn btn-primary" type="submit" id="ask-send">确认发送</button>
+      </div>
+    </form>
+    <form id="ask-mail" hidden autocomplete="off">
+      <div class="group-space">
+        <button type="button" class="btn btn-secondary btn-sm" id="ask-people">留存邮箱</button>
+        <button type="button" class="link-btn" id="ask-from">发件设置</button>
+      </div>
+      <div id="ask-threads"></div>
+      <p class="group-foot">联系邮箱和原信仅存本机。手动确认的摘录才会进入交接记录。</p>
+    </form>
+    <form id="ask-directory" hidden autocomplete="off">
+      <div id="ask-contacts"></div>
+      <div class="group-fields">
+        <label>姓名<input id="ask-new-name" class="input" list="ask-names" maxlength="64" required></label>
+        <datalist id="ask-names"></datalist>
+        <label>邮箱<input id="ask-new-address" type="email" maxlength="254" class="input" required></label>
+      </div>
+      <p class="group-foot" id="ask-card-hint">经本人同意后留存。换电脑时请单独交接名片。</p>
+      <div class="group-space">
+        <button type="button" class="link-btn" id="ask-directory-back">返回</button>
+        <button type="button" class="link-btn" id="ask-import-card">导入名片</button>
+        <input type="file" id="ask-card-file" accept=".vcf,text/vcard" hidden>
+        <button class="btn btn-primary" type="submit" id="ask-contact-save">保存到本课题</button>
+      </div>
+    </form>
+    <form id="ask-answer" hidden autocomplete="off">
+      <div id="ask-state" role="status"></div>
+      <strong id="ask-topic"></strong>
+      <details id="ask-letter"><summary>查看邮件</summary><div id="ask-letter-body"></div></details>
+      <div id="ask-pending">
+        <div class="group-tools">
+          <button type="button" id="ask-import" class="btn btn-secondary btn-sm">导入回信 .eml</button>
+          <input type="file" id="ask-file" accept=".eml,message/rfc822" hidden>
+          <span class="group-foot">或直接写下摘录</span>
+        </div>
+        <div id="ask-imported" hidden>
+          <p>发件地址和回复编号相符，请自行核对身份。</p>
+          <div id="ask-original-reply" tabindex="0"></div>
+          <button type="button" id="ask-extract" class="link-btn">采用划选内容</button>
+        </div>
+        <label>答复摘录<textarea id="ask-note" rows="3" maxlength="600" required class="input" placeholder="仅保留可交接的答复，去掉签名和私人信息"></textarea></label>
+        <details id="ask-shared">
+          <summary>核对交接内容</summary>
+          <p id="ask-review-info"></p>
+          <label>提问依据<textarea id="ask-observation" class="input" rows="3" maxlength="1000" required></textarea></label>
+        </details>
+        <div class="group-space">
+          <label>问题状态<select id="ask-judgement" class="select">
+            <option value="open">仍需核实</option>
+            <option value="resolved">已核实此问题</option>
+          </select></label>
+          <button class="btn btn-primary" type="submit" id="ask-save">确认归档</button>
+        </div>
+      </div>
+      <button class="link-btn" type="button" id="ask-goto" hidden>查看研究记录</button>
+      <button class="link-btn" type="button" id="ask-correct" hidden>修改后重新预览</button>
+      <div class="group-space">
+        <button type="button" class="link-btn" id="ask-history">全部询问</button>
+        <button type="button" class="link-btn" id="ask-delete">删除本机信件</button>
+      </div>
+    </form>
+    <div id="group-action-status" role="status" aria-live="polite"></div>
+  </dialog>
+
+
+  <dialog id="ai-settings-page" class="workspace-page" aria-labelledby="ai-settings-title">
+    <header class="workspace-head">
+      <button type="button" id="ai-settings-back" class="link-btn">← 返回工作台</button>
+      <span>研迹 · Paper2Lab</span>
+    </header>
+    <div class="settings-content">
+      <h2 id="ai-settings-title">AI 配置</h2>
+      <p>仅当前标签页有效，刷新或关闭后清除。</p>
+      <div id="ai-settings-status" role="status"></div>
+      <button type="button" id="ai-settings-retry" class="btn btn-secondary" hidden>重新加载</button>
+      <form id="ai-settings-form" novalidate autocomplete="off" hidden>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ai-provider">服务商</label>
+              <select id="ai-provider" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="ai-model">模型</label>
+              <input type="text" id="ai-model" aria-describedby="ai-model-error" class="input mono-input" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称">
+              <div id="ai-model-error" class="form-error" role="alert" hidden></div>
+            </div>
+          </div>
+
+          <div id="ai-custom-url-field" class="field ai-custom-url-field" hidden>
+            <div class="label-row">
+              <label for="ai-base-url">接口地址 <span class="req">*</span></label>
+              <span class="micro-label">仅支持 HTTPS 域名</span>
+            </div>
+            <input type="url" id="ai-base-url" list="ai-gateways" class="input mono-input" maxlength="512" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://api.example.com/v1" aria-describedby="ai-base-url-hint ai-base-url-error">
+            <datalist id="ai-gateways"></datalist>
+            <div id="ai-base-url-hint" class="ai-field-hint" hidden></div>
+            <div id="ai-base-url-error" class="form-error" role="alert" hidden></div>
+          </div>
+
+          <div class="field">
+            <div class="label-row">
+              <label for="ai-key">API 密钥 <span class="req">*</span></label>
+              <span class="micro-label">仅此标签页</span>
+            </div>
+            <input type="password" id="ai-key" class="input mono-input" maxlength="2048" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="粘贴当前服务商 API 密钥">
+          </div>
+
+        <div class="settings-destination">接收方 <code id="ai-settings-host"></code></div>
+        <div id="ai-settings-error" class="form-error" role="alert" hidden></div>
+        <div class="settings-actions">
+          <button type="button" id="ai-settings-clear" class="link-btn" hidden>清除配置</button>
+          <button type="submit" id="ai-settings-save" class="btn btn-primary">应用配置</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-dialog-title">
+    <div class="ai-dialog-shell">
+      <header class="ai-dialog-header">
+        <div class="ai-dialog-title-wrap">
+          <h3 id="ai-dialog-title" class="ai-dialog-title">AI 解析</h3>
+          <span id="ai-dialog-paper" class="ai-dialog-paper"></span>
+        </div>
+        <button type="button" id="ai-close" class="icon-btn" aria-label="关闭">×</button>
+      </header>
+
+      <div class="ai-dialog-body">
+        <div id="ai-config-state" class="ai-config-state" role="status" aria-live="polite" hidden>
+          <span id="ai-config-state-text">正在加载 AI 服务配置…</span>
+          <button type="button" id="ai-reload-config" class="btn btn-secondary btn-xs" hidden>重新加载</button>
+        </div>
+
+        <form id="ai-parse-form" class="ai-parse-form" novalidate autocomplete="off" hidden>
+          <div class="ai-connection">
+            <strong id="ai-connection-name"></strong>
+            <button type="button" id="ai-configure" class="btn btn-secondary btn-sm">AI 配置</button>
+          </div>
+          <div id="ai-target-strip" class="ai-target-strip" aria-live="polite">
+            <span class="ai-target-host-wrap">
+              <span>发送至</span>
+              <code id="ai-target-host" class="ai-host-code"></code>
+            </span>
+            <span id="ai-scope-summary" class="mono-pill ai-scope-pill"></span>
+          </div>
+
+          <div class="field">
+            <div class="label-row">
+              <label for="ai-start-page">页码范围</label>
+              <div class="ai-range-presets">
+                <button type="button" id="ai-range-current" class="btn btn-secondary btn-xs">当前页</button>
+                <button type="button" id="ai-range-all" class="btn btn-secondary btn-xs">全文</button>
+              </div>
+            </div>
+            <div class="ai-range-row">
+              <div class="ai-range-inputs">
+                <span class="ai-range-text">第</span>
+                <input type="number" id="ai-start-page" class="input ai-page-input" min="1" step="1" inputmode="numeric" aria-label="起始页">
+                <span class="ai-range-text">至</span>
+                <input type="number" id="ai-end-page" class="input ai-page-input" min="1" step="1" inputmode="numeric" aria-label="结束页">
+                <span class="ai-range-text">页</span>
+              </div>
+            </div>
+            <div id="ai-range-error" class="form-error" role="alert" hidden></div>
+          </div>
+
+          <details id="ai-text-preview-details" class="ai-text-preview">
+            <summary id="ai-text-preview-summary">预览选中页原文</summary>
+            <div id="ai-text-preview-body" class="ai-text-preview-body"></div>
+          </details>
+
+          <div id="ai-purpose"></div>
+          <div id="ai-guide"></div>
+
+          <label id="ai-trust-host-wrap" class="ai-trust-box" for="ai-trust-host" hidden>
+            <input type="checkbox" id="ai-trust-host" class="ai-trust-checkbox">
+            <span class="ai-trust-text">
+              <span>同意将密钥、所选文字和整理后的要求发送至</span>
+              <code id="ai-trust-host-name" class="ai-trust-host-code"></code>
+            </span>
+          </label>
+
+          <p class="ai-consent-note">仅发送可分享的内容，服务商可能收费。</p>
+
+          <div id="ai-parse-error" class="form-error" role="alert" hidden></div>
+        </form>
+
+        <section id="ai-results-section" class="ai-results-section" aria-label="解析结果预览" hidden>
+          <div class="ai-results-head">
+            <span id="ai-results-summary" class="ai-results-summary"></span>
+            <button type="button" id="ai-download-usage" class="link-btn">导出使用记录</button>
+            <div id="ai-select-actions" class="mini-actions" hidden>
+              <button type="button" id="ai-select-all-new" class="link-btn">全选新增</button>
+              <button type="button" id="ai-clear-all-new" class="link-btn">清空勾选</button>
+            </div>
+          </div>
+
+          <div id="ai-results-notices" class="ai-results-notices" hidden></div>
+          <div id="ai-output" hidden></div>
+          <div id="ai-results-list" class="ai-results-list" aria-live="polite"></div>
+          <div id="ai-save-error" class="form-error" role="alert" hidden></div>
+        </section>
+      </div>
+
+      <footer class="ai-dialog-footer">
+        <div id="ai-parse-status" class="ai-parse-status" role="status" aria-live="polite" hidden>
+          <span class="ai-spinner" aria-hidden="true"></span>
+          <span id="ai-parse-status-text"></span>
+        </div>
+        <span id="ai-footer-summary" class="ai-footer-summary"></span>
+        <div class="ai-footer-actions">
+          <button type="button" id="ai-cancel-btn" class="btn btn-ghost btn-sm">关闭</button>
+          <button type="button" id="ai-abort" class="btn btn-secondary btn-sm" hidden>中止等待</button>
+          <button type="button" id="ai-submit" class="btn btn-primary btn-sm" disabled>发送所选页并解析</button>
+          <button type="button" id="ai-save-btn" class="btn btn-primary btn-sm" hidden disabled>加入待核验</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <div id="ai-minimized-bar" class="ai-minimized-bar" role="region" aria-label="返回 AI 解析结果" hidden></div>
+
+  <!-- Online Literature Search Dialog -->
+  <dialog id="online-dialog" class="online-dialog" aria-labelledby="online-dialog-title">
+    <div class="online-dialog-shell">
+      <header class="online-dialog-header">
+        <h3 id="online-dialog-title" class="online-dialog-title">联网找论文</h3>
+        <button type="button" id="btn-online-close" class="icon-btn" aria-label="关闭联网检索">×</button>
+      </header>
+
+      <div class="online-dialog-body">
+        <form id="online-search-form" class="online-search-form" novalidate>
+          <label class="sr-only" for="online-source">检索来源</label>
+          <select id="online-source" class="select online-source-select" aria-label="检索来源">
+            <option value="all" selected>综合</option>
+            <option value="zh">中文开放</option>
+            <option value="openalex">OpenAlex</option>
+            <option value="doaj">DOAJ</option>
+            <option value="arxiv">arXiv</option>
+            <option value="pmc">PMC</option>
+            <option value="crossref">Crossref</option>
+          </select>
+          <label class="sr-only" for="online-query">搜索词</label>
+          <input
+            type="search"
+            id="online-query"
+            class="input"
+            maxlength="240"
+            autocomplete="off" spellcheck="false"
+            placeholder="标题、关键词、DOI 或 PMC 编号"
+          >
+          <button type="submit" id="btn-online-submit" class="btn btn-primary btn-sm">搜索</button>
+        </form>
+
+        <p class="online-privacy-note">
+          <span id="online-scope">综合检索会查询 PMC 和 Crossref，中文或 DOI 加查 OpenAlex。</span>不上传本地论文。
+        </p>
+
+        <div id="online-status" class="online-status" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="online-results" class="online-results" aria-label="检索结果"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <script defer src="./api.js"></script>
+  <script defer src="./series-form.js"></script>
+  <script defer src="./photo-camera.js"></script>
+  <script defer src="./photo.js"></script>
+  <script defer src="./curves.js"></script>
+  <script defer src="./plot.js"></script>
+  <script defer src="./ai-guide.js"></script>
+  <script defer src="./ai-reading.js"></script>
+  <script defer src="./ai-clues.js"></script>
+  <script defer src="./ai-purpose.js"></script>
+  <script defer src="./ai-output.js"></script>
+  <script defer src="./ai.js"></script>
+  <script defer src="./library.js"></script>
+  <script defer src="./review-report.js"></script>
+  <script defer src="./review-model.js"></script>
+  <script defer src="./reader.js"></script>
+  <script defer src="./method-table.js"></script>
+  <script defer src="./methods.js"></script>
+  <script defer src="./group-list.js"></script>
+  <script defer src="./group-timeline.js"></script>
+  <script defer src="./group-tasks.js"></script>
+  <script defer src="./group-handover.js"></script>
+  <script defer src="./group-records.js"></script>
+  <script defer src="./inquiry-contacts.js"></script>
+  <script defer src="./inquiry.js"></script>
+  <script defer src="./groups.js"></script>
+  <script defer src="./app.js"></script>
+</body>
+</html>
