@@ -40,6 +40,8 @@
       svg.appendChild(svgEl("rect", { x: 2.3, y: 3.2, width: 2.9, height: 10.2, rx: 0.4, stroke: "currentColor", "stroke-width": 1.25 }));
       svg.appendChild(svgEl("rect", { x: 6.3, y: 2.0, width: 3.0, height: 11.4, rx: 0.4, stroke: "currentColor", "stroke-width": 1.25 }));
       svg.appendChild(svgEl("polygon", { points: "10.6,4.2 13.3,3.7 14.3,13.4 11.6,13.4", stroke: "currentColor", "stroke-width": 1.2, "stroke-linejoin": "round" }));
+    } else if (kind === "folder") {
+      svg.appendChild(svgEl("path", { d: "M1.5 4V2.7h5L8 4.4h6.5v8.4h-13V4z", stroke: "currentColor", "stroke-width": 1.25, "stroke-linejoin": "round" }));
     } else if (kind === "real") {
       svg.appendChild(svgEl("path", { d: "M3.2 2h6.4L13 5.4V14H3.2V2z", stroke: "currentColor", "stroke-width": 1.25, "stroke-linejoin": "round" }));
       svg.appendChild(svgEl("path", { d: "M9.6 2v3.4H13", stroke: "currentColor", "stroke-width": 1.2, "stroke-linejoin": "round" }));
@@ -133,7 +135,8 @@
     }
 
     var authorsText = authors.join(", ");
-    var searchHaystack = (title + " " + authorsText + " " + yearDisplay + " " + id).toLowerCase();
+    var searchHaystack = [title, authorsText, yearDisplay, id, raw.kind, raw.journal, raw.doi, raw.tags]
+      .join(" ").toLowerCase();
 
     return {
       paper_id: id,
@@ -145,6 +148,9 @@
       page_count: pageNum,
       pageDisplay: pageDisplay,
       is_demo: Boolean(raw.is_demo),
+      manual: id.startsWith("ITEM-"),
+      kind: raw.kind,
+      folders: raw.folders || [],
       order: index,
       haystack: searchHaystack
     };
@@ -175,12 +181,17 @@
     }
 
     var safeActions = actions || {};
+    const desk = window.Bibliography;
+    let index = {folders: [], entries: []};
+    let updateSeq = 0;
     function invokeOpen(paperId, separate) {
+      if (getPaperById(paperId)?.manual) return itemAction("edit", paperId);
       if (paperId && typeof safeActions.open === "function") {
         safeActions.open(paperId, Boolean(separate));
       }
     }
     function invokeAction(name) {
+      if (name === "importPdf" && (selectedFolder() || safeActions.back)) return importBtn.click();
       if (typeof safeActions[name] === "function") {
         safeActions[name]();
       }
@@ -192,11 +203,11 @@
     }
     root.classList.remove("is-detail-open");
 
-    // Component state (no storage, no network)
+    // Sidebar filters and the selection belong to this window.
     var state = {
       allPapers: [],
       visiblePapers: [],
-      filter: "all", // "all" | "real" | "demo"
+      filter: "all",
       query: "",
       sortKey: null, // null | "title" | "authors" | "year" | "page_count"
       sortDir: "asc", // "asc" | "desc"
@@ -222,7 +233,8 @@
 
     var navDefs = [
       { key: "all", label: "全部文献", icon: "library" },
-      { key: "real", label: "已导入", icon: "real" },
+      { key: "real", label: "有 PDF", icon: "pdf" },
+      { key: "manual", label: "无附件", icon: "real" },
       { key: "demo", label: "教学示例", icon: "demo" }
     ];
     var navButtons = Object.create(null);
@@ -264,7 +276,18 @@
       groupEntries.appendChild(eBtn);
     }
 
+    if (safeActions.back) {
+      const back = el("button", "pc-btn pc-btn-secondary", "← 返回阅读");
+      back.type = "button";
+      back.id = "pc-return";
+      back.addEventListener("click", safeActions.back);
+      nav.appendChild(back);
+    }
     nav.appendChild(groupCollections);
+    const folderGroup = el("div", "pc-nav-group pc-folders");
+    folderGroup.setAttribute("role", "group");
+    folderGroup.setAttribute("aria-label", "文献分类");
+    nav.appendChild(folderGroup);
     nav.appendChild(el("div", "pc-nav-divider"));
     nav.appendChild(groupEntries);
 
@@ -286,7 +309,7 @@
     searchWrap.appendChild(createIcon("search", "pc-search-icon"));
     var searchInput = el("input", "pc-search-input");
     searchInput.type = "search";
-    searchInput.placeholder = "筛选标题、作者、年份…";
+    searchInput.placeholder = "题名、作者、标签、DOI…";
     searchInput.setAttribute("aria-label", "筛选当前文献列表");
     searchInput.autocomplete = "off";
     searchInput.spellcheck = false;
@@ -301,6 +324,12 @@
     detailToggleBtn.type = "button";
     detailToggleBtn.setAttribute("aria-expanded", "false");
 
+    const createBtn = el("button", "pc-btn pc-btn-primary", "＋ 新建");
+    createBtn.type = "button";
+    createBtn.id = "pc-new";
+    createBtn.setAttribute("aria-haspopup", "menu");
+    createBtn.setAttribute("aria-expanded", "false");
+    toolbarRight.appendChild(createBtn);
     toolbarRight.appendChild(searchWrap);
     toolbarRight.appendChild(detailToggleBtn);
 
@@ -415,6 +444,30 @@
 
     contextMenu.appendChild(ctxOpen);
     contextMenu.appendChild(ctxDetach);
+    const choices = {};
+    for (const [key, label, icon] of [
+      ["edit", "编辑条目", "real"], ["attach", "添加 PDF 附件", "import"],
+      ["manage", "管理分类", "folder"], ["folder", "新建分类", "folder"],
+      ["entry", "新建文献条目", "real"], ["note", "新建笔记", "demo"],
+      ["pdf", "新建 PDF", "pdf"], ["import", "从电脑导入 PDF", "import"]
+    ]) {
+      const choice = el("button", "pc-context-item");
+      choice.type = "button";
+      choice.setAttribute("role", "menuitem");
+      choice.dataset.ctxAction = key;
+      choice.append(createIcon(icon, "pc-nav-icon"), document.createTextNode(label));
+      choices[key] = choice;
+      contextMenu.appendChild(choice);
+    }
+    const importBtn = el("input");
+    importBtn.type = "file";
+    importBtn.accept = ".pdf,application/pdf";
+    importBtn.hidden = true;
+    importBtn.id = "pc-import";
+    const notice = el("div", "pc-notice");
+    notice.setAttribute("role", "alert");
+    notice.hidden = true;
+    root.append(importBtn, notice);
 
     root.appendChild(nav);
     root.appendChild(center);
@@ -448,8 +501,10 @@
 
       for (var k = 0; k < state.allPapers.length; k++) {
         var p = state.allPapers[k];
-        if (state.filter === "real" && p.is_demo) continue;
+        if (state.filter === "real" && (p.is_demo || p.manual)) continue;
+        if (state.filter === "manual" && !p.manual) continue;
         if (state.filter === "demo" && !p.is_demo) continue;
+        if (!navButtons[state.filter] && !p.folders.includes(state.filter)) continue;
 
         if (tokens) {
           var matched = true;
@@ -534,36 +589,48 @@
     // ------------------------------------------------------------------
     // Rendering
     // ------------------------------------------------------------------
+    function selectedFolder() {
+      return index.folders.find(f => f.folder_id === state.filter);
+    }
+
+    function renderFolders() {
+      const label = el("div", "pc-folder-heading");
+      const add = el("button", "pc-add-folder", "＋");
+      add.type = "button";
+      add.title = "新建分类";
+      add.setAttribute("aria-label", add.title);
+      add.addEventListener("click", () => itemAction("folder"));
+      label.append(el("h2", "pc-nav-label", "分类"), add);
+      folderGroup.replaceChildren(label);
+      const counts = new Map();
+      for (const p of state.allPapers) {
+        for (const id of p.folders) counts.set(id, (counts.get(id) || 0) + 1);
+      }
+      for (const f of index.folders) {
+        const button = el("button", "pc-nav-btn");
+        button.type = "button";
+        button.dataset.filter = f.folder_id;
+        button.title = f.name;
+        button.append(createIcon("folder", "pc-nav-icon"), el("span", "pc-nav-text", f.name),
+          el("span", "pc-nav-count", counts.get(f.folder_id) || 0));
+        folderGroup.append(button);
+      }
+    }
+
     function renderCountsAndHeader() {
-      var total = state.allPapers.length;
-      var realCount = 0;
-      var demoCount = 0;
-      for (var k = 0; k < total; k++) {
-        if (state.allPapers[k].is_demo) demoCount++;
-        else realCount++;
+      const counts = {all: state.allPapers.length, manual: 0, real: 0, demo: 0};
+      for (const p of state.allPapers) counts[p.manual ? "manual" : p.is_demo ? "demo" : "real"]++;
+      for (const key of Object.keys(counts)) navCounts[key].textContent = String(counts[key]);
+      for (const button of nav.querySelectorAll("button[data-filter]")) {
+        const active = button.dataset.filter === state.filter;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
+        if (active) {
+          viewTitleEl.textContent = button.querySelector(".pc-nav-text").textContent;
+          const n = button.querySelector(".pc-nav-count").textContent;
+          viewCountEl.textContent = (state.query.trim() ? state.visiblePapers.length + " / " : "") + n + " 条";
+        }
       }
-
-      navCounts.all.textContent = String(total);
-      navCounts.real.textContent = String(realCount);
-      navCounts.demo.textContent = String(demoCount);
-
-      viewTitleEl.textContent = navDefs.find(item => item.key === state.filter).label;
-
-      var baseCount = state.filter === "real" ? realCount : (state.filter === "demo" ? demoCount : total);
-      if (state.query.trim()) {
-        viewCountEl.textContent = state.visiblePapers.length + " / " + baseCount + " 篇";
-      } else {
-        viewCountEl.textContent = state.visiblePapers.length + " 篇";
-      }
-
-      var keys = ["all", "real", "demo"];
-      for (var m = 0; m < keys.length; m++) {
-        var fKey = keys[m];
-        var isAct = state.filter === fKey;
-        navButtons[fKey].classList.toggle("is-active", isAct);
-        navButtons[fKey].setAttribute("aria-pressed", isAct ? "true" : "false");
-      }
-
       clearSearchBtn.hidden = !state.query;
     }
 
@@ -614,12 +681,14 @@
         var tdTitle = el("td", "pc-td-title");
         tdTitle.title = p.title;
         var titleInner = el("div", "pc-cell-title-inner");
-        titleInner.appendChild(createIcon("pdf", "pc-pdf-icon"));
+        titleInner.appendChild(createIcon(p.manual ? "real" : "pdf", "pc-pdf-icon"));
 
         var titleStack = el("div", "pc-title-stack");
         var titleLine = el("div", "pc-title-line");
         titleLine.appendChild(el("span", "pc-title-text", p.title));
-        if (p.is_demo) {
+        if (p.manual) {
+          titleLine.appendChild(el("span", "pc-entry-tag", p.kind === "研究笔记" ? "笔记" : "题录"));
+        } else if (p.is_demo) {
           titleLine.appendChild(el("span", "pc-demo-tag", "示例"));
         }
         titleStack.appendChild(titleLine);
@@ -675,6 +744,9 @@
         actionsRow.appendChild(btnImport);
         actionsRow.appendChild(btnOnline);
         emptyState.appendChild(actionsRow);
+      } else if (selectedFolder() && !state.query) {
+        emptyState.appendChild(el("h3", "pc-empty-title", "分类为空"));
+        emptyState.appendChild(el("p", "pc-empty-desc", "在此右键新建，或编辑已有条目加入本分类。"));
       } else {
         emptyState.appendChild(el("h3", "pc-empty-title", "未找到匹配文献"));
         emptyState.appendChild(el("p", "pc-empty-desc", "调整关键词或切换左侧分类筛选。"));
@@ -723,28 +795,11 @@
       detachBtn.setAttribute("data-detail-action", "detach");
       actionBar.appendChild(openBtn);
       actionBar.appendChild(detachBtn);
-      detailBody.appendChild(actionBar);
+      compactOpenBtn.textContent = paper.manual ? "编辑" : "打开";
+      compactDetachBtn.hidden = paper.manual;
+      if (!paper.manual) detailBody.appendChild(actionBar);
 
-      var dl = el("dl", "pc-meta-list");
-
-      dl.appendChild(el("dt", "", "作者"));
-      var ddAuthors = el("dd");
-      if (paper.authors.length > 0) {
-        for (var i = 0; i < paper.authors.length; i++) {
-          ddAuthors.appendChild(el("div", "pc-author-item", paper.authors[i]));
-        }
-      } else {
-        ddAuthors.textContent = "—";
-      }
-      dl.appendChild(ddAuthors);
-
-      dl.appendChild(el("dt", "", "年份"));
-      dl.appendChild(el("dd", "pc-mono", paper.yearDisplay || "—"));
-
-      dl.appendChild(el("dt", "", "页数"));
-      dl.appendChild(el("dd", "pc-mono", paper.pageDisplay ? (paper.pageDisplay + " 页") : "—"));
-
-      detailBody.appendChild(dl);
+      desk.inspect(detailBody, paper.paper_id, afterChange);
     }
 
     function scrollSelectedIntoView() {
@@ -819,17 +874,24 @@
     function closeContextMenu(restoreFocus) {
       if (contextMenu.hidden) return;
       contextMenu.hidden = true;
+      createBtn.setAttribute("aria-expanded", "false");
       var returnId = state.contextPaperId;
       state.contextPaperId = null;
       if (restoreFocus && returnId && rowElementsById[returnId]) {
         rowElementsById[returnId].focus();
-      }
+      } else if (restoreFocus) createBtn.focus();
     }
 
     function openContextMenu(paperId, clientX, clientY) {
-      if (!paperId) return;
+      const item = getPaperById(paperId);
+      ctxOpen.hidden = ctxDetach.hidden = !item || item.manual;
+      choices.edit.hidden = !item;
+      choices.attach.hidden = !item?.manual;
+      choices.manage.hidden = !selectedFolder() || Boolean(item);
+      choices.folder.classList.toggle("pc-menu-section", Boolean(item) || !choices.manage.hidden);
       state.contextPaperId = paperId;
       contextMenu.hidden = false;
+      createBtn.setAttribute("aria-expanded", "true");
 
       var rootRect = root.getBoundingClientRect();
       var menuW = contextMenu.offsetWidth || 152;
@@ -843,8 +905,52 @@
 
       contextMenu.style.left = Math.max(6, Math.min(relX, maxX)) + "px";
       contextMenu.style.top = Math.max(6, Math.min(relY, maxY)) + "px";
-      ctxOpen.focus();
+      contextMenu.querySelector("button:not([hidden])").focus({preventScroll: true});
     }
+
+    function itemAction(action, id) {
+      if (action === "import") return importBtn.click();
+      const item = action === "edit" || action === "attach" ? id : null;
+      return desk.action(action, item, index, state.filter, afterChange).catch(warn);
+    }
+
+    function warn(error) {
+      notice.replaceChildren(document.createTextNode(error.message || "无法更新文库。"));
+      const dismiss = el("button", "link-btn", "关闭");
+      dismiss.type = "button";
+      dismiss.addEventListener("click", () => { notice.hidden = true; });
+      notice.append(dismiss);
+      notice.hidden = false;
+    }
+
+    async function importFile(file) {
+      if (!file) return;
+      try {
+        const result = await desk.file(file, selectedFolder()?.folder_id);
+        await afterChange(result);
+      } catch (error) {
+        warn(error);
+      }
+    }
+
+    importBtn.addEventListener("change", () => {
+      importFile(importBtn.files[0]);
+      importBtn.value = "";
+    });
+    createBtn.addEventListener("click", () => {
+      const anchor = createBtn.getBoundingClientRect();
+      openContextMenu(null, anchor.left, anchor.bottom + 4);
+    });
+
+    function onContext(ev) {
+      if (ev.defaultPrevented || ev.target.closest("input,textarea,select,a,.pc-context-menu")) return;
+      if (ev.target.closest(".pc-detail") && window.getSelection()?.toString()) return;
+      ev.preventDefault();
+      const folder = ev.target.closest(".pc-folders [data-filter]");
+      if (folder) folder.click();
+      openContextMenu(ev.target.closest(".pc-detail") ? state.selectedId : null, ev.clientX, ev.clientY);
+    }
+    root.addEventListener("contextmenu", onContext);
 
     // ------------------------------------------------------------------
     // Scoped Event Handlers (ALL listeners attached strictly inside root)
@@ -1045,6 +1151,7 @@
       closeContextMenu(false);
       if (act === "open") invokeOpen(id, false);
       else if (act === "detach") invokeOpen(id, true);
+      else itemAction(act, id);
     });
 
     contextMenu.addEventListener("keydown", function (ev) {
@@ -1053,8 +1160,9 @@
         closeContextMenu(true);
       } else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
         ev.preventDefault();
-        if (document.activeElement === ctxOpen) ctxDetach.focus();
-        else ctxOpen.focus();
+        const buttons = [...contextMenu.querySelectorAll("button:not([hidden])")];
+        const n = buttons.indexOf(document.activeElement) + (ev.key === "ArrowDown" ? 1 : -1);
+        buttons[(n + buttons.length) % buttons.length].focus();
       }
     });
 
@@ -1093,6 +1201,8 @@
       mountedCleanups.set(root, function () {
         root.removeEventListener("mousedown", onRootMouseDown);
         root.removeEventListener("keydown", onRootKeyDown);
+        root.removeEventListener("contextmenu", onContext);
+        desk.channel?.removeEventListener("message", syncCatalog);
       });
     }
 
@@ -1103,18 +1213,62 @@
     // ------------------------------------------------------------------
     // Public Instance API
     // ------------------------------------------------------------------
-    function update(papers) {
-      closeContextMenu(false);
-      var normalized = [];
-      if (Array.isArray(papers)) {
-        for (var idx = 0; idx < papers.length; idx++) {
-          var item = normalizePaper(papers[idx], idx);
-          if (item) normalized.push(item);
-        }
-      }
-      state.allPapers = normalized;
+    function paint(papers, result) {
+      const saved = new Map(index.entries.map(entry => [entry.item_id, entry]));
+      const manual = index.entries.filter(entry => entry.item_id.startsWith("ITEM-"))
+        .map(entry => ({paper_id: entry.item_id}));
+      state.allPapers = manual.concat(papers).map((paper, i) => {
+        const entry = saved.get(paper.paper_id);
+        return normalizePaper(entry
+          ? {...paper, ...entry.metadata, folders: entry.folders}
+          : paper, i);
+      }).filter(Boolean);
+
+      if (result.folder_id) state.filter = result.folder_id;
+      if (!navButtons[state.filter] && !selectedFolder()) state.filter = "all";
+      if (result.folder_id || result.item_id) state.query = searchInput.value = "";
+      if (result.item_id) state.selectedId = result.item_id;
+      renderFolders();
       computeVisible();
+      // A just-created item can belong outside the previously selected filter.
+      if (result.item_id && state.selectedId !== result.item_id) {
+        state.filter = "all";
+        state.selectedId = result.item_id;
+        computeVisible();
+      }
       renderAll({ scrollIntoView: true });
+    }
+
+    async function update(papers, result = {}) {
+      const token = ++updateSeq;
+      closeContextMenu(false);
+      try {
+        const [fresh, rows] = await Promise.all([desk.index(), papers || window.Paper2LabAPI.listPapers()]);
+        if (token !== updateSeq) return;
+        index = fresh;
+        if (!papers) safeActions.changed?.(rows);
+        paint(rows, result);
+      } catch (error) {
+        if (token !== updateSeq) return;
+        if (Array.isArray(papers)) paint(papers, {});
+        warn(error);
+      }
+    }
+
+    function afterChange(result) {
+      return update(null, result);
+    }
+
+    function syncCatalog() {
+      if (!root.closest("dialog:not([open])")) update();
+    }
+    desk.channel?.addEventListener("message", syncCatalog);
+
+    async function showMenu(paperId, x, y) {
+      state.query = searchInput.value = "";
+      state.filter = "all";
+      await update(null, paperId ? {item_id: paperId} : {});
+      openContextMenu(paperId, x, y);
     }
 
     function focus() {
@@ -1132,6 +1286,9 @@
 
     return {
       update: update,
+      showMenu,
+      importFile,
+      selectedFolder,
       focus: focus,
       openSelected: openSelected
     };

@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,11 +36,29 @@ class SelectionRange(LocalRequest):
     end_page: int
 
 
-class Parse(SelectionRange):
+class Target(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
     provider: str = Field(min_length=1, max_length=32)
-    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
     base_url: str = Field(default="", max_length=512)
     trusted_host: str = Field(default="", max_length=253)
+    profile_id: str = Field(default="", pattern=r"^[0-9a-f]{32}$")
+
+
+ModelName = Annotated[str, Field(pattern=ai_client.MODEL_ID)]
+
+
+class Profile(Target):
+    model: ModelName
+    models: list[ModelName] = Field(default_factory=list, max_length=ai_client.MAX_MODELS)
+
+
+class ClearProfiles(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str = Field(default="", pattern=r"^[0-9a-f]{32}$")
+
+
+class Parse(SelectionRange, Target):
+    model: ModelName
     consent: bool
     instruction: str = Field(default="", max_length=MAX_INSTRUCTION)
     discipline: str = Field(default="", max_length=32)
@@ -67,13 +85,50 @@ def _read_paper(db, paper_id):
     return pages, [json.loads(row[0]) for row in rows]
 
 
+def _vault(request):
+    vault = getattr(request.app.state, "ai_vault", None)
+    if vault is None:
+        raise HTTPException(403, "本机密钥仅供研迹桌面版使用。")
+    return vault
+
+
+def _credentials(body, request):
+    if "x-api-key" in request.headers:
+        raise ValueError("请只使用一种密钥来源。")
+    provider = body.provider
+    if provider == "custom":
+        provider = ai_gateway.destination(body.base_url, body.trusted_host)
+    elif provider not in ai_client.PROVIDERS:
+        raise ValueError("请选择已支持的服务商。")
+    elif {"base_url", "trusted_host"} & body.model_fields_set:
+        raise ValueError("官方接口使用固定地址。")
+    credentials = request.headers.getlist("authorization")
+    if body.profile_id and not credentials:
+        key = _vault(request).resolve(body.profile_id, body.provider, body.base_url)
+    elif (
+        not body.profile_id
+        and len(credentials) == 1
+        and (match := re.fullmatch(r"Bearer ([!-~]{8,2048})", credentials[0]))
+    ):
+        key = match[1]
+    else:
+        raise ValueError("请使用有效的 API 密钥。")
+    fields = [body.base_url, getattr(body, "model", ""), getattr(body, "instruction", "")]
+    fields.extend(getattr(body, "models", []))
+    if any(key.lower() in value.lower() for value in fields):
+        raise ValueError("密钥只能填在 API 密钥栏，请检查输入。")
+    return provider, key
+
+
 def router(path: Path) -> APIRouter:
     routes = APIRouter(prefix="/_ai", include_in_schema=False)
     running = Lock()
+    listing = Lock()
 
     @routes.get("/config")
-    def config():
+    def config(request: Request):
         return {
+            "desktop_vault": hasattr(request.app.state, "ai_vault"),
             "providers": [
                 {"id": key, "name": spec.name, "host": spec.host, "model": spec.model}
                 for key, spec in ai_client.PROVIDERS.items()
@@ -91,6 +146,45 @@ def router(path: Path) -> APIRouter:
             "max_chars": ai_client.MAX_CHARS,
             "max_items": ai_client.MAX_ITEMS,
         }
+
+    @routes.post("/profiles")
+    def profiles(request: Request):
+        require_local_json(request)
+        return {"profiles": _vault(request).profiles()}
+
+    @routes.post("/profiles/save")
+    def save_profile(body: Profile, request: Request):
+        require_local_json(request)
+        vault = _vault(request)
+        _, key = _credentials(body, request)
+        return {
+            "profiles": vault.save(
+                provider=body.provider,
+                base_url=body.base_url,
+                model=body.model,
+                models=list(dict.fromkeys(body.models)),
+                key=key,
+                previous_id=body.profile_id,
+            )
+        }
+
+    @routes.post("/profiles/clear")
+    def clear_profiles(body: ClearProfiles, request: Request):
+        require_local_json(request)
+        return {"profiles": _vault(request).clear(body.profile_id)}
+
+    @routes.post("/models")
+    def models(body: Target, request: Request):
+        require_local_json(request)
+        provider, key = _credentials(body, request)
+        if not listing.acquire(blocking=False):
+            raise HTTPException(409, "正在读取模型列表，请稍后刷新。")
+        try:
+            return {"models": ai_client.list_models(provider, key)}
+        except ai_client.InferenceError as exc:
+            raise HTTPException(502, str(exc)) from None
+        finally:
+            listing.release()
 
     @routes.post("/guide")
     def guide(body: Guide, request: Request):
@@ -117,24 +211,7 @@ def router(path: Path) -> APIRouter:
         require_local_json(request)
         if not body.consent:
             raise HTTPException(403, "请先确认所选页和接收方。")
-        provider = body.provider
-        if provider == "custom":
-            provider = ai_gateway.destination(body.base_url, body.trusted_host)
-        elif provider not in ai_client.PROVIDERS:
-            raise ValueError("请选择已支持的服务商。")
-        elif {"base_url", "trusted_host"} & body.model_fields_set:
-            raise ValueError("官方接口使用固定地址。")
-        credentials = request.headers.getlist("authorization")
-        match = (
-            re.fullmatch(r"Bearer ([!-~]{8,2048})", credentials[0])
-            if len(credentials) == 1
-            else None
-        )
-        if not match or any(
-            match[1].lower() in value.lower()
-            for value in (body.model, body.base_url, body.instruction)
-        ):
-            raise ValueError("密钥只能填在 API 密钥栏，请检查输入。")
+        provider, key = _credentials(body, request)
 
         # Rebuild the guide independently of the preview. The user controls
         # preferences, never the system role, paper scope or evidence checks.
@@ -156,7 +233,7 @@ def router(path: Path) -> APIRouter:
             result = ai_client.extract(
                 provider,
                 body.model,
-                match[1],
+                key,
                 [[p, n, text] for (p, n), text in lines.items()],
                 **options,
             )

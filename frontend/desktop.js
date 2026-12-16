@@ -9,7 +9,7 @@
   let request = 0;
   let catalog, refreshList, revealPassage, pending;
 
-  function mount(refresh) {
+  function mount(refresh, changed) {
     refreshList = refresh;
     // The native strip already supplies a refresh button in both views.
     document.getElementById('btn-refresh-all').hidden = true;
@@ -23,7 +23,7 @@
     document.title = '我的文库';
     root.hidden = false;
     catalog = global.PaperCatalog.mount(root, {
-      open,
+      open, changed,
       group: () => click('btn-group-library'),
       online: () => click('btn-online-search'),
       importPdf: () => click('btn-open-pdf-upload')
@@ -53,6 +53,7 @@
   global.PaperDesktop = {
     library, mount, open,
     update: papers => catalog?.update(papers),
+    drop: (file, fallback) => catalog?.selectedFolder() ? catalog.importFile(file) : fallback(file),
     activate() {
       // Reparenting a WebView can focus the first link automatically. Keep
       // keyboard skip navigation available without covering the reader toolbar.

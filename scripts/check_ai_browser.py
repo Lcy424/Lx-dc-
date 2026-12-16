@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import secrets
 from io import BytesIO
 from pathlib import Path
@@ -71,19 +72,45 @@ def verify_export(page, key):
     expect(loc("#trace-detail-panel")).to_contain_text("1430")
 
 
+def select_service(page, want):
+    sel = page.locator("#ai-parse-service")
+    expect(sel).to_be_visible()
+    value = sel.evaluate(
+        """(el, want) => {
+            const opts = [...el.options];
+            const isGemini = o => /gemini/i.test((o.textContent || '') + ' ' + (o.value || ''));
+            const hit = want === 'gemini' ? opts.find(isGemini) : opts.find(o => !isGemini(o));
+            return hit ? hit.value : '';
+        }""",
+        want,
+    )
+    assert value, f"missing service option: {want}"
+    sel.select_option(value)
+
+
 def configure(page, key, model="test-model"):
     loc = page.locator
     loc("#ai-configure").click()
     expect(loc("#ai-settings-page")).to_be_visible()
+    expect(loc("#ai-settings-form")).to_be_visible()
+    expect(loc("#ai-provider")).to_be_visible()
     loc("#ai-provider").select_option("gemini")
+    expect(loc("#ai-model")).to_be_visible()
     loc("#ai-model").fill(model)
     expect(loc("#ai-key")).to_have_value("")
-    if loc("#ai-key").get_attribute("placeholder") != "已配置，留空沿用":
+    if loc("#ai-settings-save").is_disabled():
         loc("#ai-key").fill(key)
+        loc("#ai-model").fill(model)
+        expect(loc("#ai-settings-save")).to_be_enabled()
     loc("#ai-settings-save").click()
     expect(loc("#ai-settings-page")).to_be_hidden()
     expect(loc("#ai-key")).to_have_value("")
-    expect(loc("#ai-connection-name")).to_contain_text(model)
+    if loc("#ai-parse-service").is_visible():
+        select_service(page, "gemini")
+    else:
+        expect(loc("#ai-connection-name")).to_be_visible()
+        expect(loc("#ai-connection-name")).to_contain_text(re.compile("gemini", re.IGNORECASE))
+    expect(loc("#ai-parse-model")).to_have_value(model)
 
 
 def custom_form(page, path, key):
@@ -93,6 +120,9 @@ def custom_form(page, path, key):
     trust = loc("#ai-trust-host")
     submit = loc("#ai-submit")
     loc("#ai-configure").click()
+    expect(loc("#ai-settings-page")).to_be_visible()
+    expect(loc("#ai-settings-form")).to_be_visible()
+    expect(provider).to_be_visible()
     expect(url).to_be_hidden()
     expect(trust).to_be_hidden()
     loc("#ai-key").fill(key)
@@ -122,6 +152,9 @@ def custom_form(page, path, key):
     loc("#ai-model").fill("org/model:tag")
     loc("#ai-key").fill(key)
     loc("#ai-settings-save").click()
+    expect(loc("#ai-settings-page")).to_be_hidden()
+    expect(loc("#ai-parse-service")).to_be_visible()
+    expect(loc("#ai-parse-model")).to_have_value("org/model:tag")
     expect(loc("#ai-target-host")).to_have_text("gateway.example.com/api/v1/chat/completions")
     expect(loc("#ai-trust-host-name")).to_have_text("gateway.example.com")
     expect(submit).to_be_disabled()
@@ -139,6 +172,9 @@ def custom_form(page, path, key):
     expect(loc(".ai-item-card")).to_have_count(3)
     expect(submit).to_be_disabled()
     loc("#ai-configure").click()
+    expect(loc("#ai-settings-page")).to_be_visible()
+    expect(loc("#ai-settings-form")).to_be_visible()
+    expect(url).to_be_visible()
     url.fill("https://other.example.com/chat/completions")
     expect(loc("#ai-settings-save")).to_be_disabled()
     expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /chat/completions")
@@ -148,6 +184,7 @@ def custom_form(page, path, key):
     expect(trust).not_to_be_checked()
     expect(url).to_be_hidden()
     loc("#ai-settings-back").click()
+    expect(loc("#ai-settings-page")).to_be_hidden()
     expect(loc("#ai-target-host")).to_have_text("gateway.example.com/api/v1/chat/completions")
     expect(submit).to_be_disabled()
 
@@ -276,7 +313,10 @@ def exercise(page, url, path):
     entered, release = Event(), Event()
     key = secrets.token_hex(18)
     page.set_default_timeout(6500)
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on(
+        "pageerror",
+        lambda error: errors.append("key in pageerror" if key in str(error) else str(error)),
+    )
     page.on("console", lambda msg: errors.append("key logged") if key in msg.text else None)
 
     def observe(request):
@@ -287,12 +327,15 @@ def exercise(page, url, path):
         ):
             errors.append("key in URL or body")
         if "/_ai/" in request.url:
+            endpoint = request.url.split("/_ai/")[-1].split("?")[0]
             if "/_ai/methods/" not in request.url:
-                requests.append(request.url.split("/_ai/")[-1])
-            if request.url.endswith("/parse") and "本地对照批注" in request.post_data:
+                requests.append(endpoint)
+            if endpoint == "parse" and request.post_data and "本地对照批注" in request.post_data:
                 errors.append("note sent to provider")
-            if not request.url.endswith("/parse") and "authorization" in request.headers:
-                errors.append("unexpected authorization")
+            if endpoint not in {"parse", "models"} and "authorization" in request.headers:
+                errors.append(f"unexpected authorization: {endpoint}")
+        elif "authorization" in request.headers:
+            errors.append("unexpected authorization")
 
     page.on("request", observe)
 
@@ -351,7 +394,10 @@ def exercise(page, url, path):
         loc("#ai-submit").click()
         expect(loc("#ai-key")).to_have_value("")
 
-    with patch.object(ai_client, "extract", model):
+    with (
+        patch.object(ai_client, "extract", model),
+        patch.object(ai_client, "list_models", return_value=[]),
+    ):
         page.goto(url, wait_until="networkidle")
         loc("#pdf-file-input").set_input_files(sample())
         expect(loc("#active-paper-title")).to_have_text("Synthetic optical readings")
@@ -368,6 +414,8 @@ def exercise(page, url, path):
         expect(loc("#ai-dialog #ai-key")).to_have_count(0)
         expect(loc("#ai-submit")).to_be_disabled()
         loc("#ai-configure").click()
+        expect(loc("#ai-settings-page")).to_be_visible()
+        expect(loc("#ai-settings-form")).to_be_visible()
         expect(loc("#ai-settings-page #ai-key")).to_be_visible()
         check(page, path, "settings")
         loc("#ai-key").fill(key)
@@ -375,6 +423,7 @@ def exercise(page, url, path):
         expect(loc("#ai-settings-page")).not_to_be_visible()
         expect(loc("#ai-key")).to_have_value("")
         configure(page, key)
+        expect(loc("#ai-parse-service")).to_be_hidden()
         loc("#ai-close").click()
         loc("#btn-ai-parse").click()
         expect(loc("#ai-target-host")).to_have_text("generativelanguage.googleapis.com")
@@ -388,10 +437,19 @@ def exercise(page, url, path):
         expect(loc("#ai-text-preview-body")).to_contain_text("1430 rpm")
         expect(loc("#ai-text-preview-body")).not_to_contain_text("Local only")
         loc("#ai-text-preview-summary").click()
-        assert not calls and requests == ["config"]
+        assert (
+            not calls
+            and "config" in requests
+            and set(requests) <= {"config", "profiles", "profiles/save", "models"}
+        )
         check(page, path, "form")
         custom_form(page, path, key)
-        assert requests == ["config", "parse"] and calls == ["org/model:tag"]
+        assert (
+            requests.count("parse") == 1
+            and "save" not in requests
+            and set(requests) <= {"config", "profiles", "profiles/save", "models", "parse"}
+            and calls == ["org/model:tag"]
+        )
         send("fail")
         expect(loc("#ai-parse-error")).to_be_visible()
         assert calls == ["org/model:tag", "fail"]
@@ -447,8 +505,12 @@ def exercise(page, url, path):
         expect(loc("#parameter-list")).to_contain_text("1430")
         loc("#btn-ai-parse").click()
         expect(loc("#ai-key")).to_have_value("")
-        expect(loc("#ai-submit")).to_be_disabled()
-        configure(page, key)
+        expect(loc("#ai-parse-service")).to_be_visible()
+        select_service(page, "custom")
+        expect(loc("#ai-parse-model")).to_have_value("org/model:tag")
+        select_service(page, "gemini")
+        expect(loc("#ai-parse-model")).to_have_value("chosen-model")
+        expect(loc("#ai-submit")).to_be_enabled()
         loc("#ai-end-page").fill("2")
         loc("#ai-start-page").fill("2")
         check_guide(page, path, key, requests, calls)
@@ -471,10 +533,16 @@ def exercise(page, url, path):
         expect(loc("#ai-dialog")).not_to_be_visible()
         expect(loc("#count-param-pending")).to_have_text("2")
         loc("#btn-ai-settings").click()
+        expect(loc("#ai-settings-page")).to_be_visible()
+        expect(loc("#ai-settings-form")).to_be_visible()
         expect(loc("#ai-settings-clear")).to_be_visible()
+        dialogs = []
+        page.once("dialog", lambda d: (dialogs.append(d.message), d.accept()))
         loc("#ai-settings-clear").click()
+        assert dialogs and key not in dialogs[-1], "expected confirm dialog on multi-service clear"
         expect(loc("#ai-settings-save")).to_be_disabled()
         loc("#ai-settings-back").click()
+        expect(loc("#ai-settings-page")).to_be_hidden()
         verify_export(page, key)
         assert calls == [
             "org/model:tag",

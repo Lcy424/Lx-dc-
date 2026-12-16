@@ -12,6 +12,7 @@ import uvicorn
 from starlette.responses import PlainTextResponse
 
 from backend.main import create_app
+from desktop.windows.credentials import UserVault
 
 HEADER = b"x-paper2lab-session"
 
@@ -19,6 +20,10 @@ HEADER = b"x-paper2lab-session"
 def desktop_app(database: Path, secret: bytes, port: int):
     """Authenticate static files and APIs before parsing even a large upload."""
     app = create_app(database)
+    # Keep credentials outside the library and its backups. Every WebView
+    # uses this same guarded service, even after the localhost port changes.
+    root = database.parent.parent if database.parent.name == "data" else database.parent
+    app.state.ai_vault = UserVault(root / "private" / "ai-profiles.bin")
     host = f"127.0.0.1:{port}".encode("ascii")
 
     async def protected(scope, receive, send):

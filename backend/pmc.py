@@ -25,6 +25,8 @@ class Download:
     year: int | None
     version: int
     license: str
+    doi: str = ""
+    journal: str = ""
 
 
 def _version(pmcid: str) -> int:
@@ -91,4 +93,13 @@ def download(pmcid: str) -> Download:
         title = title or item.title
         authors = item.authors
         year = int(item.year) if item.year else None
-    return Download(pdf, title, authors, year, version, clean_text(record.get("license_code"), 80))
+    return Download(
+        pdf,
+        title,
+        authors,
+        year,
+        version,
+        clean_text(record.get("license_code"), 80),
+        details[0].doi if details else "",
+        details[0].journal if details else "",
+    )

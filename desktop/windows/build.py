@@ -163,6 +163,7 @@ def copy_code(folder):
             Path,
             (
                 "desktop/windows/server.py",
+                "desktop/windows/credentials.py",
                 "samples/csv/response-simulated.csv",
                 "scripts/ocr_worker.py",
                 "scripts/origin_worker.py",

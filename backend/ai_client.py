@@ -8,12 +8,18 @@ from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 
 from . import disciplines, reading
-from .ai_gateway import Gateway, GatewayConnection
+from .ai_gateway import Gateway, GatewayConnection, bailian_host
 
 MAX_CHARS = 48_000
 MAX_ITEMS = 60
 MAX_RESPONSE = 512 * 1024
 TIMEOUT = 90
+MODEL_ID = r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$"
+MODEL_TIMEOUT = 15
+MAX_CATALOG_BYTES = 4 * 1024**2
+MAX_CATALOG_PAGES = 10
+BAILIAN_PAGE_SIZE = 100
+MAX_MODELS = 4096
 
 
 @dataclass(frozen=True)
@@ -115,7 +121,7 @@ class InferenceError(Exception):
     """Safe, fixed text for the UI. Never include upstream body, error or headers."""
 
 
-def _read(response, deadline):
+def _read(response, deadline, *, limit=MAX_RESPONSE):
     if response.status == 403:
         # Some compatible services use 403 for both access and quota errors.
         # Classify bounded data locally. Never forward a vendor's error string.
@@ -135,14 +141,92 @@ def _read(response, deadline):
     if response.status != 200:
         raise InferenceError("服务商未能完成请求，请稍后再试。")
     data = bytearray()
-    while len(data) <= MAX_RESPONSE:
+    while len(data) <= limit:
         if monotonic() > deadline:
             raise TimeoutError
-        block = response.read1(min(65536, MAX_RESPONSE + 1 - len(data)))
+        block = response.read1(min(65536, limit + 1 - len(data)))
         if not block:
             return data
         data.extend(block)
+    if limit != MAX_RESPONSE:
+        raise InferenceError("模型列表过大，请手动填写模型 ID。")
     raise InferenceError("模型回复过长，请缩小页码范围。")
+
+
+def _model_page(spec, path, key, deadline, remaining):
+    headers = {"Authorization": "Bearer " + key, "Accept": "application/json"}
+    try:
+        # Keep the confirmed chat destination for the gateway's DNS policy.
+        timeout = deadline - monotonic()
+        if timeout <= 0:
+            raise TimeoutError
+        connection = (
+            GatewayConnection(spec, timeout=timeout)
+            if isinstance(spec, Gateway)
+            else HTTPSConnection(spec.host, timeout=timeout)
+        )
+        with closing(connection):
+            connection.request("GET", path, headers=headers)
+            with closing(connection.getresponse()) as response:
+                if response.status in (400, 404, 405, 501):
+                    raise InferenceError("服务商未开放模型列表，请手动填写模型 ID。")
+                data = _read(response, deadline, limit=remaining)
+    except (HTTPException, OSError, ValueError):
+        raise InferenceError("无法获取模型列表，请检查地址或手动填写模型 ID。") from None
+    try:
+        return json.loads(data), remaining - len(data)
+    except (ValueError, RecursionError):
+        raise InferenceError("服务商未提供兼容列表，请手动填写模型 ID。") from None
+
+
+def list_models(provider: str | Gateway, key: str) -> list[str]:
+    """Read model IDs only. Never forward upstream URLs, cursors, or vendor metadata."""
+    spec = provider if isinstance(provider, Gateway) else PROVIDERS[provider]
+    prefix = spec.path.removesuffix("/chat/completions")
+    native = bailian_host(spec.host) and prefix == "/compatible-mode/v1"
+    deadline = monotonic() + MODEL_TIMEOUT
+    remaining = MAX_CATALOG_BYTES
+    models = set()
+    # Bailian returns paged output.models[].model. Bound all pages by one time and byte budget.
+    for page in range(1, MAX_CATALOG_PAGES + 1):
+        path = (
+            f"/api/v1/models?page_no={page}&page_size={BAILIAN_PAGE_SIZE}"
+            if native
+            else prefix + "/models"
+        )
+        payload, remaining = _model_page(spec, path, key, deadline, remaining)
+        if not isinstance(payload, dict):
+            raise InferenceError("服务商未提供兼容列表，请手动填写模型 ID。")
+        output = payload.get("output") if native else None
+        paged = isinstance(output, dict) and isinstance(output.get("models"), list)
+        named = "data" not in payload and "models" in payload
+        items = output["models"] if paged else payload.get("data", payload.get("models"))
+        if not isinstance(items, list):
+            raise InferenceError("服务商未提供兼容列表，请手动填写模型 ID。")
+        before = len(models)
+        for row in items:
+            if isinstance(row, dict):
+                item = (
+                    row.get("model") if paged else row.get("id", row.get("name") if named else None)
+                )
+            else:
+                item = row if named else None
+            if not isinstance(item, str):
+                continue
+            if provider == "gemini":
+                item = item.removeprefix("models/")
+            if re.fullmatch(MODEL_ID, item) and key.lower() not in item.lower():
+                models.add(item)
+            if len(models) >= MAX_MODELS:
+                break
+        if not paged or len(models) == before or len(models) >= MAX_MODELS:
+            break
+        total, size = output.get("total"), output.get("page_size", BAILIAN_PAGE_SIZE)
+        if type(total) is not int or type(size) is not int or size < 1 or page * size >= total:
+            break
+    if not models:
+        raise InferenceError("未返回可用模型，请检查权限或手动填写模型 ID。")
+    return sorted(models, key=str.casefold)
 
 
 def _usage(data):

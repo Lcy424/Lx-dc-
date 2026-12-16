@@ -97,6 +97,7 @@ def import_document(
     authors: list[str] | None = None,
     year: int | None = None,
     check_front_page: Callable[[str], None] | None = None,
+    on_insert: Callable[[sqlite3.Connection, str], None] | None = None,
 ) -> tuple[dict, bool]:
     """Return (paper, already_present). Only a new document can receive catalog metadata."""
     key = paper_key(data)
@@ -117,7 +118,10 @@ def import_document(
         paper["year"] = year
     candidates = extract_candidates(key, pages)
     with transaction(path, write=True) as db:
-        return insert_document(db, data, paper, pages, candidates)
+        saved, existing = insert_document(db, data, paper, pages, candidates)
+        if on_insert and not existing:
+            on_insert(db, key)
+        return saved, existing
 
 
 def insert_document(db, data, paper, pages, candidates):
