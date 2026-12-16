@@ -130,18 +130,20 @@ internal sealed class PaperTabStrip : UserControl
         toolTip.AutoPopDelay = 6000;
 
         tabMenu = new ContextMenuStrip();
-        tabMenu.ShowImageMargin = false;
+        tabMenu.ShowImageMargin = true;
         tabMenu.Font = Font;
-        menuDetach = new ToolStripMenuItem("移至新窗口");
+        menuDetach = new PaperMenuItem("移至新窗口", "\uE78B");
         menuDetach.Click += OnMenuDetachClick;
-        menuClose = new ToolStripMenuItem("关闭");
+        menuClose = new PaperMenuItem("关闭", "\uE8BB");
         menuClose.Click += OnMenuCloseClick;
         tabMenu.Items.Add(menuDetach);
         tabMenu.Items.Add(menuClose);
+        PaperMenuRenderer.Apply(tabMenu);
 
         allTabsMenu = new ContextMenuStrip();
         allTabsMenu.ShowImageMargin = true;
         allTabsMenu.Font = Font;
+        PaperMenuRenderer.Apply(allTabsMenu);
 
         Height = S(LogicalHeight);
         RecalculateLayout();
@@ -727,7 +729,7 @@ internal sealed class PaperTabStrip : UserControl
 
             string full = titles[i];
             string label = TruncateMenuLabel(full, 56);
-            var item = new ToolStripMenuItem(label);
+            var item = new PaperMenuItem(label, i == 0 ? "\uE8F1" : "\uE7C3");
             item.Tag = i;
             item.Checked = (i == selectedIndex);
             item.ToolTipText = full;

@@ -3,12 +3,13 @@ using System.Windows.Forms;
 
 internal sealed partial class Workbench
 {
-    private static ToolStripMenuItem AddItem(ToolStripMenuItem parent, string title,
+    private static ToolStripMenuItem AddItem(ToolStripMenuItem parent, string symbol, string title,
                                              string shortcut, Action action)
     {
-        var item = new ToolStripMenuItem(title, null, (s, e) => action()) {
+        var item = new PaperMenuItem(title, symbol) {
             ShortcutKeyDisplayString = shortcut
         };
+        item.Click += (s, e) => action();
         parent.DropDownItems.Add(item);
         return item;
     }
@@ -18,7 +19,7 @@ internal sealed partial class Workbench
         bool floating = owner != this;
         var bar = new MenuStrip {
             AccessibleName = "应用菜单",
-            GripStyle = ToolStripGripStyle.Hidden, RenderMode = ToolStripRenderMode.System,
+            GripStyle = ToolStripGripStyle.Hidden,
             Font = owner.Font
         };
         var file = new ToolStripMenuItem("文件");
@@ -27,43 +28,44 @@ internal sealed partial class Workbench
         var tools = new ToolStripMenuItem("工具");
         var help = new ToolStripMenuItem("帮助");
         bar.Items.AddRange(new ToolStripItem[] {file, edit, view, tools, help});
-        AddItem(file, "导入 PDF…", "Ctrl+O", () => ClickButton(active(), "btn-open-pdf-upload"));
-        AddItem(file, "联网检索…", "", () => ClickButton(active(), "btn-online-search"));
+        AddItem(file, "\uE8B5", "导入 PDF…", "Ctrl+O", () => ClickButton(active(), "btn-open-pdf-upload"));
+        AddItem(file, "\uE721", "联网检索…", "", () => ClickButton(active(), "btn-online-search"));
         file.DropDownItems.Add(new ToolStripSeparator());
-        var detach = AddItem(file, floating ? "移回主窗口" : "移至新窗口", "Ctrl+Shift+N",
+        var detach = AddItem(file, floating ? "\uE73F" : "\uE78B", floating ? "移回主窗口" : "移至新窗口", "Ctrl+Shift+N",
             () => ToggleWindow(active()));
-        var close = AddItem(file, "关闭标签页", "Ctrl+W", () => ClosePane(active()));
-        var reopen = AddItem(file, "重新打开关闭的标签页", "Ctrl+Shift+T", Reopen);
+        var close = AddItem(file, "\uE8BB", "关闭标签页", "Ctrl+W", () => ClosePane(active()));
+        var reopen = AddItem(file, "\uE81C", "重新打开关闭的标签页", "Ctrl+Shift+T", Reopen);
         file.DropDownOpening += delegate {
             close.Enabled = detach.Enabled = active() != home;
             reopen.Enabled = closed.Count > 0;
         };
         file.DropDownItems.Add(new ToolStripSeparator());
-        AddItem(file, "打开数据目录", "Ctrl+Shift+D", () => Open(LocalService.Data));
-        AddItem(file, "退出研迹", floating ? "" : "Alt+F4", Close);
-        AddItem(edit, "撤销", "Ctrl+Z", () => Edit(active(), "^z"));
-        AddItem(edit, "重做", "Ctrl+Y", () => Edit(active(), "^y"));
+        AddItem(file, "\uE838", "打开数据目录", "Ctrl+Shift+D", () => Open(LocalService.Data));
+        AddItem(file, "\uE7E8", "退出研迹", floating ? "" : "Alt+F4", Close);
+        AddItem(edit, "\uE7A7", "撤销", "Ctrl+Z", () => Edit(active(), "^z"));
+        AddItem(edit, "\uE7A6", "重做", "Ctrl+Y", () => Edit(active(), "^y"));
         edit.DropDownItems.Add(new ToolStripSeparator());
-        AddItem(edit, "剪切", "Ctrl+X", () => Edit(active(), "^x"));
-        AddItem(edit, "复制", "Ctrl+C", () => Edit(active(), "^c"));
-        AddItem(edit, "粘贴", "Ctrl+V", () => Edit(active(), "^v"));
-        AddItem(edit, "全选", "Ctrl+A", () => Edit(active(), "^a"));
-        AddItem(view, "我的文库", "Ctrl+L", FocusLibrary);
-        AddItem(view, "下一个标签页", "Ctrl+Tab", () => Cycle(1));
-        AddItem(view, "上一个标签页", "Ctrl+Shift+Tab", () => Cycle(-1));
+        AddItem(edit, "\uE8C6", "剪切", "Ctrl+X", () => Edit(active(), "^x"));
+        AddItem(edit, "\uE8C8", "复制", "Ctrl+C", () => Edit(active(), "^c"));
+        AddItem(edit, "\uE77F", "粘贴", "Ctrl+V", () => Edit(active(), "^v"));
+        AddItem(edit, "\uE8B3", "全选", "Ctrl+A", () => Edit(active(), "^a"));
+        AddItem(view, "\uE8F1", "我的文库", "Ctrl+L", FocusLibrary);
+        AddItem(view, "\uE761", "下一个标签页", "Ctrl+Tab", () => Cycle(1));
+        AddItem(view, "\uE760", "上一个标签页", "Ctrl+Shift+Tab", () => Cycle(-1));
         view.DropDownItems.Add(new ToolStripSeparator());
-        AddItem(view, "放大", "Ctrl++", () => Zoom(active(), 1));
-        AddItem(view, "缩小", "Ctrl+-", () => Zoom(active(), -1));
-        AddItem(view, "实际大小", "Ctrl+0", () => Zoom(active(), 0));
-        AddItem(view, "刷新", "F5", () => RefreshPane(active()));
-        AddItem(tools, "课题组文献库…", "", () => ClickButton(active(), "btn-group-library"));
-        AddItem(tools, "AI 配置…", "", () => ClickButton(active(), "btn-ai-settings"));
-        AddItem(help, "使用说明", "F1", () => ShowText("使用说明.txt"));
-        AddItem(help, "第三方组件", "", () => ShowText("第三方组件.txt"));
-        AddItem(help, "关于研迹", "", () =>
+        AddItem(view, "\uE8A3", "放大", "Ctrl++", () => Zoom(active(), 1));
+        AddItem(view, "\uE71F", "缩小", "Ctrl+-", () => Zoom(active(), -1));
+        AddItem(view, "\uE9A6", "实际大小", "Ctrl+0", () => Zoom(active(), 0));
+        AddItem(view, "\uE72C", "刷新", "F5", () => RefreshPane(active()));
+        AddItem(tools, "\uE716", "课题组文献库…", "", () => ClickButton(active(), "btn-group-library"));
+        AddItem(tools, "\uE713", "AI 配置…", "", () => ClickButton(active(), "btn-ai-settings"));
+        AddItem(help, "\uE897", "使用说明", "F1", () => ShowText("使用说明.txt"));
+        AddItem(help, "\uE7B8", "第三方组件", "", () => ShowText("第三方组件.txt"));
+        AddItem(help, "\uE946", "关于研迹", "", () =>
             MessageBox.Show(owner, Product + "   " + Application.ProductVersion +
                 "\r\n文献阅读、实验核验与课题交接\r\n\r\n文献库保存在本机\r\n" +
                 LocalService.Data, "关于研迹", MessageBoxButtons.OK, MessageBoxIcon.Information));
+        PaperMenuRenderer.Apply(bar);
         owner.MainMenuStrip = bar;
         return bar;
     }
