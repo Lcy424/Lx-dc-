@@ -14,6 +14,12 @@
 
 照片识别自带本地模型。它和 Origin 接口需要 [Visual C++ v14 x64 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)。生成原生工程还需要 [Origin 2021 或更新版本](https://pypi.org/project/originpro/)及有效授权。普通图表和 CSV 导出无需 Origin。
 
+### 窗口和菜单
+
+主窗口只占用一行顶栏，左侧是研迹图标和五项菜单，右侧依次为最小化、最大化或还原、关闭。拖动中间的空白区域可以移动窗口，双击可最大化或还原。独立阅读窗口将论文标题放在同一行，长标题自动省略。
+
+论文标签放在主窗口的第二行。点击独立窗口右上角的 × 会将论文移回主窗口。点击主窗口右上角的 × 会退出研迹，退出前请先保存草稿。
+
 ### 同时阅读多篇论文
 
 「我的文库」固定在标签栏左侧。单击题名查看题录，双击或按回车打开论文。再从文库或阅读器左栏选择另一篇，即可切换对照。已打开的论文会回到原标签或独立窗口。
@@ -70,6 +76,8 @@ uv pip install --python storage/origin-env/Scripts/python.exe -c desktop/windows
 4. `setup.iss` 只安装当前用户的程序和快捷方式。安装目录与个人资料分开。程序运行中禁止覆盖。验证用例和限制见[桌面验收记录](../../docs/validation/windows-desktop.md)。
 
 ### 多标签导航
+
+`PaperWindow.cs` 为主窗口和独立窗口提供同一套顶栏。它只替换系统标题区，任务栏、窗口缩放和系统命令仍由 Windows 处理。还原时沿用 Windows 提供的外框尺寸，避免 WinForms 重复计算已移除的标题栏。
 
 `PaperTabs.cs` 按文献编号复用阅读器。移动窗口只改变控件归属，切换标签只同步文献列表。桌面宿主在同源工作台首页注入视图类型，普通网页不会主动进入桌面模式。`frontend/desktop.js` 请求打开论文时，宿主在导航开始时拦截本机的 `/_desktop/tab/` 或 `/_desktop/window/` 路径，仅接受格式匹配的论文编号、可选页码和请求序号。引文通过请求序号从原页面一次性取回，不进入地址栏和书签。
 

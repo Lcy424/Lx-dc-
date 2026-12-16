@@ -133,7 +133,7 @@ internal sealed partial class Workbench
             pane.Window.Close(); // FormClosing docks the live view again.
             return;
         }
-        var window = new Form {
+        var window = new PaperWindow {
             Text = pane.Title + "  ·  " + Product, Icon = Icon, Font = Font,
             AutoScaleDimensions = new SizeF(96F, 96F), AutoScaleMode = AutoScaleMode.Dpi,
             StartPosition = FormStartPosition.CenterScreen, MinimumSize = MinimumSize,
@@ -145,7 +145,7 @@ internal sealed partial class Workbench
         if (current == pane) SelectPane(docked[Math.Min(index, docked.Count - 1)]);
         else UpdateStrip();
         window.Controls.Add(pane.Browser);
-        window.Controls.Add(MakeMenu(window, () => pane));
+        window.InstallHeader(MakeMenu(window, () => pane), true);
         window.FormClosing += (s, e) => {
             if (closing || pane.Window == null) return;
             pane.Window = null;

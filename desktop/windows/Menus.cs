@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.Windows.Forms;
 
 internal sealed partial class Workbench
@@ -19,9 +18,8 @@ internal sealed partial class Workbench
         bool floating = owner != this;
         var bar = new MenuStrip {
             AccessibleName = "应用菜单",
-            Dock = DockStyle.Top, BackColor = Color.FromArgb(247, 248, 249),
             GripStyle = ToolStripGripStyle.Hidden, RenderMode = ToolStripRenderMode.System,
-            Padding = new Padding(6, 1, 0, 1), Font = owner.Font
+            Font = owner.Font
         };
         var file = new ToolStripMenuItem("文件");
         var edit = new ToolStripMenuItem("编辑");

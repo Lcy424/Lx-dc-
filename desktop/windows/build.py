@@ -209,6 +209,7 @@ def compile_host(stage, app, tools, version):
             stage / "Version.cs",
             HERE / "Program.cs",
             HERE / "LocalService.cs",
+            HERE / "PaperWindow.cs",
             HERE / "PaperTabStrip.cs",
             HERE / "PaperTabs.cs",
             HERE / "Menus.cs",

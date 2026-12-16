@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
-internal sealed partial class Workbench : Form
+internal sealed partial class Workbench : PaperWindow
 {
     private const string Product = "研迹 Paper2Lab";
     private readonly LocalService service;
@@ -43,7 +43,7 @@ internal sealed partial class Workbench : Form
         Controls.Add(loading);
         Controls.Add(content);
         Controls.Add(strip);
-        Controls.Add(menu);
+        InstallHeader(menu, false);
         Shown += Start;
         FormClosing += Stop;
         service.Stopped += (s, e) => InWindow(() => {
