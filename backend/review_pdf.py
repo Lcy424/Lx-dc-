@@ -17,7 +17,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 
-from .review_report import MUTED, TEAL, report_lines
+from .review_report import MUTED, TEAL, Text, report_lines
 
 # ReportLab keeps glyph subsets per document on shared font instances.
 _rendering = Lock()
@@ -161,3 +161,45 @@ def _draw(paper, parameters):
 def pdf_bytes(paper, parameters):
     with _rendering:
         return _draw(paper, parameters)
+
+
+def document_pdf(title: str, authors: list[str], body: str) -> bytes:
+    """Typeset explicit user input only. Never insert private catalog fields into a PDF."""
+    with _rendering:
+        output = io.BytesIO()
+        document = SimpleDocTemplate(
+            output,
+            pagesize=A4,
+            title=title,
+            author="; ".join(authors),
+            leftMargin=56,
+            rightMargin=56,
+            topMargin=56,
+            bottomMargin=60,
+        )
+        fonts, fallback = _fonts()
+        face = fonts[0].fontName if fonts else fallback
+
+        def paragraph(text, size, color, bold=False):
+            style = ParagraphStyle(
+                "document",
+                fontName=face,
+                fontSize=size,
+                leading=size * 1.65,
+                spaceAfter=10,
+                wordWrap="CJK",
+            )
+            return Paragraph(_markup(Text(text, color, bold=bold)), style)
+
+        def footer(canvas, _doc):
+            canvas.setFont(face, 9)
+            canvas.setFillColor(colors.HexColor("#" + MUTED))
+            canvas.drawString(56, 32, "Paper2Lab   /   自建文档")
+            canvas.drawRightString(A4[0] - 56, 32, str(canvas.getPageNumber()))
+
+        story = [paragraph(title, 18, TEAL, True)]
+        if authors:
+            story.append(paragraph(" · ".join(authors), 10, MUTED))
+        story.extend(paragraph(line, 11, "192F39") for line in body.splitlines() if line.strip())
+        document.build(story, onFirstPage=footer, onLaterPages=footer)
+        return output.getvalue()

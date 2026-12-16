@@ -22,6 +22,7 @@ from . import (
     group_local,
     group_package,
     inquiry_local,
+    library_catalog,
     method_drafts,
     openalex,
     pmc,
@@ -115,6 +116,7 @@ def create_app(database: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         store.initialize(path)
+        library_catalog.initialize(path)
         yield
 
     app = FastAPI(
@@ -174,6 +176,11 @@ def create_app(database: Path | None = None) -> FastAPI:
             return JSONResponse({"detail": "请检查课题、文件和交接记录的格式。"}, 422)
         if request.url.path.startswith("/_ai/"):
             return JSONResponse({"detail": "请检查模型、页码和参数格式。"}, 422)
+        if request.url.path.startswith("/_library/catalog/"):
+            first = exc.errors()[0]
+            if first["loc"][-1] == "url":
+                return JSONResponse({"detail": "请检查网址，请勿附带用户名或密码。"}, 422)
+            return JSONResponse({"detail": "请检查题名、作者、年份、字段长度或分类。"}, 422)
         if request.url.path.startswith("/_library/"):
             return JSONResponse(
                 {"detail": "请检查搜索词、来源或文献编号（PMC、OpenAlex、arXiv）。"}, 422
@@ -233,6 +240,16 @@ def create_app(database: Path | None = None) -> FastAPI:
                     authors=item.entry.authors,
                     year=int(item.entry.year) if item.entry.year else None,
                     check_front_page=item.verify,
+                    on_insert=library_catalog.import_source(
+                        path,
+                        item.source,
+                        identifier=item.identifier,
+                        version=item.version,
+                        license_name=item.license,
+                        url=item.link,
+                        doi=item.entry.doi,
+                        journal=item.entry.journal,
+                    ),
                 )
                 return {
                     "paper": paper,
@@ -243,7 +260,22 @@ def create_app(database: Path | None = None) -> FastAPI:
                 }
             doc = pmc.download(body.pmcid)
             paper, existing = store.import_document(
-                path, doc.pdf, body.pmcid, title=doc.title, authors=doc.authors, year=doc.year
+                path,
+                doc.pdf,
+                body.pmcid,
+                title=doc.title,
+                authors=doc.authors,
+                year=doc.year,
+                on_insert=library_catalog.import_source(
+                    path,
+                    "PMC",
+                    identifier=body.pmcid,
+                    version=str(doc.version),
+                    license_name=doc.license,
+                    url=f"https://pmc.ncbi.nlm.nih.gov/articles/{body.pmcid}/",
+                    doi=doc.doi,
+                    journal=doc.journal,
+                ),
             )
             return {
                 "paper": paper,
@@ -269,7 +301,13 @@ def create_app(database: Path | None = None) -> FastAPI:
         # Serialize before reading spooled uploads so multiple large PDF copies
         # do not occupy memory at the same time during parsing and SQLite insertion.
         with importing:
-            return store.import_paper(path, read_file(file, MAX_PDF_BYTES), name)
+            paper, _ = store.import_document(
+                path,
+                read_file(file, MAX_PDF_BYTES),
+                name,
+                on_insert=library_catalog.import_source(path, "本机 PDF"),
+            )
+            return paper
 
     @app.get("/api/papers/{paper_id}")
     def detail(paper_id: str):
@@ -424,6 +462,7 @@ def create_app(database: Path | None = None) -> FastAPI:
         return download(export_csv(item), f"{plot_id}-{item['data_origin']}.csv")
 
     app.include_router(ai_local.router(path))
+    app.include_router(library_catalog.router(path, importing))
     app.include_router(group_local.router(path, importing))
     app.include_router(inquiry_local.router(path))
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

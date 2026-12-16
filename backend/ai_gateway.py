@@ -39,6 +39,14 @@ PRESETS = {
 }
 
 
+def bailian_host(host: str) -> bool:
+    return host in {
+        "dashscope.aliyuncs.com",
+        "dashscope-us.aliyuncs.com",
+        "dashscope-intl.aliyuncs.com",
+    } or bool(re.fullmatch(r"[a-z0-9-]+\.[a-z0-9-]+\.maas\.aliyuncs\.com", host))
+
+
 def destination(base_url: str, trusted_host: str) -> Gateway:
     """Validate the original spelling before any URL normalization or DNS lookup."""
     match = _BASE.fullmatch(base_url)
@@ -57,6 +65,9 @@ def destination(base_url: str, trusted_host: str) -> Gateway:
     if trusted_host != host:
         raise ValueError("请重新确认接收密钥与文字的域名。")
     path = match[2].removesuffix("/") or "/v1"
+    path = path.removesuffix("/models")
+    if path == "/api/v1" and bailian_host(host):
+        path = "/compatible-mode/v1"
     suffix = "/chat/completions"
     return Gateway(host, path if path.endswith(suffix) else path + suffix)
 

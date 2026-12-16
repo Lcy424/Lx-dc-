@@ -4,7 +4,9 @@
   var API = global.Paper2LabAPI;
   var PlotEngine = global.Paper2LabPlot;
   const reader = global.Paper2LabReader;
+  const stream = global.PaperPageStream;
   const methods = global.Paper2LabMethods;
+  const desktop = global.PaperDesktop;
 
   // =========================================================================
   // Application State
@@ -36,6 +38,7 @@
     highlightedParameter: null,
     reviewing: new Set(),
     selectedPageText: '',
+    selectedTextPage: null,
 
     // Parameters Filter & Supplement
     paramFilter: 'all', // 'all' | 'pending_review' | 'verified' | 'rejected'
@@ -279,6 +282,11 @@
     if (state.viewMode === 'compare' && state.compareSection) params.set('section', state.compareSection);
     if (state.selectedRunId) params.set('run', state.selectedRunId);
     if (state.selectedPlotId) params.set('plot', state.selectedPlotId);
+    if (desktop?.library) {
+      params.delete('page');
+      params.delete('tab');
+      params.set('view', 'library');
+    }
     const groupId = global.GroupLibrary?.active();
     if (groupId) {
       params.set('group', groupId);
@@ -307,6 +315,11 @@
     }
     var target = parseHashState();
     if (!target.paper || !state.papers.some(function (p) { return p.paper_id === target.paper; })) return;
+    if (desktop && target.paper !== state.activePaperId) {
+      desktop.open(target.paper, false, target.page);
+      syncUrlHash();
+      return;
+    }
     closeMobileSidebar();
     closeLightbox();
     var search = $('online-dialog');
@@ -540,6 +553,13 @@
       state.isLoadingPapers = false;
       renderPaperList();
 
+      if (desktop?.library) return;
+      if (desktop && hashState?.paper && !state.papers.some(p => p.paper_id === hashState.paper)) {
+        document.title = '文献未找到';
+        setGlobalError('文献未找到', '请回到「我的文库」重新选择或导入 PDF。');
+        renderWorkspaceVisibility();
+        return;
+      }
       if (state.papers.length === 0) {
         state.activePaperId = null;
         state.detail = null;
@@ -623,6 +643,7 @@
       setGlobalError('', '');
 
       var paper = state.detail.paper;
+      if (desktop) document.title = paper.title || '未命名文献';
       var maxPage = Math.max(1, Number(paper.page_count) || state.detail.pages.length || 1);
 
       if (!isSamePaper || !opts.preserveSelection) {
@@ -706,6 +727,10 @@
 
       renderAll();
       syncUrlHash();
+      desktop?.ready((page, excerpt) => {
+        global.Paper2LabAI.minimizeForReader(page);
+        showPassage(page, excerpt);
+      });
 
       if (opts.scrollToTarget) {
         scrollElementBelowTopbar(opts.scrollToTarget);
@@ -837,6 +862,10 @@
   }
 
   function renderPaperList() {
+    if (desktop?.library) {
+      if (!state.isLoadingPapers) desktop.update(state.papers);
+      return;
+    }
     var container = dom.paperListContainer;
     clearEl(container);
 
@@ -850,11 +879,12 @@
       return;
     }
 
-    var filtered = state.papers.filter(function (paper) {
+    var filtered = state.papers.map(global.Bibliography.display).filter(function (paper) {
       if (!q) return true;
       var haystack = [
         paper.title || '',
         Array.isArray(paper.authors) ? paper.authors.join(' ') : '',
+        paper.journal || '', paper.doi || '', paper.tags || '',
         paper.year !== null && paper.year !== undefined ? String(paper.year) : '',
         paper.paper_id || ''
       ].join(' ').toLowerCase();
@@ -893,9 +923,13 @@
           type: 'button',
           className: 'paper-card' + (isActive ? ' is-active' : ''),
           title: '文献编号：' + String(paper.paper_id || ''),
-          attrs: { role: 'listitem', 'aria-current': isActive ? 'true' : 'false' },
-          onClick: function () {
+          attrs: { role: 'listitem', 'aria-current': isActive ? 'true' : 'false', 'data-paper-id': paper.paper_id },
+          onClick: function (event) {
             closeMobileSidebar();
+            if (desktop) {
+              if (!isActive || event.shiftKey) desktop.open(paper.paper_id, event.shiftKey);
+              return;
+            }
             if (String(paper.paper_id) !== String(state.activePaperId)) {
               selectPaper(paper.paper_id, { preserveSelection: false });
             }
@@ -936,9 +970,6 @@
     var paper = getCurrentPaper();
     if (!paper) return;
 
-    dom.activePaperTitle.textContent = paper.title || '未命名文献';
-    dom.activePaperTitle.title = '文献编号：' + String(paper.paper_id || '');
-
     clearEl(dom.activePaperBadges);
     if (paper.is_demo) {
       dom.activePaperBadges.appendChild(createBadge(
@@ -954,7 +985,26 @@
       hasAi ? 'AI 摘录保留原句和页码，需人工核对' : '导入时只在本机提取，AI 解析需手动发起'
     ));
 
-    // Only display non-empty metadata (no "年份未标明" or empty placeholders)
+    renderCitation(global.Bibliography.display(paper));
+    reader.info(paper, meta => {
+      if (getCurrentPaper()?.paper_id !== meta.paper_id) return;
+      renderCitation(meta);
+      if (!desktop?.library) renderPaperList();
+    });
+
+    if (API.isSafeUrl(paper.storage_ref)) {
+      dom.activePaperPdfLink.href = paper.storage_ref.trim();
+      dom.activePaperPdfLink.hidden = false;
+    } else {
+      dom.activePaperPdfLink.href = '#';
+      dom.activePaperPdfLink.hidden = true;
+    }
+  }
+
+  function renderCitation(paper) {
+    dom.activePaperTitle.textContent = paper.title || '未命名文献';
+    dom.activePaperTitle.title = '文献编号：' + String(paper.paper_id || '');
+    if (desktop && !desktop.library) document.title = dom.activePaperTitle.textContent;
     clearEl(dom.activePaperMeta);
     var metaItems = [];
     if (Array.isArray(paper.authors) && paper.authors.length > 0) {
@@ -969,16 +1019,6 @@
     }
     for (var m = 0; m < metaItems.length; m++) {
       dom.activePaperMeta.appendChild(createEl('span', { text: metaItems[m] }));
-    }
-
-    reader.info(paper, getPageRecord(1)?.text);
-
-    if (API.isSafeUrl(paper.storage_ref)) {
-      dom.activePaperPdfLink.href = paper.storage_ref.trim();
-      dom.activePaperPdfLink.hidden = false;
-    } else {
-      dom.activePaperPdfLink.href = '#';
-      dom.activePaperPdfLink.hidden = true;
     }
   }
 
@@ -1051,7 +1091,7 @@
     return { found: true, mark: mark };
   }
 
-  function renderPageViewer() {
+  function renderPageViewer(jump) {
     var paper = getCurrentPaper();
     if (!paper) return;
     var totalPages = Math.max(1, Number(paper.page_count) || getPages().length || 1);
@@ -1076,42 +1116,24 @@
     }
 
     dom.zoomLevelLabel.textContent = state.pageZoom + '%';
-    $('page-sheet').style.width = state.pageZoom + '%';
-
-    var imageUrl = pageRec && pageRec.image_url ? pageRec.image_url : '';
-    if (API.isSafeUrl(imageUrl)) {
-      dom.pageImagePlaceholder.hidden = true;
-      dom.pageImageEl.hidden = false;
-      dom.pageImageEl.alt = (paper.title || '论文') + ' 第 ' + state.activePage + ' 页';
-      if (dom.pageImageEl.getAttribute('data-current-src') !== imageUrl) {
-        dom.pageImageEl.setAttribute('data-current-src', imageUrl);
-        $('page-image-stage').scrollTo(0, 0);
-        dom.pageImageEl.src = imageUrl;
-      }
-      dom.btnOpenLightbox.disabled = false;
-    } else {
-      dom.pageImageEl.hidden = true;
-      dom.pageImageEl.removeAttribute('src');
-      dom.pageImageEl.removeAttribute('data-current-src');
-      dom.pageImagePlaceholder.textContent = '第 ' + state.activePage + ' 页暂无图像。';
-      dom.pageImagePlaceholder.hidden = false;
-      dom.btnOpenLightbox.disabled = true;
-    }
+    const transcript = stream.render(paper, getPages(), totalPages, state.activePage,
+      state.pageDisplay, state.pageZoom, jump);
+    dom.btnOpenLightbox.disabled = !API.isSafeUrl(pageRec?.image_url);
+    if (stream.expanded()) dom.lightboxSubtitle.textContent = pageSubtitle();
 
     dom.pageTextHeading.textContent = '第 ' + state.activePage + ' 页原文';
 
     var activeQuoteForPage = (state.highlightedQuote && Number(state.highlightedQuotePage) === Number(state.activePage))
       ? state.highlightedQuote
       : '';
-    var highlightRes = renderVerbatimTextWithHighlight(
-      dom.pageTextContent,
-      pageRec ? pageRec.text : '',
-      activeQuoteForPage
-    );
+    const highlightRes = activeQuoteForPage
+      ? renderVerbatimTextWithHighlight(transcript, pageRec?.text, activeQuoteForPage)
+      : null;
 
     updateQuoteStatus();
-    if (state.pageDisplay === 'text' && highlightRes.mark) {
+    if (state.pageDisplay === 'text' && highlightRes?.mark) {
       highlightRes.mark.scrollIntoView({ block: 'center' });
+      stream.remember();
     }
 
     renderDetectedFigureSuggestions();
@@ -1146,19 +1168,36 @@
     $('method-rows').querySelector('.is-current')?.classList.remove('is-current');
   }
 
-  function jumpToPage(pageNum, quoteToHighlight, parameterId, source) {
-    const paper = getCurrentPaper();
-    if (!paper) return;
-    const maxPage = Math.max(1, Number(paper.page_count) || getPages().length || 1);
-    const page = Math.max(1, Math.min(maxPage, Number(pageNum) || 1));
+  function changePage(page) {
     clearQuote();
     if (state.activePage !== page) {
       state.selectedPageText = '';
       dom.btnUseSelectionQuote.disabled = true;
       dom.pageTextSelectionHint.hidden = true;
-      dom.pageTextContent.scrollTop = 0;
     }
     state.activePage = page;
+  }
+
+  // Scrolling updates the reading context without repositioning the stack,
+  // moving the report or touching a partially completed experiment form.
+  function followReadingPage(page) {
+    if (page === state.activePage || !getCurrentPaper()) return;
+    changePage(page);
+    state.reportPage = page;
+    renderPageViewer();
+    if (state.paramCurrentPageOnly) {
+      renderParametersPanel();
+      dom.parameterList.scrollTop = 0;
+    }
+    syncUrlHash();
+  }
+
+  function jumpToPage(pageNum, quoteToHighlight, parameterId, source) {
+    const paper = getCurrentPaper();
+    if (!paper) return;
+    const maxPage = Math.max(1, Number(paper.page_count) || getPages().length || 1);
+    const page = Math.max(1, Math.min(maxPage, Number(pageNum) || 1));
+    changePage(page);
     if (quoteToHighlight) {
       state.highlightedParameter = parameterId || null;
       state.highlightedQuote = String(quoteToHighlight);
@@ -1166,7 +1205,7 @@
       // Numeric candidates without stored coordinates use the transcript.
       state.pageDisplay = parameterId ? 'image' : 'text';
     }
-    renderPageViewer();
+    renderPageViewer(true);
     // Keep the clicked row, expanded citations and keyboard focus in place.
     if (!parameterId || (state.paramCurrentPageOnly && page !== state.reportPage)) {
       state.reportPage = page;
@@ -2802,6 +2841,11 @@
       renderPaperList();
       return;
     }
+    if (desktop) {
+      renderPaperList();
+      desktop.open(paper.paper_id, false);
+      return;
+    }
     state.searchQuery = '';
     dom.paperSearchInput.value = '';
     state.viewMode = 'evidence';
@@ -2930,37 +2974,52 @@
     showLightbox(imageUrl, subtitle, triggerEl, '论文原页');
   }
 
+  function pageSubtitle() {
+    return (getCurrentPaper()?.title || '论文') + ' · 第 ' + state.activePage + ' 页';
+  }
+
+  function openReadingPage(page, trigger) {
+    if (!API.isSafeUrl(getPageRecord(page)?.image_url)) return;
+    if (state.activePage !== page) jumpToPage(page);
+    showLightbox(null, pageSubtitle(), trigger, '论文原页');
+  }
+
   function showLightbox(imageUrl, subtitle, triggerEl, title) {
     $('lightbox-title').textContent = title;
     dom.lightboxImg.alt = title + '大图';
     state.lightboxTriggerEl = triggerEl || document.activeElement;
     state.lightboxZoom = 100;
-    dom.lightboxImg.src = imageUrl;
-    dom.lightboxImg.style.width = '100%';
     dom.lightboxSubtitle.textContent = subtitle || '';
     dom.lightboxZoomLabel.textContent = '100%';
     dom.lightboxModal.hidden = false;
-    $('lightbox-body').scrollTo(0, 0);
-    dom.btnCloseLightbox.focus();
+    if (imageUrl) {
+      dom.lightboxImg.src = imageUrl;
+      dom.lightboxImg.style.width = '100%';
+      $('lightbox-body').scrollTo(0, 0);
+      dom.btnCloseLightbox.focus();
+    } else {
+      stream.expand(true, state.lightboxZoom);
+      $('lightbox-body').focus({ preventScroll: true });
+    }
   }
 
   function closeLightbox() {
     if (dom.lightboxModal.hidden) return;
+    if (stream.expanded()) stream.expand(false, state.pageZoom);
     dom.lightboxModal.hidden = true;
     if (state.chartPreviewUrl) {
       dom.lightboxImg.removeAttribute('src');
       URL.revokeObjectURL(state.chartPreviewUrl);
       state.chartPreviewUrl = null;
     }
-    if (state.lightboxTriggerEl && typeof state.lightboxTriggerEl.focus === 'function') {
-      state.lightboxTriggerEl.focus();
-    }
+    state.lightboxTriggerEl?.focus({ preventScroll: true });
   }
 
   function updateLightboxZoom(nextZoom) {
     state.lightboxZoom = Math.max(50, Math.min(260, nextZoom));
     dom.lightboxZoomLabel.textContent = state.lightboxZoom + '%';
-    dom.lightboxImg.style.width = state.lightboxZoom + '%';
+    if (stream.expanded()) stream.resize(state.lightboxZoom);
+    else dom.lightboxImg.style.width = state.lightboxZoom + '%';
   }
 
   function captureVerbatimSelection() {
@@ -2976,9 +3035,20 @@
     if (!anchorNode || !focusNode || !dom.pageTextContent.contains(anchorNode) || !dom.pageTextContent.contains(focusNode)) {
       return;
     }
+    const pageOf = node => (node.nodeType === 1 ? node : node.parentElement)
+      ?.closest('[data-text-page]')?.dataset.textPage;
+    const page = pageOf(anchorNode);
+    if (!page || page !== pageOf(focusNode)) {
+      state.selectedPageText = '';
+      dom.btnUseSelectionQuote.disabled = true;
+      dom.pageTextSelectionHint.textContent = '请在同一页内划选引文';
+      dom.pageTextSelectionHint.hidden = false;
+      return;
+    }
     var txt = sel.toString();
     if (txt && txt.trim().length > 0) {
       state.selectedPageText = txt;
+      state.selectedTextPage = Number(page);
       dom.btnUseSelectionQuote.disabled = false;
       dom.pageTextSelectionHint.textContent = '已选中 ' + txt.length + ' 字，可填入补录引文';
       dom.pageTextSelectionHint.hidden = false;
@@ -3002,7 +3072,7 @@
     if (!state.manualDrawerOpen) {
       toggleManualParamDrawer(true);
     }
-    dom.mpPage.value = String(state.activePage);
+    dom.mpPage.value = String(state.selectedTextPage);
     dom.mpQuote.value = state.selectedPageText;
     updateManualQuoteValidation();
     dom.mpDisplayName.focus();
@@ -3062,8 +3132,6 @@
       zoomLevelLabel: $('zoom-level-label'),
       btnZoomIn: $('btn-zoom-in'),
       btnOpenLightbox: $('btn-open-lightbox'),
-      pageImagePlaceholder: $('page-image-placeholder'),
-      pageImageEl: $('page-image-el'),
       pageTextSection: $('page-text-section'),
       pageTextHeading: $('page-text-heading'),
       btnUseSelectionQuote: $('btn-use-selection-quote'),
@@ -3244,6 +3312,7 @@
       }
     });
     bindDropzone(dom.pdfDropzone, handlePdfUpload);
+    if (desktop?.library) bindDropzone($('paper-catalog'), file => desktop.drop(file, handlePdfUpload));
 
     // Page viewer
     dom.btnPrevPage.addEventListener('click', function () { jumpToPage(state.activePage - 1); });
@@ -3254,6 +3323,7 @@
     const tabs = Array.from(document.querySelectorAll('.reader-tabs [role=tab]'));
     function selectReaderTab(tab) {
       state.showInfo = tab.id === 'reader-info-tab';
+      if (state.showInfo) reader.refreshInfo();
       state.showMethods = tab.id === 'reader-method-tab';
       renderViewVisibility();
       syncUrlHash();
@@ -3278,6 +3348,7 @@
     dom.btnCollapseText.addEventListener('click', function () {
       state.pageDisplay = 'image';
       renderPageViewer();
+      reader.center();
     });
 
     var dispBtns = document.querySelectorAll('[data-page-display]');
@@ -3285,6 +3356,7 @@
       dispBtns[d].addEventListener('click', function (evt) {
         state.pageDisplay = evt.currentTarget.getAttribute('data-page-display') || 'image';
         renderPageViewer();
+        if (state.pageDisplay === 'image') reader.center();
       });
     }
 
@@ -3299,20 +3371,7 @@
       reader.center();
     });
 
-    function openActivePageLightbox(trigger) {
-      var rec = getPageRecord(state.activePage);
-      var paper = getCurrentPaper();
-      if (rec && API.isSafeUrl(rec.image_url)) {
-        openLightbox(rec.image_url, (paper ? paper.title : '') + ' · 第 ' + state.activePage + ' 页', trigger);
-      }
-    }
-    dom.btnOpenLightbox.addEventListener('click', function () { openActivePageLightbox(dom.btnOpenLightbox); });
-    dom.pageImageEl.addEventListener('click', function () { openActivePageLightbox(dom.pageImageEl); });
-    dom.pageImageEl.addEventListener('error', function () {
-      dom.pageImageEl.hidden = true;
-      dom.pageImagePlaceholder.textContent = '原页图像加载失败，请刷新重试。';
-      dom.pageImagePlaceholder.hidden = false;
-    });
+    dom.btnOpenLightbox.addEventListener('click', () => openReadingPage(state.activePage, dom.btnOpenLightbox));
 
     // Verbatim selection
     dom.pageTextContent.addEventListener('mouseup', captureVerbatimSelection);
@@ -3629,6 +3688,10 @@
       syncUrl: syncUrlHash,
       setPapers: papers => { state.papers = papers; renderPaperList(); },
       async openPaper(id, page, excerpt) {
+        if (desktop && state.activePaperId !== id) {
+          desktop.open(id, false, page, excerpt);
+          return;
+        }
         if (state.activePaperId !== id || !getCurrentPaper()) {
           await selectPaper(id, {preserveSelection: false});
         }
@@ -3639,9 +3702,92 @@
     });
   }
 
+  function initReaderCatalog() {
+    const root = $('paper-catalog');
+    const manager = $('btn-view-catalog');
+    const modal = document.createElement('dialog');
+    modal.className = 'pc-window';
+    modal.setAttribute('aria-label', '我的文库');
+    document.body.append(modal);
+    modal.append(root);
+    manager.hidden = root.hidden = false;
+    function back() { modal.close(); }
+    const catalog = global.PaperCatalog.mount(root, {
+      back,
+      changed(papers) {
+        state.papers = papers;
+        renderPaperList();
+        reader.refreshInfo();
+      },
+      open(id, separate) {
+        if (desktop) {
+          back();
+          desktop.open(id, separate);
+          return;
+        }
+        if (separate) {
+          const url = new URL(global.location.href);
+          url.hash = new URLSearchParams({paper: id, page: 1, view: 'evidence'}).toString();
+          global.open(url.href, '_blank', 'noopener');
+          return;
+        }
+        back();
+        closeMobileSidebar();
+        if (state.activePaperId !== id) selectPaper(id, {preserveSelection: false});
+        else $('workspace-main').focus();
+      },
+      group() { back(); $('btn-group-library').click(); },
+      online() { back(); $('btn-online-search').click(); }
+    });
+    bindDropzone(root, catalog.importFile);
+    manager.addEventListener('click', () => {
+      modal.showModal();
+      catalog.update();
+    });
+    $('library-sidebar').addEventListener('contextmenu', event => {
+      if (event.target.closest('input,textarea,a')) return;
+      event.preventDefault();
+      modal.showModal();
+      catalog.showMenu(event.target.closest('[data-paper-id]')?.dataset.paperId,
+        event.clientX, event.clientY);
+    });
+  }
+
   function boot() {
     cacheDom();
+    stream.bind(followReadingPage, page => openReadingPage(page, $('page-image-stage')));
     bindEvents();
+    if (!desktop?.library) {
+      initReaderCatalog();
+      const syncLabels = async () => {
+        try {
+          await global.Bibliography.index();
+          renderPaperList();
+        } catch (_) {
+          // Keep the original citation readable when the local catalog is unavailable.
+        }
+      };
+      syncLabels();
+      global.Bibliography.channel?.addEventListener('message', () => {
+        syncLabels();
+        reader.refreshInfo();
+      });
+    }
+    desktop?.mount(async () => {
+      // A tab switch may reveal a PDF just imported elsewhere. Refresh only
+      // the list, leaving drafts, zoom, highlights and scroll position intact.
+      if (state.isLoadingPapers) return;
+      const before = state.papers;
+      try {
+        const list = await API.listPapers();
+        if (state.papers !== before || !Array.isArray(list)) return;
+        if (JSON.stringify(before) === JSON.stringify(list)) return;
+        state.papers = list;
+        renderPaperList();
+      } catch (error) {
+        showToast('未能同步文献列表，请刷新重试', 'error');
+      }
+    }, papers => { state.papers = papers; });
     global.addEventListener('hashchange', followPaperLink);
     methods.init(source => jumpToPage(source.page, source.quote, source.id, source));
     initAiBridge();

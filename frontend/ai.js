@@ -46,7 +46,7 @@
   };
 
   // =========================================================================
-  // Safe Helpers (Zero innerHTML, Zero Key Persistence, Same-Origin Only)
+  // DOM helpers and same-origin requests. Storage is isolated in ai-profiles.js.
   // =========================================================================
 
   function $(id) {
@@ -212,8 +212,11 @@
     try {
       if (new URL(value).hostname !== host) return invalid;
     } catch (_) { return invalid; }
+    if (path.endsWith('/models')) path = path.slice(0, -7);
+    const bailian = /^(?:dashscope(?:-us|-intl)?|[a-z0-9-]+\.[a-z0-9-]+\.maas)\.aliyuncs\.com$/.test(host);
+    if (bailian && path === '/api/v1') path = '/compatible-mode/v1';
     if (!path.endsWith('/chat/completions')) path += '/chat/completions';
-    return { valid: true, trimmed: value, host: host, resolvedPath: path };
+    return { valid: true, trimmed: value, host: host, resolvedPath: path, bailian };
   }
 
   function setInlineError(el, message) {
@@ -410,10 +413,9 @@
         headers: { Accept: 'application/json' }
       });
 
-      state.configLoading = false;
-      state.configPromise = null;
-
       if (!res.ok) {
+        state.configLoading = false;
+        state.configPromise = null;
         state.configError = formatSafeError(res.status, res.payload);
         if (state.dialogOpen) renderDialogAll();
         return false;
@@ -421,6 +423,8 @@
 
       var parsed = parseConfigPayload(res.payload);
       if (!parsed) {
+        state.configLoading = false;
+        state.configPromise = null;
         state.configError = 'AI 配置格式无效，请检查本地服务。';
         if (state.dialogOpen) renderDialogAll();
         return false;
@@ -436,6 +440,13 @@
         suggestions.appendChild(createEl('option', { text: entry.name, attrs: { value: entry.url } }));
       });
       purpose.setPrompts(res.payload.prompts, res.payload.disciplines);
+      profiles.init(Boolean(res.payload.desktop_vault), profilesChanged);
+      $('ai-save-scope').textContent = res.payload.desktop_vault
+        ? '密钥由 Windows 当前账户加密保存，所有论文共用，清除后失效。'
+        : '密钥加密保存在当前浏览器。清除密钥或本站数据后失效。';
+      await restoreProfiles();
+      state.configLoading = false;
+      state.configPromise = null;
       state.configLoaded = true;
       state.configError = '';
 
@@ -619,39 +630,191 @@
     els.parseForm.hidden = !state.configLoaded;
   }
 
-  // The active destination and its secret move together. Editing never changes a live request.
+  const profiles = global.AiProfiles.create(fetchSameOriginJson, formatSafeError);
+  let savedProfiles = [], profileError = '', profileRevision = 0;
+  let modelList = [], modelRequest, modelTimer, modelEdited = false, savingProfile = false;
+  let queryAttempted = false;
+
+  function applyProfiles(records, keepSelection = false) {
+    savedProfiles = records.flatMap(record => {
+      const provider = state.providers.find(p => p.id === record.provider);
+      if (!provider || !isValidModelId(record.model)) return [];
+      const url = record.base_url || '';
+      if (isCustomProvider(provider) ? !evaluateBaseUrl(url).valid : url) return [];
+      return [{ ...record, url, provider, models: (record.models || []).filter(isValidModelId) }];
+    });
+    const services = $('ai-parse-service');
+    services.replaceChildren(...savedProfiles.map(p => new Option(p.url || p.provider.name, p.profile_id)));
+    // Opening another service elsewhere must not redirect an in-progress review.
+    const selected = keepSelection && savedProfiles.find(p => p.profile_id === connection?.profile_id);
+    const active = selected || savedProfiles[0] || null;
+    services.value = active?.profile_id || '';
+    if (!connection || active?.profile_id !== connection.profile_id) {
+      connection = active;
+      clearTrustHost();
+      setRunModels();
+    }
+    profileError = '';
+  }
+
+  async function restoreProfiles() {
+    const request = ++profileRevision;
+    try {
+      const records = await profiles.load();
+      if (request === profileRevision) applyProfiles(records, state.dialogOpen);
+    } catch (error) {
+      if (request !== profileRevision) return;
+      applyProfiles([]);
+      profileError = error.message;
+    }
+  }
+
+  async function profilesChanged() {
+    await restoreProfiles();
+    if ($('ai-settings-page').open && !savingProfile) fillSettings(connection);
+    if (state.dialogOpen) renderFormState();
+  }
+
   function settingsTarget() {
     const provider = getSelectedProvider();
     const custom = isCustomProvider(provider);
     const url = custom ? els.baseUrlInput.value.trim() : '';
+    const saved = savedProfiles.find(p => p.provider.id === provider?.id && p.url === url);
+    const key = els.keyInput.value.trim();
     const model = els.modelInput.value.trim();
-    const sameTarget = connection && provider && provider.id === connection.provider.id && url === connection.url;
-    return {provider, custom, url, model, sameTarget};
+    const valid = provider && (!custom || evaluateBaseUrl(url).valid);
+    const hasKey = key ? /^[!-~]{8,2048}$/.test(key) : Boolean(saved);
+    const exposed = [key, saved?.key].some(secret => secret?.length >= 8 &&
+      [model, url].some(value => value.toLowerCase().includes(secret.toLowerCase())));
+    return {provider, custom, saved, url, model, key, valid: valid && hasKey && !exposed, exposed};
+  }
+
+  function choices(select, models, value) {
+    const options = models.map(id => new Option(id, id));
+    options.push(new Option('手动填写模型 ID…', ''));
+    select.replaceChildren(...options);
+    select.value = models.includes(value) ? value : '';
+  }
+
+  function setRunModels() {
+    $('ai-run-choice').hidden = !connection;
+    $('ai-parse-service').value = connection?.profile_id || '';
+    $('ai-run-model').value = '';
+    $('ai-run-model').hidden = true;
+    const names = connection ? [...new Set([connection.model, ...connection.models])] : [];
+    choices($('ai-parse-model'), names, connection?.model);
+    if (connection) $('ai-parse-model').options[0].textContent += '（默认）';
+  }
+
+  const runModel = () => $('ai-parse-model').value || $('ai-run-model').value.trim();
+
+  function setList(models, message) {
+    modelList = models;
+    const select = $('ai-model-choice');
+    choices(select, models, els.modelInput.value.trim());
+    select.hidden = !models.length;
+    els.modelInput.hidden = Boolean(select.value);
+    $('ai-model-status').textContent = message || (models.length
+      ? '服务商列出 ' + models.length + ' 个模型，请选支持对话和 JSON 的型号。'
+      : '支持自动查询，也可手动填写模型 ID。');
+  }
+
+  function cancelList() {
+    clearTimeout(modelTimer);
+    modelTimer = null;
+    queryAttempted = false;
+    modelRequest?.controller.abort();
+    modelRequest = null;
   }
 
   function renderSettings() {
-    const {provider, custom, url, model, sameTarget} = settingsTarget();
+    const {provider, custom, url, model, saved, valid, exposed} = settingsTarget();
     const check = custom && evaluateBaseUrl(url);
     const invalidUrl = custom && !check.valid && !check.empty;
     const invalidModel = Boolean(model && !isValidModelId(model));
-    els.modelInput.placeholder = custom ? 'org/model:tag' : '模型名称';
     els.modelInput.setAttribute('aria-invalid', String(invalidModel));
     setInlineError(els.modelError, invalidModel ? '请填写服务商给出的模型 ID。' : '');
     els.customUrlField.hidden = !custom;
     setInlineError(els.baseUrlError, invalidUrl ? check.error : '');
     els.baseUrlInput.setAttribute('aria-invalid', String(invalidUrl));
     els.baseUrlHint.hidden = !check.valid;
-    els.baseUrlHint.textContent = check.valid ? '请求路径 ' + check.resolvedPath : '';
+    els.baseUrlHint.textContent = check.valid ? '请求路径 ' + check.resolvedPath +
+      (check.bailian && check.resolvedPath === '/compatible-mode/v1/chat/completions'
+        ? '，模型目录 /api/v1/models' : '') : '';
     $('ai-settings-host').textContent = custom ? check.host || '请填写有效地址' : provider?.host || '';
-    $('ai-settings-clear').hidden = !connection;
-    els.keyInput.placeholder = sameTarget ? '已配置，留空沿用' : '输入当前服务商的 API 密钥';
-    $('ai-settings-save').disabled = !provider || (custom && !check.valid) || !isValidModelId(model) ||
-      !(sameTarget || els.keyInput.value.trim());
-    setInlineError($('ai-settings-error'), '');
+    $('ai-list-consent-wrap').hidden = !custom || !check.valid;
+    $('ai-settings-clear').hidden = !savedProfiles.length && !profileError;
+    $('ai-settings-forget').hidden = !saved || savedProfiles.length < 2;
+    $('ai-settings-clear').textContent = savedProfiles.length > 1 ? '清除全部密钥' : '清除密钥';
+    $('ai-key-state').textContent = saved ? '已保存' : '';
+    els.keyInput.placeholder = saved ? '已配置，留空沿用' : '输入当前服务商的 API 密钥';
+    $('ai-settings-save').disabled = savingProfile || !valid || !isValidModelId(model);
+    $('ai-refresh-models').disabled = savingProfile || Boolean(modelRequest) || !valid ||
+      (custom && !$('ai-list-consent').checked);
+    $('ai-refresh-models').textContent = modelRequest ? '查询中…' : '刷新列表';
+    setInlineError($('ai-settings-error'), exposed ? '密钥只能填在 API 密钥栏。' : profileError);
+  }
+
+  function queryModels() {
+    clearTimeout(modelTimer);
+    modelTimer = null;
+    const {provider, custom, saved, url, key, valid} = settingsTarget();
+    if (!valid || savingProfile || modelRequest || !$('ai-settings-page').open ||
+        (custom && !$('ai-list-consent').checked)) return;
+    const request = {controller: new AbortController()};
+    queryAttempted = true;
+    modelRequest = request;
+    request.done = receiveModels(request, provider, url, saved, key);
+    return request.done;
+  }
+
+  async function receiveModels(request, provider, url, saved, key) {
+    renderSettings();
+    const timeout = setTimeout(() => request.controller.abort(), 18000);
+    $('ai-model-status').textContent = '正在查询模型列表…';
+    try {
+      const result = await profiles.discover(provider, url, saved, key, request.controller.signal);
+      if (modelRequest !== request) return;
+      const models = Array.isArray(result) ? [...new Set(result.filter(isValidModelId))] : [];
+      if (!models.length) throw new Error('没有可列出的模型，可手动填写。');
+      if (!modelEdited && !models.includes(els.modelInput.value.trim())) {
+        els.modelInput.value = models.find(id => id === provider.model) || models[0];
+      }
+      setList(models);
+    } catch (error) {
+      if (modelRequest === request) {
+        setList(modelList, request.controller.signal.aborted ? '查询超时，可手动填写。' : error.message);
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (modelRequest === request) {
+        modelRequest = null;
+        renderSettings();
+      }
+    }
+  }
+
+  function fillSettings(profile) {
+    cancelList();
+    clearCredentialsAndTrust();
+    $('ai-list-consent').checked = false;
+    $('ai-settings-status').textContent = '';
+    const provider = profile?.provider || getSelectedProvider();
+    state.selectedProviderId = provider.id;
+    els.providerSelect.value = provider.id;
+    els.baseUrlInput.value = profile?.url || '';
+    els.modelInput.value = profile?.model || provider.model;
+    modelEdited = Boolean(profile);
+    $('ai-saved-field').hidden = savedProfiles.length === 0;
+    $('ai-saved').replaceChildren(...savedProfiles.map(p =>
+      new Option((p.url || p.provider.name) + ' · ' + p.model, p.profile_id)), new Option('添加其他服务…', ''));
+    $('ai-saved').value = profile?.profile_id || '';
+    setList(profile?.models || []);
+    renderSettings();
   }
 
   async function openSettings() {
-    if (state.isParsing || state.isSaving) return;
+    if (state.isParsing || state.isSaving || savingProfile) return;
     const page = $('ai-settings-page');
     $('ai-settings-back').textContent = state.dialogOpen ? '← 返回解析' : '← 返回工作台';
     $('ai-settings-form').hidden = true;
@@ -660,30 +823,63 @@
     clearCredentialsAndTrust();
     if (!page.open) showDialogModal(page);
     bridge.syncUrl();
+    const loaded = state.configLoaded;
     const ok = await ensureConfigLoaded();
+    if (loaded) await restoreProfiles();
     if (!page.open) return;
     if (!ok || !state.providers.length) {
       $('ai-settings-status').textContent = state.configError || '暂无可用服务商。';
       $('ai-settings-retry').hidden = false;
       return;
     }
-    $('ai-settings-status').textContent = connection ? '本页已配置 · ' + connection.provider.name : '';
-    const provider = connection?.provider || state.providers[0];
-    state.selectedProviderId = provider.id;
-    els.providerSelect.value = provider.id;
-    els.modelInput.value = connection?.model || provider.model;
-    els.baseUrlInput.value = connection?.url || '';
+    fillSettings(connection);
     $('ai-settings-form').hidden = false;
-    renderSettings();
     els.providerSelect.focus();
   }
 
-  function forgetConnection() {
-    connection = null;
-    clearCredentialsAndTrust();
-    els.baseUrlInput.value = '';
-    els.modelInput.value = '';
-    if (state.dialogOpen) renderFormState();
+  async function updateProfile(clear, individual = false) {
+    if (savingProfile) return;
+    const page = $('ai-settings-page');
+    const {provider, url, key, saved, valid} = settingsTarget();
+    if (!page.open || (!clear && !valid) || (individual && !saved)) return;
+    if (clear && savedProfiles.length > 1 && !confirm(individual
+      ? '清除当前服务的密钥？其他服务仍可使用。' : '清除本机已保存的全部 AI 密钥？')) return;
+    const pending = !clear && (modelRequest?.done || (key && !queryAttempted && queryModels()));
+    if (clear) cancelList();
+    savingProfile = true;
+    const revision = ++profileRevision;
+    $('ai-settings-form').inert = true;
+    try {
+      if (clear) {
+        const kept = await profiles.clear(individual ? saved.profile_id : null);
+        applyProfiles(kept);
+        fillSettings(connection);
+        $('ai-settings-status').textContent = '已清除密钥';
+      } else {
+        if (pending) {
+          $('ai-settings-status').textContent = '正在获取模型列表，完成后保存…';
+          await pending;
+          $('ai-settings-status').textContent = '';
+        }
+        if (revision !== profileRevision || !page.open) {
+          throw new Error('服务配置已更新，请重新打开 AI 配置。');
+        }
+        const model = els.modelInput.value.trim();
+        if (!isValidModelId(model)) throw new Error('请选择模型或填写模型 ID。');
+        const result = await profiles.save(provider, url, model, modelList, saved, key);
+        applyProfiles(result);
+        clearCredentialsAndTrust();
+        page.close();
+        if (!state.dialogOpen) bridge.notify('已保存 AI 配置。');
+      }
+    } catch (error) {
+      profileError = error.message;
+    } finally {
+      savingProfile = false;
+      $('ai-settings-form').inert = false;
+      if (page.open) renderSettings();
+      if (state.dialogOpen) renderFormState();
+    }
   }
 
   function bindSettings() {
@@ -691,54 +887,92 @@
     ['btn-ai-settings', 'ai-configure', 'ai-settings-retry'].forEach(id => {
       $(id).addEventListener('click', openSettings);
     });
-    $('ai-settings-back').addEventListener('click', () => page.close());
+    $('ai-settings-back').addEventListener('click', () => { if (!savingProfile) page.close(); });
+    page.addEventListener('cancel', e => { if (savingProfile) e.preventDefault(); });
     page.addEventListener('close', () => {
+      cancelList();
       clearCredentialsAndTrust();
       bridge.syncUrl();
       if (state.dialogOpen) renderFormState();
     });
-    $('ai-settings-clear').addEventListener('click', () => {
-      forgetConnection();
-      openSettings().then(() => { $('ai-settings-status').textContent = '已清除本页配置'; });
+    $('ai-settings-clear').addEventListener('click', () => updateProfile(true));
+    $('ai-settings-forget').addEventListener('click', () => updateProfile(true, true));
+    $('ai-saved').addEventListener('change', event => {
+      const selected = savedProfiles.find(p => p.profile_id === event.target.value);
+      if (!selected) state.selectedProviderId = CUSTOM_PROVIDER_ID;
+      fillSettings(selected);
     });
     els.providerSelect.addEventListener('change', () => {
       state.selectedProviderId = els.providerSelect.value;
-      els.baseUrlInput.value = '';
-      els.modelInput.value = getSelectedProvider()?.model || '';
-      clearCredentialsAndTrust();
-      renderSettings();
+      fillSettings(savedProfiles.find(p => p.provider.id === state.selectedProviderId));
     });
     els.baseUrlInput.addEventListener('input', () => {
+      cancelList();
       clearCredentialsAndTrust();
+      $('ai-list-consent').checked = false;
+      const {saved} = settingsTarget();
+      $('ai-saved').value = saved?.profile_id || '';
+      modelEdited = false;
+      els.modelInput.value = saved?.model || '';
+      setList(saved?.models || []);
       renderSettings();
     });
-    els.keyInput.addEventListener('input', renderSettings);
-    els.modelInput.addEventListener('input', renderSettings);
+    els.keyInput.addEventListener('input', event => {
+      cancelList();
+      const {saved, key} = settingsTarget();
+      if (key && saved && els.modelInput.value === saved.model) modelEdited = false;
+      setList(!key && saved ? saved.models : []);
+      renderSettings();
+      // A paste is complete. Ordinary typing waits until the user leaves the key field.
+      if (event.inputType === 'insertFromPaste' || event.data?.length >= 8) {
+        modelTimer = setTimeout(queryModels, 350);
+      }
+    });
+    els.keyInput.addEventListener('change', () => {
+      if (!queryAttempted && els.keyInput.value.trim()) queryModels();
+    });
+    $('ai-refresh-models').addEventListener('click', queryModels);
+    $('ai-list-consent').addEventListener('change', event => {
+      if (event.target.checked) queryModels();
+      else { cancelList(); setList(modelList); }
+      renderSettings();
+    });
+    $('ai-model-choice').addEventListener('change', event => {
+      modelEdited = true;
+      els.modelInput.hidden = Boolean(event.target.value);
+      els.modelInput.value = event.target.value;
+      if (!els.modelInput.hidden) els.modelInput.focus();
+      renderSettings();
+    });
+    els.modelInput.addEventListener('input', () => { modelEdited = true; renderSettings(); });
     $('ai-settings-form').addEventListener('submit', event => {
       event.preventDefault();
-      renderSettings();
-      if (!page.open || $('ai-settings-save').disabled) return;
-      const {provider, model, url, sameTarget} = settingsTarget();
-      const key = els.keyInput.value.trim() || (sameTarget && connection.key);
-      if (!key || !/^[!-~]{8,2048}$/.test(key) ||
-          [key, connection?.key].some(secret => secret &&
-            [model, url].some(value => value.toLowerCase().includes(secret.toLowerCase())))) {
-        setInlineError($('ai-settings-error'), '请检查密钥格式，勿将密钥放进模型名称或地址。');
-        return;
-      }
-      connection = {provider, model, url, key};
-      clearCredentialsAndTrust();
-      page.close();
-      if (!state.dialogOpen) bridge.notify('已应用 AI 配置，仅当前标签页有效。');
+      updateProfile(false);
     });
-    global.addEventListener('pagehide', forgetConnection);
+    $('ai-parse-service').addEventListener('change', event => {
+      const target = savedProfiles.find(p => p.profile_id === event.target.value);
+      if (!target || state.isParsing || state.isSaving) return;
+      connection = target;
+      clearTrustHost();
+      setRunModels();
+      renderFormState();
+    });
+    $('ai-parse-model').addEventListener('change', () => {
+      $('ai-run-model').hidden = Boolean($('ai-parse-model').value);
+      if (!$('ai-run-model').hidden) $('ai-run-model').focus();
+      renderFormState();
+    });
+    $('ai-run-model').addEventListener('input', renderFormState);
+    global.addEventListener('pagehide', () => {
+      ++profileRevision;
+      cancelList();
+      applyProfiles([]);
+      clearCredentialsAndTrust();
+    });
     global.addEventListener('pageshow', event => {
-      if (!event.persisted) return;
-      forgetConnection();
-      if (page.open) openSettings();
+      if (event.persisted && state.configLoaded) profilesChanged();
     });
   }
-
 
   function renderFormState() {
     var ctx = getContext();
@@ -756,8 +990,9 @@
     var provider = connection?.provider;
     var isCustom = isCustomProvider(provider);
     var urlCheck = isCustom ? evaluateBaseUrl(connection.url) : null;
-    $('ai-connection-name').textContent = connection
-      ? provider.name + ' · ' + connection.model : '请先配置 AI 服务';
+    $('ai-connection-name').textContent = connection ? provider.name : profileError || '请先配置 AI 服务';
+    $('ai-connection-name').hidden = savedProfiles.length > 1;
+    $('ai-parse-service').hidden = savedProfiles.length < 2;
     els.trustHostWrap.hidden = !isCustom;
     els.targetStrip.classList.toggle('is-custom', isCustom);
     els.trustHostName.textContent = isCustom ? urlCheck.host : '';
@@ -793,6 +1028,8 @@
     guide.setDisabled(busy || !state.configLoaded);
     purpose.setDisabled(busy || !state.configLoaded);
     $('ai-configure').disabled = busy;
+    $('ai-parse-service').disabled = $('ai-parse-model').disabled = $('ai-run-model').disabled = busy;
+    $('ai-run-model').setAttribute('aria-invalid', String(Boolean(runModel() && !isValidModelId(runModel()))));
     els.startPage.disabled = busy || !state.configLoaded;
     els.endPage.disabled = busy || !state.configLoaded;
     els.btnRangeCurrent.disabled = busy || !state.configLoaded;
@@ -818,7 +1055,7 @@
     els.submitBtn.classList.toggle('btn-secondary', Boolean(hasResult));
     els.submitBtn.classList.toggle('btn-primary', !hasResult);
     els.submitBtn.disabled = !state.configLoaded || state.providers.length === 0 || busy ||
-      !connection || !range.valid || customBlocked || !guide.ready();
+      !connection || !isValidModelId(runModel()) || !range.valid || customBlocked || !guide.ready();
   }
 
   function syncCheckboxesFromState() {
@@ -1149,6 +1386,8 @@
     }
 
     // Fresh open for current paper
+    connection = savedProfiles[0] || null;
+    setRunModels();
     state.minimized = false;
     state.minimizedPage = null;
     renderMinimizedBar();
@@ -1272,7 +1511,11 @@
       return;
     }
     var provider = connection.provider;
-    var model = connection.model;
+    var model = runModel();
+    if (!isValidModelId(model)) {
+      setInlineError(els.parseError, '请先选择模型或填写模型 ID。');
+      return;
+    }
     var isCustom = isCustomProvider(provider);
     var urlCheck = isCustom ? evaluateBaseUrl(connection.url) : null;
     if (isCustom && (!urlCheck.valid || !els.trustHost.checked || state.trustedUrl !== connection.url)) {
@@ -1289,8 +1532,8 @@
       return;
     }
 
-    var apiKey = connection.key;
-    if (guide.instruction().toLowerCase().includes(apiKey.toLowerCase())) {
+    var apiKey = connection.key || '';
+    if (apiKey && [model, guide.instruction()].some(value => value.toLowerCase().includes(apiKey.toLowerCase()))) {
       setInlineError(els.parseError, '请从解析要求中移除密钥。');
       return;
     }
@@ -1300,8 +1543,7 @@
 
     var headers = {
       'Content-Type': 'application/json; charset=utf-8',
-      'Accept': 'application/json',
-      'Authorization': 'Bearer ' + apiKey
+      'Accept': 'application/json'
     };
     var payloadObj = {
       paper_id: reqPaperId,
@@ -1311,6 +1553,8 @@
       end_page: range.endPage,
       consent: true
     };
+    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    else payloadObj.profile_id = connection.profile_id;
     if (purpose.value() !== "extract") payloadObj.purpose = purpose.value();
     const field = purpose.field();
     if (field) payloadObj.discipline = purpose.discipline();

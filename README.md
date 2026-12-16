@@ -19,7 +19,18 @@ uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)。在终端按 Ctrl+C 停止服务。
 
-默认数据库为 `storage/paper2lab.sqlite3`，首次启动自动建表。PDF、原始 CSV 和核验记录都保存在该文件中。可在启动前设置环境变量 `PAPER2LAB_DB` 指向另一个数据库，参考 [.env.example](.env.example)。如需备份，先停止服务，再复制数据库和同目录下的 `<数据库文件名>.methods`、`<数据库文件名>.groups.sqlite3`（如有）。请勿提交数据库或未经授权的文件。
+默认数据库为 `storage/paper2lab.sqlite3`，首次启动自动建表。PDF、原始 CSV 和核验记录都保存在该文件中。可在启动前设置环境变量 `PAPER2LAB_DB` 指向另一个数据库，参考 [.env.example](.env.example)。备份前先停止服务，整体复制资料目录，包括同名的 `.catalog.sqlite3`、`.methods`、`.groups.sqlite3` 等附属文件。请勿提交数据库或未经授权的文件。
+
+## 整理个人文库
+
+在桌面版点 **我的文库**，或在阅读器侧栏点 **管理文库**。右键列表空白处或使用 **＋ 新建**。单击一行查看详情，双击有 PDF 的条目打开阅读，双击无附件的条目继续编辑。
+
+- **分类** 可以交叉使用。一篇文献加入多个分类仍共用同一份 PDF。在分类名上右键可改名或删除分类，文献仍在全部文献中。
+- **文献条目** 用于先记录题名、作者、出版物、卷期和 DOI 等信息。以后选中该条目点 **添加 PDF**。已有独立题录的 PDF 不会被覆盖。
+- **笔记** 可单独保存、导出文本或生成独立 PDF。选 **新建 PDF** 可直接输入题名、作者和正文。已有文件用 **从电脑导入 PDF**。
+- 在右侧点 **编辑条目**，可填写标签、摘要、笔记及更多标识。首页识别结果只供核对，点 **填入首页识别结果** 只补空白项。题录改动不会重写论文原件。
+
+分类、手工题录和私人笔记留在本机。需要下一届接手的内容请整理到课题记录，导出前核对分享范围。详见[文库与条目约定](docs/contracts/local-catalog.md)。
 
 ## 课题组文献库
 
@@ -94,9 +105,10 @@ uv run --locked python -m scripts.setup_experiment_tools origin
 
 1. 在顶部打开 **AI 配置**。在窄屏上点击滑杆图标，也可以从解析页进入。
 2. 官方服务可选 DeepSeek、通义千问（北京）、OpenAI 或 Gemini。使用其他服务时选 **第三方（OpenAI 兼容）**，填入服务商提供的模型 ID 和 HTTPS 接口地址，例如 `https://openrouter.ai/api/v1` 或 `https://api.siliconflow.cn/v1`。服务须支持非流式 Chat Completions 和 JSON 回复。
-3. 填入该服务商签发的密钥，点击 **应用配置**。打开文献，点击 **AI 解析**，选择页码和 **解析目的**。展开 **系统提示词** 可看本次实际发送的指令。可在 **提取要求** 输入“只看退火温度和时间，略过参考文献”。工作台在本机按规则拆分，先展示 **整理后发送** 的内容。意思有偏差时可改写或清空。留空时按内置规则提取。
-4. 核对接收域名、选页原文和整理后的要求，确认有权分享。使用第三方时还要勾选接收确认。点击 **发送所选页并解析** 后，本机服务会发送选中文字、页码、行号和整理后的要求，每次最多选取 48,000 个字符。PDF 文件、其他页和实验记录留在本机。
-5. 在 **提取数据** 模式下，新增候选排在前面，已有项可展开查看。点击 **定位原句** 对照原页，勾选后点击 **加入待核验**。每次最多预览 60 条，人工核验后才能用于记录。想保留此次调用的时间、模型、用量和候选数，可在预览时点击 **导出使用记录**。
+3. 填入该服务商签发的密钥。官方服务在粘贴或离开输入框后查询模型，第三方还需勾选 **允许向此域名查询模型**。查询不带论文内容。选默认模型后点 **应用配置**。列表不可用时可手填模型 ID。
+4. 打开文献，点击 **AI 解析**，选择本次服务、**本次模型**、页码和 **解析目的**。只有一个服务时直接显示名称。本次选择不改默认配置。展开 **系统提示词** 可查看指令。可在 **提取要求** 输入“只看退火温度和时间，略过参考文献”。工作台按规则拆分，先展示 **整理后发送** 的内容。意思有偏差时可改写或清空。
+5. 核对接收域名、选页原文和整理后的要求，确认有权分享。使用第三方时还要勾选接收确认。点击 **发送所选页并解析** 后，本机服务会发送选中文字、页码、行号和整理后的要求，每次最多选取 48,000 个字符。PDF 文件、其他页和实验记录留在本机。
+6. 在 **提取数据** 模式下，新增候选排在前面，已有项可展开查看。点击 **定位原句** 对照原页，勾选后点击 **加入待核验**。每次最多预览 60 条，人工核验后才能用于记录。想保留此次调用的时间、模型、用量和候选数，可在预览时点击 **导出使用记录**。
 
 **文献研读** 可在 18 个学科中改选视角。只想看原文时，打开 **AI 解析 → 文献研读 → 本机查线索**，无需配置密钥。点线索可定位 PDF，含数值表的页还能预览原表散点图。发送给自选模型后，展开 **引文之外** 可查找尚未引用的内容。核对上下文后点 **加入课题**，编辑后保存。参见[实测与局限](docs/validation/discipline-workflow.md)、[36 个工作流与工具的取舍](docs/validation/workflow-sources.md)。
 
@@ -108,7 +120,7 @@ uv run --locked python -m scripts.setup_experiment_tools origin
 
 **论文绘图** 可从同表同组的完整数据行生成散点图，核对原行、交换坐标轴或导出 SVG。操作表和图表预览都不会创建实验记录。参见[跨学科实测](docs/validation/ai-disciplines.md)。
 
-密钥只在当前标签页内存中复用，刷新、关页或点击 **清除配置** 后失效。切换服务商或地址需另填密钥。服务商可能收取费用并按其条款处理文字。中止等待无法撤回已发出的请求。服务不可用时可继续在本地核验和补录。详见 [AI 解析与数据流](docs/contracts/ai-preview.md)。
+**密钥在本机保存，重启后仍可使用。** 桌面版使用当前 Windows 账户加密。网页版按浏览器和站点独立保存，换端口、清除网站数据或退出隐私模式后可能需要重新填写。共用设备请先清除配置，多个服务可单独清除或全部清除。删除本机副本不会吊销平台密钥。模型目录可能含无法用于对话的型号，费用和可用权限由服务商决定。中止等待无法撤回已发出的请求。详见 [AI 解析与数据流](docs/contracts/ai-preview.md)。
 
 ## 适用范围
 
@@ -131,11 +143,14 @@ uv run --locked ruff format --check backend tests scripts
 ```powershell
 uv run --locked --group browser python -m scripts.check_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_ai_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_models_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_catalog_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_library_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_charts_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_photo_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_review_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_reader_browser --channel chrome
+uv run --locked --group browser python -m scripts.check_tabs_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_group_browser --channel chrome
 uv run --locked --group browser python -m scripts.check_inquiry_browser --channel chrome
 ```

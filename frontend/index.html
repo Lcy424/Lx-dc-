@@ -25,6 +25,8 @@
   <link rel="stylesheet" href="./review-report.css">
   <link rel="stylesheet" href="./reader.css">
   <link rel="stylesheet" href="./method-table.css">
+  <link rel="stylesheet" href="./catalog.css">
+  <link rel="stylesheet" href="./bibliography.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -106,6 +108,8 @@
     </div>
   </header>
 
+  <main id="paper-catalog" aria-label="我的文库" tabindex="-1" hidden></main>
+
   <!-- Toast Region -->
   <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
 
@@ -120,6 +124,7 @@
         <div class="sidebar-title-row">
           <h2 class="sidebar-title">文献库</h2>
           <span class="count-chip" id="library-count">0 篇</span>
+          <button type="button" class="link-btn" id="btn-view-catalog" hidden aria-haspopup="dialog">管理文库</button>
         </div>
         <button type="button" id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="收起文献库">×</button>
       </div>
@@ -257,10 +262,8 @@
 
             <!-- Page Image Stage -->
             <div id="page-image-section" class="page-image-section">
-              <div class="page-image-stage" id="page-image-stage">
-                <div id="page-image-placeholder" class="image-placeholder" hidden></div>
-                <div id="page-sheet">
-                  <img id="page-image-el" class="page-image" alt="当前论文原页图像" loading="eager">
+              <div class="page-image-stage" id="page-image-stage" tabindex="0" role="region" aria-label="PDF 连续阅读">
+                <div id="page-stack">
                   <div id="page-highlights" aria-hidden="true"></div>
                 </div>
               </div>
@@ -276,7 +279,7 @@
                 </div>
               </div>
               <div id="page-text-selection-hint" class="selection-hint" hidden></div>
-              <pre id="page-text-content" class="verbatim-text" tabindex="0" aria-label="当前页原文"></pre>
+              <div id="page-text-content" class="verbatim-text" tabindex="0" role="region" aria-label="连续阅读原文"></div>
             </div>
           </article>
 
@@ -652,7 +655,7 @@
           <button type="button" id="btn-close-lightbox" class="icon-btn" aria-label="关闭">×</button>
         </div>
       </header>
-      <div class="lightbox-body" id="lightbox-body">
+      <div class="lightbox-body" id="lightbox-body" tabindex="0">
         <img id="lightbox-img" class="lightbox-img" alt="论文原页大图">
       </div>
     </div>
@@ -1057,21 +1060,18 @@
     </header>
     <div class="settings-content">
       <h2 id="ai-settings-title">AI 配置</h2>
-      <p>仅当前标签页有效，刷新或关闭后清除。</p>
+      <p id="ai-save-scope">配置保存在本机，可随时清除。</p>
       <div id="ai-settings-status" role="status"></div>
       <button type="button" id="ai-settings-retry" class="btn btn-secondary" hidden>重新加载</button>
       <form id="ai-settings-form" novalidate autocomplete="off" hidden>
-          <div class="form-row-2">
-            <div class="field">
-              <label for="ai-provider">服务商</label>
-              <select id="ai-provider" class="select"></select>
-            </div>
-            <div class="field">
-              <label for="ai-model">模型</label>
-              <input type="text" id="ai-model" aria-describedby="ai-model-error" class="input mono-input" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称">
-              <div id="ai-model-error" class="form-error" role="alert" hidden></div>
-            </div>
-          </div>
+        <div class="field" id="ai-saved-field" hidden>
+          <label for="ai-saved">已保存的服务</label>
+          <select class="select" id="ai-saved"></select>
+        </div>
+        <div class="field">
+          <label for="ai-provider">服务商</label>
+          <select id="ai-provider" class="select"></select>
+        </div>
 
           <div id="ai-custom-url-field" class="field ai-custom-url-field" hidden>
             <div class="label-row">
@@ -1087,15 +1087,28 @@
           <div class="field">
             <div class="label-row">
               <label for="ai-key">API 密钥 <span class="req">*</span></label>
-              <span class="micro-label">仅此标签页</span>
+              <span class="micro-label" id="ai-key-state"></span>
             </div>
             <input type="password" id="ai-key" class="input mono-input" maxlength="2048" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="粘贴当前服务商 API 密钥">
           </div>
 
-        <div class="settings-destination">接收方 <code id="ai-settings-host"></code></div>
+        <div class="settings-destination">接收方 <code id="ai-settings-host"></code>
+          <label id="ai-list-consent-wrap" hidden><input id="ai-list-consent" type="checkbox"> 允许向此域名查询模型</label>
+        </div>
+        <div class="field">
+          <div class="label-row">
+            <label for="ai-model-choice">默认模型</label>
+            <button id="ai-refresh-models" type="button" class="link-btn">刷新列表</button>
+          </div>
+          <select id="ai-model-choice" class="select" aria-label="默认模型"></select>
+          <input type="text" id="ai-model" aria-label="手动填写模型 ID" aria-describedby="ai-model-error" class="input mono-input" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="手动填写模型 ID">
+          <div id="ai-model-status" class="ai-field-hint" role="status"></div>
+          <div id="ai-model-error" class="form-error" role="alert" hidden></div>
+        </div>
         <div id="ai-settings-error" class="form-error" role="alert" hidden></div>
         <div class="settings-actions">
-          <button type="button" id="ai-settings-clear" class="link-btn" hidden>清除配置</button>
+          <button type="button" id="ai-settings-forget" class="link-btn" hidden>清除此服务</button>
+          <button type="button" id="ai-settings-clear" class="link-btn" hidden>清除密钥</button>
           <button type="submit" id="ai-settings-save" class="btn btn-primary">应用配置</button>
         </div>
       </form>
@@ -1121,6 +1134,12 @@
         <form id="ai-parse-form" class="ai-parse-form" novalidate autocomplete="off" hidden>
           <div class="ai-connection">
             <strong id="ai-connection-name"></strong>
+            <select id="ai-parse-service" class="select" aria-label="本次服务" hidden></select>
+            <div id="ai-run-choice" hidden>
+              <label for="ai-parse-model">本次模型</label>
+              <select id="ai-parse-model" class="select"></select>
+              <input id="ai-run-model" class="input mono-input" aria-label="本次模型 ID" placeholder="输入模型 ID" maxlength="128" autocomplete="off" spellcheck="false" hidden>
+            </div>
             <button type="button" id="ai-configure" class="btn btn-secondary btn-sm">AI 配置</button>
           </div>
           <div id="ai-target-strip" class="ai-target-strip" aria-live="polite">
@@ -1260,10 +1279,13 @@
   <script defer src="./ai-clues.js"></script>
   <script defer src="./ai-purpose.js"></script>
   <script defer src="./ai-output.js"></script>
+  <script defer src="./ai-profiles.js"></script>
   <script defer src="./ai.js"></script>
   <script defer src="./library.js"></script>
   <script defer src="./review-report.js"></script>
   <script defer src="./review-model.js"></script>
+  <script defer src="./continuous-reader.js"></script>
+  <script defer src="./bibliography.js"></script>
   <script defer src="./reader.js"></script>
   <script defer src="./method-table.js"></script>
   <script defer src="./methods.js"></script>
@@ -1275,6 +1297,8 @@
   <script defer src="./inquiry-contacts.js"></script>
   <script defer src="./inquiry.js"></script>
   <script defer src="./groups.js"></script>
+  <script defer src="./catalog.js"></script>
+  <script defer src="./desktop.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

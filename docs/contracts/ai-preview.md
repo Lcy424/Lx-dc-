@@ -6,7 +6,8 @@
 
 - 浏览器只与本机同源服务通信。发送前可查看目标域名、页码、字数和本机提取的原文。请确认自己有权向所选服务商分享这些内容，注意作者信息等也可能出现在正文中。
 - 本机服务从当前文献读取选中范围，逐行去除首尾空白，跳过空行，保留页码和行号。模型收到固定提取指令、这些行及可选的整理后要求。工作台不附加 PDF 文件、页图、其他页面、文件路径、数据库标识、实验记录、操作表批注或聊天历史。
-- 使用独立的 **AI 配置** 页面（`#settings=ai`）。应用时密钥与接收地址一起暂存在当前标签页的内存中，输入框立即清空。配置本身只读取本机选项。解析时通过请求头提交密钥，不写入 URL、数据库、浏览器存储、课题包、使用记录或应用日志。关闭解析窗口和切换论文可沿用配置。刷新、离开页面或点击 **清除配置** 可清除。请使用可信浏览器和本机环境，避免分享包含请求头的调试记录。
+- 在独立的 **AI 配置** 页面（`#settings=ai`）填入密钥并应用。桌面版按 Windows 账户保存，网页版按当前站点保存。重开后密钥栏保持空白，显示「已保存」即可使用。服务或地址改变时清除输入框和授权，只有匹配已保存的接收方才会沿用原配置。
+- 查询目录只向确认的服务商提交获取模型所需的认证信息。服务商能看到请求来源和时间。论文、用户要求与实验记录均不参与查询。工作台不将密钥写入 URL、文献库、课题包、使用记录或应用日志。不要分享带请求头的调试记录。
 - 官方服务使用固定 HTTPS 地址。第三方服务须明确确认域名。工作台不跟随重定向，不使用环境代理，不自动重试或转交其他服务商。服务商的留存规则和费用由用户所选服务决定。中止等待关闭的是浏览器请求，已发出的任务仍可能运行和计费。
 
 | 服务商与文档 | HTTPS 接收地址 | 预填模型 |
@@ -17,6 +18,17 @@
 | [Gemini](https://ai.google.dev/gemini-api/docs/openai) | `generativelanguage.googleapis.com/v1beta/openai/chat/completions` | `gemini-4-hydrogen` |
 
 用户可以修改模型 ID。需要同一服务商、匹配地域和权限、支持非流式 Chat Completions 与 JSON 输出的模型。服务商型号和参数支持可能变化。代码以 [ai_client.py](../../backend/ai_client.py) 为准。
+
+## 获取模型与本机保存
+
+1. 选官方服务并粘贴密钥，或输入后移出输入框，工作台请求该地址的模型列表。第三方必须先确认查询域名。查询和发送论文分别授权。服务商不开放列表时可以手动输入 ID。
+2. 常规查询从已确认的 Chat Completions 路径取同前缀的 `GET /models`。例如 `/api/v1/chat/completions` 对应 `/api/v1/models`。忽略无效 ID、重复项和多余字段，不跟随重定向。上游请求超时设置为 15 秒，最多读取 4 MiB、保留 4,096 个 ID。返回列表只说明服务商列出了该型号，实际对话权限、JSON 支持、可用额度仍需分别确认。
+3. **应用配置** 保存默认服务、模型、地址及本次查询的目录。**刷新列表** 可更新目录，结果需应用后才跨窗口复用。新开一次解析时从默认值开始，本次改选不会改写默认配置。更换接收方或重新打开解析页时再次核对第三方域名。
+4. 桌面版的本机服务在每次启动时校验会话标识，使用 [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) 当前用户范围加密，密文在资料库之外的 `private/ai-profiles.bin`。页面读取配置时只收到服务信息、目录与不透明编号。后续调用由本机服务按编号、服务商及原地址匹配密钥。最多保存 24 个接收方。
+5. 网页版在本机同源 IndexedDB 存储 AES-GCM 密文、随机 IV 和不可导出的 CryptoKey。它可防止把密钥直接作为明文保存，但同源代码仍能使用密钥。请使用可信浏览器和本机服务。更换浏览器配置、站点主机或端口后不会共享。清理站点数据或退出隐私模式会丢失配置。
+6. 单个服务点 **清除密钥**。多个服务可选择 **清除此服务** 或 **清除全部密钥**。删除本机记录不会吊销平台密钥，也无法撤回已发送的请求。网页和桌面版的配置分别管理，不能用复制文库来迁移密钥。
+
+兼容列表的设计参考 [OpenAI 模型目录](https://developers.openai.com/api/reference/resources/models/methods/list/)、[DeepSeek 模型列表](https://api-docs.deepseek.com/api/list-models/) 和 [Gemini 的 OpenAI 兼容接口](https://ai.google.dev/gemini-api/docs/openai)。[阿里云百炼](https://help.aliyun.com/zh/model-studio/list-models)使用独立的目录格式。对于识别出的百炼官方与[工作空间域名](https://help.aliyun.com/zh/model-studio/base-url)，从同一域名的 `/api/v1/models` 按页读取 `output.models[].model`，每页请求 100 个，最多 10 页，沿用同一总时限和字节上限。对话走 `/compatible-mode/v1/chat/completions`。不使用返回结果中的链接或其他域名重试。
 
 ## 第三方兼容服务
 
@@ -76,10 +88,14 @@
 
 | 路由 | 输入 | 结果 |
 | --- | --- | --- |
-| `GET /_ai/config` | 无 | 服务商 ID、显示名、主机名、预填模型、第三方地址建议 `gateways`、数量限制、五套系统提示词 `prompts` 及学科选项 `disciplines` |
+| `POST /_ai/models` | 与解析相同的接收方和密钥来源，不接收论文或提示词 | `models` 为去重后的模型 ID 列表 |
+| `POST /_ai/profiles` | 仅桌面，用空对象读取 | `profiles` 只含 `profile_id, provider, base_url, model, models` |
+| `POST /_ai/profiles/save` | 仅桌面，接收方、凭据来源和 `model, models` | 返回更新后的公开配置，首项为默认服务 |
+| `POST /_ai/profiles/clear` | 仅桌面，指定 `profile_id` 仅删除该项，空对象清除全部 | 返回保留的公开配置 |
+| `GET /_ai/config` | 无 | `desktop_vault` 表示桌面凭据服务是否可用。服务商 ID、显示名、主机名、预填模型、第三方地址建议 `gateways`、数量限制、五套系统提示词 `prompts` 及学科选项 `disciplines` |
 | `POST /_ai/guide` | 只传 `instruction`，最多 600 字符。不接收密钥或论文 | 本地按规则整理的 `sections`（每组含 `label` 和 `items`）、`warnings` 和 `blocked`。不调用模型 |
 | `POST /_ai/source-charts` | 仅 `paper_id, start_page, end_page`，沿用选页及 48,000 字符限制。拒绝 Authorization 请求头 | 本机 `charts`、`limited` 和选页范围。无模型、无写入 |
-| `POST /_ai/parse` | 请求头 `Authorization` 使用 Bearer 方案。正文含 `paper_id, provider, model, start_page, end_page, consent`，可选 `instruction`、`discipline` 和 `purpose`（`extract`、`prelab`、`plot`、`humanities`、`science`）。仅接受明确为真的 `consent`。仅当 `provider=custom` 时，另须提交 `base_url` 及与其域名一致的 `trusted_host`（小写，不带端口） | 文献与页码、候选 `items`、过滤数量 `discarded` 和截断提示 `limited`。可选 `usage` 仅含 `prompt_tokens`、`completion_tokens`、`total_tokens` 中已提供的计数。研读返回 `passages`，可带原文高亮片段 `highlights` 及补读字段 `context_side, context_point`，操作表返回 `steps`，二者的 `items` 均为空，绘图模式增加 `charts`，无筛选提取模式可有 `other_readings` 和 `other_count`。仅预览 |
+| `POST /_ai/parse` | 使用 `Authorization` 请求头的 Bearer 方案，或桌面服务的 `profile_id`，不可混用。正文含 `paper_id, provider, model, start_page, end_page, consent`，可选 `instruction`、`discipline` 和 `purpose`（`extract`、`prelab`、`plot`、`humanities`、`science`）。仅接受明确为真的 `consent`。仅当 `provider=custom` 时，另须提交 `base_url` 及与其域名一致的 `trusted_host`（小写，不带端口） | 文献与页码、候选 `items`、过滤数量 `discarded` 和截断提示 `limited`。可选 `usage` 仅含 `prompt_tokens`、`completion_tokens`、`total_tokens` 中已提供的计数。研读返回 `passages`，可带原文高亮片段 `highlights` 及补读字段 `context_side, context_point`，操作表返回 `steps`，二者的 `items` 均为空，绘图模式增加 `charts`，无筛选提取模式可有 `other_readings` 和 `other_count`。仅预览 |
 | `POST /_ai/methods/read` | `paper_id` | `paper_id, revision, steps`。无草稿时版本为空字符串，步骤为空数组 |
 | `POST /_ai/methods/save` | `paper_id, revision, steps`，每步为返回的 `ref` 内各字段（页、起止偏移、对象、动作）加 `checked, category, note` | 重读原文校验，返回当前整表和新版本。拒绝删除旧步骤或覆盖较新版本 |
 | `POST /_ai/prelab` | `paper_id`，以上三个本地操作均禁止携带密钥 | 只读导出已保存的双列 Word。未建表时返回 422 |

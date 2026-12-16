@@ -6,17 +6,14 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
 
-internal sealed class Workbench : Form
+internal sealed partial class Workbench : PaperWindow
 {
     private const string Product = "研迹 Paper2Lab";
     private readonly LocalService service;
-    private readonly WebView2 browser = new WebView2();
     private readonly Label loading = new Label();
-    private readonly MenuStrip menu = new MenuStrip();
-    private bool ready, closing, stopped;
-    private string lastSource;
+    private readonly MenuStrip menu;
+    private bool closing, stopped;
     private readonly HashSet<CoreWebView2DownloadOperation> downloads =
         new HashSet<CoreWebView2DownloadOperation>();
     private bool closeAfterSave;
@@ -36,51 +33,22 @@ internal sealed class Workbench : Form
         Size = new Size(1420, 940);
         Rectangle area = Screen.PrimaryScreen.WorkingArea;
         if (Width > area.Width || Height > area.Height) WindowState = FormWindowState.Maximized;
-        browser.Dock = loading.Dock = DockStyle.Fill;
-        browser.Visible = false;
+        InitTabs();
+        loading.Dock = DockStyle.Fill;
         loading.Font = new Font(Font.FontFamily, 14F);
         loading.TextAlign = ContentAlignment.MiddleCenter;
         loading.Text = "研迹   Paper2Lab\r\n\r\n正在打开本机文献库…";
-        menu.Font = Font;
-        menu.BackColor = BackColor;
-        menu.RenderMode = ToolStripRenderMode.System;
-        menu.Enabled = false;
-        var files = new ToolStripMenuItem("文件(&F)");
-        files.DropDownItems.Add(ActionItem("打开数据目录", Keys.Control | Keys.Shift | Keys.D,
-            () => Open(LocalService.Data)));
-        files.DropDownItems.Add(new ToolStripSeparator());
-        files.DropDownItems.Add(ActionItem("退出", Keys.None, Close));
-        var view = new ToolStripMenuItem("视图(&V)");
-        view.DropDownItems.Add(ActionItem("放大", Keys.None, () => Zoom(1.1)));
-        view.DropDownItems.Add(ActionItem("缩小", Keys.None, () => Zoom(1 / 1.1)));
-        view.DropDownItems.Add(ActionItem("实际大小", Keys.None, () => browser.ZoomFactor = 1));
-        var help = new ToolStripMenuItem("帮助(&H)");
-        help.DropDownItems.Add(ActionItem("使用说明", Keys.F1, () => ShowText("使用说明.txt")));
-        help.DropDownItems.Add(ActionItem("第三方组件", Keys.None, () => ShowText("第三方组件.txt")));
-        help.DropDownItems.Add(ActionItem("关于研迹", Keys.None, () =>
-            MessageBox.Show(this, Product + "   " + Application.ProductVersion +
-                "\r\n文献阅读、实验核验与课题交接\r\n\r\n文献库保存在本机\r\n" +
-                LocalService.Data, "关于研迹", MessageBoxButtons.OK, MessageBoxIcon.Information)));
-        menu.Items.AddRange(new ToolStripItem[] { files, view, help });
-        MainMenuStrip = menu;
-        Controls.Add(browser);
+        menu = MakeMenu(this, () => current);
+        menu.Enabled = strip.Enabled = false;
         Controls.Add(loading);
-        Controls.Add(menu);
+        Controls.Add(content);
+        Controls.Add(strip);
+        InstallHeader(menu, false);
         Shown += Start;
         FormClosing += Stop;
         service.Stopped += (s, e) => InWindow(() => {
-            if (ready && !closing) Fail("本机服务已停止。请重新打开研迹。");
+            if (home.Ready && !closing) Fail("本机服务已停止。请重新打开研迹。");
         });
-    }
-
-    private static ToolStripMenuItem ActionItem(string label, Keys shortcut, Action run)
-    {
-        return new ToolStripMenuItem(label, null, (s, e) => run(), shortcut);
-    }
-
-    private void Zoom(double factor)
-    {
-        browser.ZoomFactor = Math.Max(0.5, Math.Min(3, browser.ZoomFactor * factor));
     }
 
     private void ShowText(string name) { Open(Path.Combine(LocalService.ProgramDir, name)); }
@@ -112,15 +80,15 @@ internal sealed class Workbench : Form
         try {
             await service.StartAsync();
             if (closing) return;
-            var env = await CoreWebView2Environment.CreateAsync(null,
+            environment = await CoreWebView2Environment.CreateAsync(null,
                 Path.Combine(LocalService.Root, "WebView"));
             if (closing) return;
-            var options = env.CreateCoreWebView2ControllerOptions();
-            options.IsInPrivateModeEnabled = true;
-            await browser.EnsureCoreWebView2Async(env, options);
-            if (closing) return;
-            Configure(browser.CoreWebView2);
-            browser.CoreWebView2.Navigate(service.StartPage());
+            string source = service.StartPage();
+            var paper = PaperRoute.Match(source);
+            if (paper.Success)
+                home.AfterLoad = () => OpenPaper(paper.Groups[1].Value, false, source);
+            await LoadPane(home, paper.Success || !source.Contains("#")
+                ? service.Address.AbsoluteUri + "#view=library" : source);
         } catch (WebView2RuntimeNotFoundException) {
             Fail("未找到 Microsoft Edge WebView2。请运行研迹完整安装包后再试。");
         } catch (Exception error) {
@@ -129,9 +97,17 @@ internal sealed class Workbench : Form
         }
     }
 
-    private void Configure(CoreWebView2 core)
+    private async Task LoadPane(PaperPane pane, string source)
     {
+        var browser = pane.Browser;
+        var options = environment.CreateCoreWebView2ControllerOptions();
+        options.IsInPrivateModeEnabled = true;
+        await browser.EnsureCoreWebView2Async(environment, options);
+        if (closing || browser.IsDisposed) return;
+        var core = browser.CoreWebView2;
+        browser.KeyDown += (s, e) => Shortcut(pane, e);
         var settings = core.Settings;
+        settings.AreBrowserAcceleratorKeysEnabled = false;
         settings.AreHostObjectsAllowed = settings.IsWebMessageEnabled = false;
         settings.IsPasswordAutosaveEnabled = settings.IsGeneralAutofillEnabled = false;
         settings.AreDevToolsEnabled = settings.IsStatusBarEnabled = false;
@@ -150,29 +126,58 @@ internal sealed class Workbench : Form
             if (e.IsUserInitiated) External(e.Uri);
         };
         core.NavigationStarting += (s, e) => {
-            if (service.Owns(e.Uri)) return;
+            if (service.Owns(e.Uri)) {
+                string path = new Uri(e.Uri).AbsolutePath;
+                if (!path.StartsWith("/_desktop/", StringComparison.Ordinal)) return;
+                e.Cancel = true;
+                var match = TabRequest.Match(path);
+                if (match.Success && pane.Ready)
+                    InWindow(() => HandleTabRequest(pane, match));
+                return;
+            }
             e.Cancel = true;
             if (e.IsUserInitiated) External(e.Uri);
         };
         core.FrameNavigationStarting += (s, e) => e.Cancel = !service.Owns(e.Uri);
-        core.SourceChanged += (s, e) => lastSource = core.Source;
+        core.SourceChanged += (s, e) => {
+            if (service.Owns(core.Source) && new Uri(core.Source).AbsolutePath == "/")
+                pane.Source = core.Source;
+        };
+        core.DocumentTitleChanged += (s, e) => {
+            if (closing || pane == home || browser.IsDisposed) return;
+            string title = core.DocumentTitle.Trim();
+            if (title == "" || title == Product) return;
+            pane.Title = browser.AccessibleName = title;
+            if (pane.Window != null) pane.Window.Text = title + "  ·  " + Product;
+            else UpdateStrip();
+        };
         core.NavigationCompleted += (s, e) => {
-            if (ready || closing) return;
+            if (pane.Ready || closing || browser.IsDisposed) return;
             if (!e.IsSuccess || e.HttpStatusCode != 200) {
-                InWindow(() => Fail("无法加载本机工作台。请关闭研迹后重试。"));
+                InWindow(() => ReaderFailed(pane));
                 return;
             }
-            ready = true;
-            loading.Visible = false;
-            browser.Visible = menu.Enabled = true;
-            browser.Focus();
+            pane.Ready = true;
+            if (pane == home) {
+                loading.Hide();
+                menu.Enabled = strip.Enabled = true;
+            }
+            if (pane == current || pane.Window != null) browser.Focus();
+            if (pane.AfterLoad != null) InWindow(pane.AfterLoad);
+            pane.AfterLoad = null;
         };
         core.ProcessFailed += (s, e) => {
-            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
-                e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
                 InWindow(() => Fail("阅读窗口已停止。请重新打开研迹。"));
+            else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                InWindow(() => ReaderFailed(pane));
         };
-        core.DownloadStarting += SaveAs;
+        core.DownloadStarting += (s, e) => SaveAs(pane, e);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            "if (self === top && location.origin === '" + service.Address.GetLeftPart(UriPartial.Authority) +
+            "' && location.pathname === '/') Object.defineProperty(window, '__paperPane', {value:'" +
+            (pane == home ? "library" : "reader") + "'});");
+        if (!closing && !browser.IsDisposed) core.Navigate(source);
     }
 
     private void External(string value)
@@ -182,7 +187,7 @@ internal sealed class Workbench : Form
             link.Host.Length > 0 && link.UserInfo.Length == 0) Open(link.AbsoluteUri);
     }
 
-    private void SaveAs(object sender, CoreWebView2DownloadStartingEventArgs args)
+    private void SaveAs(PaperPane pane, CoreWebView2DownloadStartingEventArgs args)
     {
         // Show the native file picker outside of the WebView callback.
         var deferral = args.GetDeferral();
@@ -193,7 +198,7 @@ internal sealed class Workbench : Form
                     dialog.FileName = Path.GetFileName(args.ResultFilePath);
                     dialog.DefaultExt = Path.GetExtension(dialog.FileName).TrimStart('.');
                     dialog.RestoreDirectory = true;
-                    if (dialog.ShowDialog(this) == DialogResult.OK) {
+                    if (dialog.ShowDialog(pane.Window ?? this) == DialogResult.OK) {
                         args.ResultFilePath = dialog.FileName;
                         var download = args.DownloadOperation;
                         downloads.Add(download);
@@ -239,11 +244,15 @@ internal sealed class Workbench : Form
             return;
         }
         closing = true;
-        menu.Enabled = browser.Visible = false;
+        menu.Enabled = strip.Enabled = content.Visible = false;
         loading.Text = "正在关闭本机文献库…";
         loading.Visible = true;
-        if (ready && lastSource != null) service.Remember(lastSource);
-        browser.Dispose();
+        if (current.Ready && current.Source != null) service.Remember(current.Source);
+        foreach (var pane in readers.Values) {
+            if (pane.Window != null) pane.Window.Close();
+            pane.Browser.Dispose();
+        }
+        home.Browser.Dispose();
         await Task.Yield();
         await service.StopAsync();
         stopped = true;

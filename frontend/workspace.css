@@ -1,4 +1,4 @@
-/* Full-page views reuse the open reader and keep credentials within one document. */
+/* Full-page configuration and per-paper overrides. */
 dialog.workspace-page {
   position: fixed;
   inset: 0;
@@ -38,7 +38,7 @@ dialog.workspace-page {
 #ai-settings-form {
   display: grid;
   grid-template-columns: minmax(0,1fr);
-  gap: 20px;
+  gap: 14px;
   background: white;
   border: 1px solid var(--border-subtle);
   padding: clamp(18px,4vw,32px);
@@ -48,9 +48,30 @@ dialog.workspace-page {
 #ai-settings-form .field { min-width: 0; }
 .settings-destination { padding-block: 10px; border-block: 1px solid var(--border-subtle); }
 .settings-actions .btn-primary { margin-left: auto; }
-#ai-settings-clear { color: var(--accent-danger); }
+#ai-settings-clear, #ai-settings-forget { color: var(--accent-danger); }
+.settings-actions { flex-wrap: wrap; }
+#ai-parse-service { flex: 1 1 150px; max-width: 255px; min-width: 0; text-overflow: ellipsis; }
 #ai-settings-host, #ai-connection-name, #ai-target-host { overflow-wrap: anywhere; }
-#ai-connection-name { color: var(--accent-primary); }
+#ai-connection-name { color: var(--accent-primary); min-width: 0; }
+#ai-saved, #ai-model-choice, #ai-parse-model { width: 100%; min-width: 0; text-overflow: ellipsis; }
+#ai-model-status { margin-top: 4px; }
+#ai-list-consent-wrap { display: block; margin-top: 6px; cursor: pointer; }
+.ai-connection { flex-wrap: wrap; }
+#ai-run-choice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0,1fr);
+  flex: 1 1 230px;
+  min-width: 0;
+  gap: 6px;
+}
+#ai-run-choice label { color: var(--ink-secondary); font-size: .85rem; }
+#ai-run-model { grid-column: 1 / -1; }
+#ai-run-choice[hidden], #ai-list-consent-wrap[hidden] { display: none; }
+@media (max-width: 620px) {
+  #ai-run-choice { order: 3; flex-basis: 100%; }
+  #ai-connection-name { flex: 1; }
+}
 #ai-configure { flex-shrink: 0; }
 .ai-subject { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
 .ai-subject select { width: auto; max-width: 100%; }
@@ -63,8 +84,12 @@ dialog.workspace-page {
 .ai-reading-note input { accent-color: var(--accent-primary); }
 .ai-reading-note button { margin-right: 8px; }
 @media (max-width: 1140px) {
-  #btn-ai-settings span { display: none; }
-  #btn-ai-settings { padding: 6px; }
+  .topbar #btn-ai-settings span { display: none; }
+  .topbar #btn-ai-settings { padding: 6px; }
+}
+@media (max-width: 920px) {
+  /* Keep notifications above the library's compact open/window controls. */
+  body.is-catalog .toast-region { bottom: 60px; }
 }
 @media (max-width: 510px) {
   .topbar .brand-en, .topbar #btn-refresh-all { display: none; }
