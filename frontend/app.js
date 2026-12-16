@@ -5,6 +5,7 @@
   var PlotEngine = global.Paper2LabPlot;
   const reader = global.Paper2LabReader;
   const methods = global.Paper2LabMethods;
+  const desktop = global.PaperDesktop;
 
   // =========================================================================
   // Application State
@@ -279,6 +280,11 @@
     if (state.viewMode === 'compare' && state.compareSection) params.set('section', state.compareSection);
     if (state.selectedRunId) params.set('run', state.selectedRunId);
     if (state.selectedPlotId) params.set('plot', state.selectedPlotId);
+    if (desktop?.library) {
+      params.delete('page');
+      params.delete('tab');
+      params.set('view', 'library');
+    }
     const groupId = global.GroupLibrary?.active();
     if (groupId) {
       params.set('group', groupId);
@@ -307,6 +313,11 @@
     }
     var target = parseHashState();
     if (!target.paper || !state.papers.some(function (p) { return p.paper_id === target.paper; })) return;
+    if (desktop && target.paper !== state.activePaperId) {
+      desktop.open(target.paper, false, target.page);
+      syncUrlHash();
+      return;
+    }
     closeMobileSidebar();
     closeLightbox();
     var search = $('online-dialog');
@@ -540,6 +551,13 @@
       state.isLoadingPapers = false;
       renderPaperList();
 
+      if (desktop?.library) return;
+      if (desktop && hashState?.paper && !state.papers.some(p => p.paper_id === hashState.paper)) {
+        document.title = '文献未找到';
+        setGlobalError('文献未找到', '请回到「我的文库」重新选择或导入 PDF。');
+        renderWorkspaceVisibility();
+        return;
+      }
       if (state.papers.length === 0) {
         state.activePaperId = null;
         state.detail = null;
@@ -623,6 +641,7 @@
       setGlobalError('', '');
 
       var paper = state.detail.paper;
+      if (desktop) document.title = paper.title || '未命名文献';
       var maxPage = Math.max(1, Number(paper.page_count) || state.detail.pages.length || 1);
 
       if (!isSamePaper || !opts.preserveSelection) {
@@ -706,6 +725,10 @@
 
       renderAll();
       syncUrlHash();
+      desktop?.ready((page, excerpt) => {
+        global.Paper2LabAI.minimizeForReader(page);
+        showPassage(page, excerpt);
+      });
 
       if (opts.scrollToTarget) {
         scrollElementBelowTopbar(opts.scrollToTarget);
@@ -837,6 +860,10 @@
   }
 
   function renderPaperList() {
+    if (desktop?.library) {
+      if (!state.isLoadingPapers) desktop.update(state.papers);
+      return;
+    }
     var container = dom.paperListContainer;
     clearEl(container);
 
@@ -894,8 +921,12 @@
           className: 'paper-card' + (isActive ? ' is-active' : ''),
           title: '文献编号：' + String(paper.paper_id || ''),
           attrs: { role: 'listitem', 'aria-current': isActive ? 'true' : 'false' },
-          onClick: function () {
+          onClick: function (event) {
             closeMobileSidebar();
+            if (desktop) {
+              if (!isActive || event.shiftKey) desktop.open(paper.paper_id, event.shiftKey);
+              return;
+            }
             if (String(paper.paper_id) !== String(state.activePaperId)) {
               selectPaper(paper.paper_id, { preserveSelection: false });
             }
@@ -2802,6 +2833,11 @@
       renderPaperList();
       return;
     }
+    if (desktop) {
+      renderPaperList();
+      desktop.open(paper.paper_id, false);
+      return;
+    }
     state.searchQuery = '';
     dom.paperSearchInput.value = '';
     state.viewMode = 'evidence';
@@ -3244,6 +3280,7 @@
       }
     });
     bindDropzone(dom.pdfDropzone, handlePdfUpload);
+    if (desktop?.library) bindDropzone($('paper-catalog'), handlePdfUpload);
 
     // Page viewer
     dom.btnPrevPage.addEventListener('click', function () { jumpToPage(state.activePage - 1); });
@@ -3629,6 +3666,10 @@
       syncUrl: syncUrlHash,
       setPapers: papers => { state.papers = papers; renderPaperList(); },
       async openPaper(id, page, excerpt) {
+        if (desktop && state.activePaperId !== id) {
+          desktop.open(id, false, page, excerpt);
+          return;
+        }
         if (state.activePaperId !== id || !getCurrentPaper()) {
           await selectPaper(id, {preserveSelection: false});
         }
@@ -3642,6 +3683,21 @@
   function boot() {
     cacheDom();
     bindEvents();
+    desktop?.mount(async () => {
+      // A tab switch may reveal a PDF just imported elsewhere. Refresh only
+      // the list, leaving drafts, zoom, highlights and scroll position intact.
+      if (state.isLoadingPapers) return;
+      const before = state.papers;
+      try {
+        const list = await API.listPapers();
+        if (state.papers !== before || !Array.isArray(list)) return;
+        if (JSON.stringify(before) === JSON.stringify(list)) return;
+        state.papers = list;
+        renderPaperList();
+      } catch (error) {
+        showToast('未能同步文献列表，请刷新重试', 'error');
+      }
+    });
     global.addEventListener('hashchange', followPaperLink);
     methods.init(source => jumpToPage(source.page, source.quote, source.id, source));
     initAiBridge();

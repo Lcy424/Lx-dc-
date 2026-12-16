@@ -63,8 +63,12 @@ dialog.workspace-page {
 .ai-reading-note input { accent-color: var(--accent-primary); }
 .ai-reading-note button { margin-right: 8px; }
 @media (max-width: 1140px) {
-  #btn-ai-settings span { display: none; }
-  #btn-ai-settings { padding: 6px; }
+  .topbar #btn-ai-settings span { display: none; }
+  .topbar #btn-ai-settings { padding: 6px; }
+}
+@media (max-width: 920px) {
+  /* Keep notifications above the library's compact open/window controls. */
+  body.is-catalog .toast-region { bottom: 60px; }
 }
 @media (max-width: 510px) {
   .topbar .brand-en, .topbar #btn-refresh-all { display: none; }
