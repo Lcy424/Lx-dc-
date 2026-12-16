@@ -4,6 +4,8 @@
 
 **先读什么、前人遇到什么问题、下一位该做什么**，可以整理成一条带原文依据的阅读路径。通过[课题组文献库](#课题组文献库)在电脑之间交接，断网也可使用。每台电脑独立保存数据。需要额外研读或提取时，可自选 [AI 服务](#用自己的模型解析)。
 
+**组员接手**　从[两台电脑断网交接演练](docs/submission/team-handoff.md)开始。查看[当前分工与进度](PROJECT_STATUS.md)和[0.3.0 验收记录](docs/validation/catalog-models.md)。
+
 ## 启动
 
 **Windows 桌面版**　运行 `Paper2Lab-版本-win-x64-setup.exe`，或完整解压免安装包并打开 `Paper2Lab.exe`。两者共用当前用户的本机文献库，无需安装 Python。首次使用可从 **课题组 → 导入交接包** 接收已有课题。桌面版独立存储，卸载保留资料。参见[安装、备份和构建](desktop/windows/README.md)。

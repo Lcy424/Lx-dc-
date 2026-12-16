@@ -1,38 +1,42 @@
 # Paper2Lab 项目状态
 
-更新于 2026 年 12 月 16 日（北京时间）。当前阶段为 Windows 桌面版与课题交接验收。
+更新于 2026 年 12 月 16 日（北京时间）。**0.3.0 的下一项工作是两台电脑完成一次断网换届。** 按[组员接手指南](docs/submission/team-handoff.md)准备演练资料和验收证据。领取任务前在组内确认分工。
 
 ## 当前技术基线
 
-`main` 已通过 [PR #17](https://github.com/Lcy424/Lx-dc-/pull/17) 集成全部 17 个功能分支。功能合并提交为 [8ef7542](https://github.com/Lcy424/Lx-dc-/commit/8ef75426f68287c42ae8b5ab8533b68fd90c54b8)，文件内容与验收分支的 `a95c637` 一致。旧状态中“仅包含协作规范”的描述对应 `0e790df`，仅供历史回查。
+功能提交 [5002c1d](https://github.com/Lcy424/Lx-dc-/commit/5002c1d524da49b758399f18da6a37fa111a518e) 经 [PR #19](https://github.com/Lcy424/Lx-dc-/pull/19) 合入 `main`。下表给出能核对的成果和证据，已合并的工作按 PR 或提交查找。接新任务时从最新的 `main` 创建短期分支。
 
-- 原生 HTML、CSS、JavaScript 和 SVG，后端为 Python、FastAPI、PDFium 和 SQLite。开发环境使用 Python 3.12。见[启动与验证](README.md)。
-- Windows 桌面版 0.1.0 使用 Windows Forms 和 WebView2，安装版与解压版共用当前账户的资料库，独立于源码工作台。见[安装、备份与构建](desktop/windows/README.md)。
-- 论文阅读、核验、绘图与课题交接可离线使用。联网检索、外部模型和 SMTP 发信按需启用。实验数据和模型建议保留来源，需人工核验。
+- 原生 HTML、CSS、JavaScript 和 SVG，后端为 Python 3.12、FastAPI、PDFium 和 SQLite。见[源码启动和验证](README.md)。
+- Windows 桌面版使用 Windows Forms 和 WebView2。安装版与解压版共用当前 Windows 账户的资料库。源码版有独立的资料库与浏览器配置。见[安装、备份与构建](desktop/windows/README.md)。
+- 阅读、核验、绘图与课题交接可离线使用。联网检索、外部模型和 SMTP 发信按需启用。个人文库的题录、分类和笔记默认留在本机。
 
 ## 任务状态
 
-| 任务 | 负责人 | 状态 | 分支 | 复核入口 |
-|---|---|---|---|---|
-| 文献导入、检索、原文定位与读数核验 | 项目集成人 | 已完成 | `feature/reader-evidence` 等 | [阅读验收](docs/validation/reading.md) |
-| 跨学科研读、实验记录、图片识表与绘图 | 项目集成人 | 已完成 | `feature/discipline-workflow` 等 | [跨学科验证](docs/validation/discipline-workflow.md) |
-| 离线课题库、历届记录和接手单 | 项目集成人 | 已完成 | `feature/graduation-handover` 等 | [毕业交接演练](docs/validation/graduation-handover.md) |
-| 选中证据询问与回复归档 | 项目集成人 | 已完成 | `feature/handover-inquiries` | [邮件流程](docs/validation/inquiry-workflow.md) |
-| Windows 安装、解压运行与资料保留 | 项目集成人 | 已完成 | `feature/windows-desktop` | [桌面验收](docs/validation/windows-desktop.md) |
+| 任务 | 负责人 | 当前范围 | 复核入口 |
+|---|---|---|---|
+| 论文导入、检索、定位和核验 | 项目集成人 | 已合并。开放原文可入库，受限资源保留来源 | [阅读](docs/validation/reading.md) |
+| 跨学科研读、实验、图片识表和绘图 | 项目集成人 | 已合并。选段验证和导出能力详见记录，结果仍需人工核验 | [跨学科工作流](docs/validation/discipline-workflow.md) |
+| 课题库、接手单、历届记录 | 项目集成人 | 已合并。已用两篇真实论文在独立资料库演练 | [毕业交接](docs/validation/graduation-handover.md) |
+| 证据问询与回信 | 项目集成人 | 已合并。支持发送与手工导入，已做隔离验证 | [邮件流程](docs/validation/inquiry-workflow.md) |
+| Windows 桌面、多窗口及滚动阅读 | 项目集成人 | 已合并。新版安装与解压包共用本机资料 | [桌面基线](docs/validation/windows-desktop.md)与[本次交付](docs/validation/catalog-models.md) |
+| 文库分类、手工题录、笔记和 PDF | 项目集成人 | 已合并。支持编辑、补充附件和详情核对 | [本机文库](docs/contracts/local-catalog.md) |
+| 服务配置、跨窗口凭据与模型选择 | 项目集成人 | 已合并。目录与选模使用模拟服务验收 | [配置与授权](docs/contracts/ai-preview.md) |
+| 双机断网交接、资料分享核查 | 待认领 | P0，尚缺两台独立设备记录 | [操作步骤与合格标准](docs/submission/team-handoff.md) |
 
 ## 最近已合并的内容
 
-- 2026 年 12 月 16 日，PR #1 至 #17 经一次普通合并进入主线，保留各阶段提交。GitHub 已将这 17 个 PR 标为已合并。
-- 桌面实装核对 3,013 个程序文件。导入演练课题后，接手单可回查两篇论文、4 项阅读和 10 条研究记录，联系人与完整邮件留在原设备。
-- pytest 全量 822 项通过，Ruff 和依赖锁文件检查通过。交接包隐私测试现按条目比对名称、内容和附加信息，避免打包时间变化造成误报。
+- 2026 年 12 月 16 日，[PR #17](https://github.com/Lcy424/Lx-dc-/pull/17) 集成此前 17 个功能分支。[PR #18](https://github.com/Lcy424/Lx-dc-/pull/18) 记录当时的项目状态。0.1.0 的 822 项检查和 3,013 个程序文件记录仅适用于该阶段。
+- 2026 年 12 月 16 日，PR #19 合入桌面交互、模型选择与本机文库。835 项自动检查及 5 组 Edge 浏览器检查通过。Windows 11 实装 3,022 个程序文件与本次构建逐一相符。详见[范围与结果](docs/validation/catalog-models.md)。
 
 ## 当前阻塞与已知问题
 
-- Windows 11 x64 已实测。安装器和程序尚未签名。Windows 10、缺少 WebView2 的新机及 Origin 商业授权仍待独立验收。
-- 邮件仅在隔离环境验证加密提交和回信导入。实际学校邮箱的授权与投递取决于服务商。工作台不读取收件箱。见[邮件契约](docs/contracts/group-inquiries.md)。
-- 课题库为本机单用户模式。交接包不加密，分享前需核对论文授权和摘录。仓库当前公开，勿提交密钥、联系人、私人邮件、个人库或无权分发的原文。
+- 双机演练需要第二台独立电脑。Windows 11 x64 已实装，安装器和程序尚未签名。Windows 10、缺少 WebView2 的新机及 Origin 商业授权环境待验收。
+- 模型目录受服务商和账户权限影响，返回型号也可能不支持对话或 JSON。真实服务需用有权使用的账号和可分享的选段验证。历史数据只代表[标注选段](docs/validation/ai-disciplines.md)。
+- 学校邮箱实际投递取决于服务商。工作台不读取收件箱，[确认后的回复摘录](docs/contracts/group-inquiries.md)可以进入交接包。
+- 本机课题库按单用户设计。交接 ZIP 未加密，发送前检查原文授权和摘录。禁止提交密钥、联系人、私人邮件、个人文库或无权分发的原文。
 
 ## 接下来优先处理
 
-1. 在另一台电脑上用空资料库复查安装、断网交接、原页回查与卸载后资料留存。
-2. 经收发双方同意后，以专用测试地址验证学校邮箱能否完成发信与回信归档。
+1. **P0** 完成两台电脑断网交接与回传。逐项检查带原文和不带原文的包，保留脱敏证据。
+2. **P1** 先讨论可选题录分享的预览与兼容方案，双方同意后再改交接格式。模型和邮箱联调分别记录目录、解析、服务接收、实际送达。
+3. **P2** 补齐签名、干净机器安装和授权版 Origin 验证。由合并人根据证据更新本页。
