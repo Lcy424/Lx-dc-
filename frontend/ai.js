@@ -1982,6 +1982,38 @@
 
     openSettings,
 
+    // Only pass non-secret descriptions to the reproduction workspace.
+    async reviewTargets() {
+      if (!await ensureConfigLoaded()) throw new Error('无法读取本机模型配置。');
+      await restoreProfiles();
+      if (profileError) throw new Error(profileError);
+      return savedProfiles.map(p => ({
+        id: p.profile_id, provider: p.provider.id, model: p.model, address: p.url || p.provider.host
+      }));
+    },
+
+    async reviewConditions(target, range, signal) {
+      await restoreProfiles();
+      const p = savedProfiles.find(item => item.profile_id === target.id &&
+        item.model === target.model && item.provider.id === target.provider &&
+        (item.url || item.provider.host) === target.address);
+      if (!p || range.consent !== true) throw new Error('服务配置已变更，请重新核对发送范围。');
+      const headers = { 'Content-Type': 'application/json' };
+      const body = { paper_id: range.paper_id, start_page: range.start_page, end_page: range.end_page,
+        consent: true, provider: p.provider.id, model: p.model };
+      if (p.url) {
+        body.base_url = p.url;
+        body.trusted_host = evaluateBaseUrl(p.url).host;
+      }
+      if (p.key) headers.Authorization = 'Bearer ' + p.key;
+      else body.profile_id = p.profile_id;
+      const reply = await fetchSameOriginJson('/_ai/reproduction', {
+        method: 'POST', headers, body: JSON.stringify(body), signal
+      });
+      if (!reply.ok || !reply.payload) throw new Error(formatSafeError(reply.status, reply.payload));
+      return reply.payload;
+    },
+
     minimizeForReader: function (page) {
       if (!state.dialogOpen || !state.parseResult) return;
       clearCredentialsAndTrust();

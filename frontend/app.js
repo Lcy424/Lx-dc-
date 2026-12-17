@@ -3790,6 +3790,27 @@
     }, papers => { state.papers = papers; });
     global.addEventListener('hashchange', followPaperLink);
     methods.init(source => jumpToPage(source.page, source.quote, source.id, source));
+    global.Reproduction.init({
+      context() {
+        const paper = getCurrentPaper();
+        if (!paper || state.isLoadingDetail || state.reviewing.size ||
+            paper.paper_id !== state.activePaperId) return null;
+        return { paper, pages: getPages(), params: getParameters(), runs: getRuns(),
+          runId: state.selectedRunId, activePage: state.activePage };
+      },
+      notify: showToast,
+      locate: showPassage,
+      apply(draft) {
+        if ((dom.runTargetFigure.value && dom.runTargetFigure.value !== draft.target ||
+             state.runParamsTouched) && !confirm('用方案中的目标、页码和参数选择更新当前建档表单？')) return false;
+        state.runParamsTouched = true;
+        state.runSelectedParamIds = new Set(draft.selected);
+        openEvidencePanel('run', true);
+        dom.runTargetFigure.value = draft.target;
+        dom.runSourcePage.value = String(draft.page);
+        return true;
+      }
+    });
     initAiBridge();
     initGroupLibrary();
     const initial = new URLSearchParams(global.location.hash.slice(1));

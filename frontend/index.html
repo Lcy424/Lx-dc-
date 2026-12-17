@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="./series-form.css">
   <link rel="stylesheet" href="./photo.css">
   <link rel="stylesheet" href="./photo-camera.css">
+  <link rel="stylesheet" href="./reproduction.css">
   <link rel="stylesheet" href="./review-report.css">
   <link rel="stylesheet" href="./reader.css">
   <link rel="stylesheet" href="./method-table.css">
@@ -383,12 +384,17 @@
 
               <div class="panel-footer-bar">
                 <span class="footer-summary" id="param-footer-summary"></span>
+                <button type="button" id="rp-open" class="btn btn-secondary btn-sm">条件分析</button>
                 <button type="button" id="btn-goto-create-run" class="btn btn-primary btn-sm">去建档 →</button>
               </div>
             </div>
 
             <!-- PANEL 2: Create Experiment Record -->
             <div id="tab-panel-run" class="tab-panel" hidden>
+              <div class="rp-entry">
+                <span>从已核验的参数开始</span>
+                <button type="button" id="rp-plan" class="btn btn-secondary btn-sm">复现方案</button>
+              </div>
               <form id="create-run-form" class="run-form" novalidate>
                 <div class="form-row-2">
                   <div class="field">
@@ -622,6 +628,7 @@
           <article class="panel traceability-panel" id="traceability-section" aria-label="记录回查">
             <header class="panel-header">
               <h3 class="panel-title">记录回查</h3>
+              <button type="button" id="rp-report" class="btn btn-secondary btn-sm">复现报告</button>
               <span class="mono-pill" id="trace-count-badge">0 条记录</span>
             </header>
 
@@ -638,6 +645,31 @@
       </div>
     </main>
   </div>
+
+  <dialog id="rp-dialog" aria-labelledby="rp-heading">
+    <header class="rp-header">
+      <div>
+        <h2 id="rp-heading">科研复现</h2>
+        <p id="rp-paper"></p>
+      </div>
+      <select id="rp-scope" aria-label="选择方案或实验记录"></select>
+      <button type="button" class="btn btn-ghost btn-sm" id="rp-close">关闭</button>
+    </header>
+    <nav class="rp-tabs" aria-label="复现工作">
+      <button type="button" id="rp-h">条件分析</button>
+      <button type="button" id="rp-i">复现方案</button>
+      <button type="button" id="rp-k">复现报告</button>
+    </nav>
+    <div id="rp-body" tabindex="0" aria-label="当前复现内容"></div>
+    <footer class="rp-actions">
+      <span id="rp-status" role="status"></span>
+      <button type="button" id="rp-refresh" class="btn btn-ghost btn-sm">更新预览</button>
+      <button type="button" id="rp-save" class="btn btn-secondary btn-sm">保存到本机</button>
+      <button type="button" id="rp-next" class="btn btn-primary btn-sm">复现方案</button>
+      <button type="button" id="rp-word" class="btn btn-secondary btn-sm" hidden>导出 Word</button>
+      <button type="button" id="rp-pdf" class="btn btn-primary btn-sm" hidden>导出 PDF</button>
+    </footer>
+  </dialog>
 
   <!-- Fullscreen Page Lightbox -->
   <div id="lightbox-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
@@ -1280,6 +1312,7 @@
   <script defer src="./ai-purpose.js"></script>
   <script defer src="./ai-output.js"></script>
   <script defer src="./ai-profiles.js"></script>
+  <script defer src="./reproduction.js"></script>
   <script defer src="./ai.js"></script>
   <script defer src="./library.js"></script>
   <script defer src="./review-report.js"></script>

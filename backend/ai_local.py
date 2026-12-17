@@ -17,6 +17,7 @@ from . import (
     method_drafts,
     methods,
     reading,
+    reproduction_analysis,
     review_docx,
     store,
 )
@@ -63,6 +64,11 @@ class Parse(SelectionRange, Target):
     instruction: str = Field(default="", max_length=MAX_INSTRUCTION)
     discipline: str = Field(default="", max_length=32)
     purpose: Literal["extract", "prelab", "plot", "humanities", "science"] = "extract"
+
+
+class ReproductionReview(SelectionRange, Target):
+    model: ModelName
+    consent: bool
 
 
 class Guide(BaseModel):
@@ -205,6 +211,31 @@ def router(path: Path) -> APIRouter:
             **body.model_dump(),
             **ai_outputs.source_charts(pages, body.start_page, body.end_page, parameters),
         }
+
+    @routes.post("/reproduction")
+    def review_conditions(body: ReproductionReview, request: Request):
+        require_local_json(request)
+        if not body.consent:
+            raise HTTPException(403, "请先确认接收方和选页内容。")
+        provider, key = _credentials(body, request)
+        with store.transaction(path) as db:
+            pages = json.loads(store.one(db, "SELECT pages FROM papers WHERE id=?", body.paper_id))
+        lines = source_lines(pages, body.start_page, body.end_page)
+        if not running.acquire(blocking=False):
+            raise HTTPException(409, "已有解析任务正在进行，请稍后再试。")
+        try:
+            result = ai_client.extract(
+                provider,
+                body.model,
+                key,
+                [[p, n, text] for (p, n), text in lines.items()],
+                purpose="reproduction",
+            )
+        except ai_client.InferenceError as exc:
+            raise HTTPException(502, str(exc)) from None
+        finally:
+            running.release()
+        return reproduction_analysis.advice_preview(result, lines)
 
     @routes.post("/parse")
     def parse(body: Parse, request: Request):

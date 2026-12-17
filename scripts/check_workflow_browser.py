@@ -80,6 +80,12 @@ def exercise(page, url, folder):
             errors.append("external request")
         if request.url.endswith("/_ai/parse"):
             calls.append(request.post_data_json)
+        elif request.url == url + "/_ai/models":
+            if (
+                request.post_data_json != {"provider": "gemini"}
+                or request.headers.get("authorization") != "Bearer " + secret
+            ):
+                errors.append("unexpected model discovery request")
         elif "authorization" in request.headers:
             errors.append("unexpected credentials")
         if secret in request.url or secret.encode() in (request.post_data_buffer or b""):
@@ -158,7 +164,10 @@ def exercise(page, url, folder):
     assert not calls
     loc("#ai-start-page").fill("1")
     loc("#ai-end-page").fill("1")
-    configure(page, secret)
+    # The settings form discovers models when the key field loses focus.
+    # Keep the synthetic key and the complete exercise on this server.
+    with patch.object(ai_client, "list_models", return_value=[]):
+        configure(page, secret)
     loc(".ai-purpose-prompt-summary").click()
     for purpose, choice in [("humanities", "history"), ("science", "materials")]:
         profile.select_option(choice)

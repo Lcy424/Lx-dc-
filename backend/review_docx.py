@@ -1,4 +1,4 @@
-"""Small text-only Word document with editable runs and page furniture."""
+"""Small Word document with editable runs and page furniture."""
 
 import io
 import re
@@ -81,7 +81,30 @@ def docx_bytes(paper, parameters):
     return word_document(paper["paper_id"], "实验核验报告", paragraphs)
 
 
-def word_document(paper_id, title, paragraphs):
+def structured_docx(paper_id, title, lines):
+    paragraphs, images = [], []
+    for line in lines:
+        if not isinstance(line, bytes):
+            paragraphs.append(_paragraph(line))
+            continue
+        images.append(line)
+        i = len(images)
+        # Image IDs follow the header and footer relationships.
+        paragraphs.append(f"""<w:p><w:r><w:drawing>
+        <wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+          xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+          xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <wp:extent cx="5400000" cy="1620000"/><wp:docPr id="{i}" name="数据图 {i}"/>
+        <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="curve{i}.png"/><pic:cNvPicPr/></pic:nvPicPr>
+        <pic:blipFill><a:blip r:embed="rId{i + 2}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+        <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5400000" cy="1620000"/></a:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>
+        </a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>""")
+    return word_document(paper_id, title, "".join(paragraphs), images)
+
+
+def word_document(paper_id, title, paragraphs, images=()):
     document = f"""<w:document xmlns:w="{WORD}" xmlns:r="{OFFICE}"><w:body>{paragraphs}
         <w:sectPr><w:headerReference w:type="default" r:id="rId1"/>
         <w:footerReference w:type="default" r:id="rId2"/>
@@ -95,6 +118,11 @@ def word_document(paper_id, title, paragraphs):
         <Override PartName="/word/document.xml" ContentType="{MIME}.document.main+xml"/>
         <Override PartName="/word/header.xml" ContentType="{MIME}.header+xml"/>
         <Override PartName="/word/footer.xml" ContentType="{MIME}.footer+xml"/></Types>"""
+    parts = [("header", "header.xml"), ("footer", "footer.xml")]
+    if images:
+        types = types.replace(
+            "</Types>", '<Default Extension="png" ContentType="image/png"/></Types>'
+        )
     header = _furniture("hdr", Text("Paper2Lab", TEAL, bold=True), _run(Text(title, TEAL), 18))
     page = '<w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple>'
     footer = _furniture("ftr", Text(paper_id, MUTED), page)
@@ -105,10 +133,10 @@ def word_document(paper_id, title, paragraphs):
         archive.writestr("word/document.xml", document)
         archive.writestr("word/header.xml", header)
         archive.writestr("word/footer.xml", footer)
-        archive.writestr(
-            "word/_rels/document.xml.rels",
-            _rels([("header", "header.xml"), ("footer", "footer.xml")]),
-        )
+        for i, data in enumerate(images, 1):
+            parts.append(("image", f"media/curve{i}.png"))
+            archive.writestr(f"word/media/curve{i}.png", data)
+        archive.writestr("word/_rels/document.xml.rels", _rels(parts))
     return buf.getvalue()
 
 
