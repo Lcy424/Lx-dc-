@@ -2,7 +2,7 @@
 
 2026 年 12 月 17 日，[PR #21](https://github.com/Lcy424/Lx-dc-/pull/21) 已合入 `main`。见 [Windows 源码版验收记录](../validation/reproduction.md)。
 
-**H、I、K 均已通过模拟论文验收。** 已发布的 0.3.0 没有这三个入口。请按下方步骤从主线启动，或由发布负责人另行构建。
+**H、I、K 均已通过模拟论文验收。** 使用 [Windows 0.4.0](https://github.com/Lcy424/Lx-dc-/releases/tag/v0.4.0) 或按下方步骤从主线启动。旧版 0.3.0 没有这三个入口。
 
 | 顺序 | 从哪里进入 | 已交付 | 组员重点复查 |
 |---|---|---|---|
