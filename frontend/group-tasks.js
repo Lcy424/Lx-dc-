@@ -29,6 +29,7 @@
     details.className = 'lab-task';
     details.classList.toggle('is-checked', row.checked);
     details.classList.toggle('is-demo', row.demo);
+    details.classList.toggle('is-next', Boolean(row.isNext));
     details.dataset.taskId = row.id;
     details.open = row.expanded;
     const summary = el('summary', 'summary');
@@ -40,6 +41,7 @@
     if (warnings.childElementCount) meta.append(warnings);
     const person = el('span', row.successor ? 'assignee' : 'assignee is-unassigned');
     person.append(el('span', 'meta-v', row.successor || '未分工'));
+    if (row.isNext) meta.append(el('span', 'next-badge', '下一项'));
     meta.append(person, row.checked ? el('span','status is-checked','已接手') : el('span','status','待接手'));
     const chevron = el('span', 'chevron');
     chevron.setAttribute('aria-hidden', 'true');

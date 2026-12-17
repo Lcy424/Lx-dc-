@@ -78,7 +78,11 @@ def graduate(db, body: Handover):
         entries=entries,
         records=[*old.records, event],
     )
-    lab.create(db, lab.Document(project=project, sources=doc.sources), f"换届承接 · {old.id[:8]}")
+    lab.create(
+        db,
+        lab.Document(project=project, sources=doc.sources, results=doc.results),
+        f"换届承接 · {old.id[:8]}",
+    )
     return lab.detail(db, project.id)
 
 
@@ -92,6 +96,17 @@ def compare(local: lab.Document, incoming: lab.Document):
         lines.append("课题信息或默认分工不同")
     if local.sources != incoming.sources:
         lines.append("书目或原文版本不同")
+    for label, left, right in (
+        ("仅包内有成果", incoming, local),
+        ("仅本机有成果", local, incoming),
+    ):
+        known = {item.id for item in right.results}
+        for item in left.results:
+            if item.id not in known:
+                lines.append(
+                    f"{label} · {item.target or '复现方案'} · 第 {item.page} 页 · "
+                    f"{item.series_count} 条曲线 · {item.id[:8]}"
+                )
 
     tasks = {row.id: row for row in before.entries}
     if list(tasks) != [row.id for row in after.entries]:

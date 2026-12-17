@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="./groups.css">
   <link rel="stylesheet" href="./group-timeline.css">
   <link rel="stylesheet" href="./group-handover.css">
+  <link rel="stylesheet" href="./group-results.css">
   <link rel="stylesheet" href="./group-tasks.css">
   <link rel="stylesheet" href="./inquiry.css">
   <link rel="stylesheet" href="./library.css">
@@ -791,6 +792,7 @@
             <button type="button" id="group-tab-handover" aria-pressed="false">接手单 <span></span></button>
             <button type="button" id="group-tab-history" aria-pressed="false">研究历程 <span></span></button>
             <button type="button" id="group-tab-experience" aria-pressed="false">经验与失败 <span></span></button>
+            <button type="button" id="group-tab-results" aria-pressed="false">实验成果 <span></span></button>
           </div>
           <div id="group-reading-view">
             <div class="group-space group-list-head">
@@ -821,7 +823,13 @@
             </div>
             <button type="button" id="handover-decision" class="link-btn" hidden></button>
             <div id="handover-results" hidden></div>
-            <p id="handover-hint"></p>
+            <div id="handover-quick" class="group-space">
+              <p id="handover-hint"></p>
+              <div class="group-tools">
+                <button type="button" id="handover-next-btn" class="link-btn" hidden>定位下一项</button>
+                <button type="button" id="handover-jump-issues" class="link-btn" hidden>跳至待跟进</button>
+              </div>
+            </div>
             <div id="handover-tasks"></div>
             <section id="handover-issues" aria-labelledby="handover-heading" hidden>
               <h4 id="handover-heading"></h4>
@@ -841,6 +849,13 @@
               </div>
             </div>
             <div id="group-records"></div>
+          </div>
+          <div id="group-shared-view" hidden>
+            <div class="group-space group-list-head">
+              <span id="shared-results-count" class="result-muted"></span>
+              <button type="button" id="shared-result-add" class="btn btn-primary btn-sm">＋ 添加成果</button>
+            </div>
+            <div id="shared-results-list"></div>
           </div>
         </div>
       </section>
@@ -876,7 +891,7 @@
       <label>首次组会要交付什么<textarea name="action" rows="2" class="input" maxlength="600" placeholder="例如，提交复算表并列出缺少的原始记录"></textarea></label>
       <div id="handover-plan"></div>
       <div class="group-space">
-        <p class="group-foot">新建独立课题，上届原档保留。</p>
+        <p class="group-foot">新建独立课题，保留上届原档，不覆盖原课题。</p>
         <button type="submit" class="btn btn-primary" id="handover-create">创建接手单</button>
       </div>
     </form>
@@ -952,26 +967,94 @@
     <form id="group-preview" hidden>
       <p id="group-preview-title"></p>
       <p id="group-preview-info"></p>
+      <p id="group-preview-assets"></p>
       <ul id="group-preview-list"></ul>
       <p id="group-preview-mode"></p>
+      <div id="group-preview-results" hidden>
+        <strong id="group-preview-results-title"></strong>
+        <ul id="group-preview-results-list"></ul>
+      </div>
       <details id="handover-changes" hidden>
         <summary>与本机同一课题的差异</summary>
         <ul id="handover-diff"></ul>
       </details>
-      <p class="group-foot">仅导入可信来源的交接包。</p>
+      <p class="group-foot">取消或关闭不写入本机。仅导入可信来源的交接包。</p>
       <div class="group-space">
         <label class="group-check"><input type="checkbox" id="handover-after"> 导入后看接手单</label>
-        <button id="group-confirm" class="btn btn-primary" type="submit">确认导入</button>
+        <div class="group-tools">
+          <button type="button" class="link-btn" data-close="group-action">取消</button>
+          <button id="group-confirm" class="btn btn-primary" type="submit">确认导入</button>
+        </div>
       </div>
     </form>
 
     <form id="group-delivery" hidden>
       <strong id="group-export-title"></strong>
-      <p>含课题成员、阅读清单、摘录及全部研究记录。</p>
-      <p class="group-foot">未加密 · 上限 512 MiB。请核对分享范围。</p>
+      <p>含成员、阅读清单、摘录及研究记录。</p>
+      <p id="group-export-scope"></p>
       <label class="group-check"><input id="group-attach" type="checkbox"> 附上本机已有的 PDF 原文</label>
       <label class="group-check" id="group-rights-label" hidden><input id="group-rights" type="checkbox"> 我有权向接收人分享这些 PDF</label>
-      <button class="btn btn-primary" id="group-download" type="submit">下载 ZIP</button>
+      <div id="group-export-results" hidden>
+        <strong id="group-export-results-heading">随包实验成果（默认不勾选）</strong>
+        <div id="group-export-results-list"></div>
+        <div id="group-export-result-preview" hidden>
+          <div class="group-space export-preview-head">
+            <strong id="group-export-result-preview-title">成果预览</strong>
+            <button type="button" class="link-btn" id="group-export-result-preview-close">收起预览</button>
+          </div>
+          <div id="group-export-result-preview-body"></div>
+        </div>
+        <p id="group-export-results-hint" class="result-muted" hidden></p>
+        <label class="group-check" id="group-export-results-confirm-label" hidden>
+          <input id="group-export-results-confirm" type="checkbox"> 我已核对所选实验成果，确认随交接包分享
+        </label>
+      </div>
+      <p class="group-foot">未加密 · 上限 512 MiB · 不含密钥与完整邮件。回传导入将另存副本，不覆盖原课题。</p>
+      <div class="group-space">
+        <button type="button" class="link-btn" data-close="group-action">取消</button>
+        <button class="btn btn-primary" id="group-download" type="submit">下载 ZIP</button>
+      </div>
+    </form>
+
+    <form id="result-add-form" autocomplete="off" hidden>
+      <p id="result-choices-empty" class="result-empty" hidden>当前课题关联文献在本机暂无已保存的复现方案或实验记录。请先在工作台为本课题文献保存方案或建立实验记录后再添加。</p>
+      <div id="result-choices-fields">
+        <label>选择本机方案或实验记录<select id="result-choice-select" class="select"></select></label>
+        <div class="result-check-row">
+          <label class="group-check" id="result-opt-plan-label"><input type="checkbox" id="result-opt-plan"> 包含实验方案</label>
+          <label class="group-check" id="result-opt-report-label"><input type="checkbox" id="result-opt-report"> 包含实验报告</label>
+        </div>
+        <div id="result-opt-plots-wrap" hidden>
+          <strong>选择图表（默认不勾选，含完整数据点）</strong>
+          <div id="result-opt-plots"></div>
+        </div>
+        <label>失败经验（选填，最多 600 字）<textarea id="result-opt-lesson" class="input" rows="2" maxlength="600" placeholder="记录关键失败现象或避坑点"></textarea></label>
+        <label>下一步建议（选填，最多 600 字）<textarea id="result-opt-next" class="input" rows="2" maxlength="600" placeholder="给后续成员的建议"></textarea></label>
+      </div>
+      <div class="group-space">
+        <span class="result-muted">仅分享所选内容，个人实验备注与未选数据不会加入。</span>
+        <button type="button" id="result-preview-btn" class="btn btn-secondary btn-sm">生成预览</button>
+      </div>
+      <div id="result-preview-box" hidden></div>
+      <label class="group-check" id="result-add-confirm-label" hidden>
+        <input type="checkbox" id="result-add-confirm" disabled> 我已核对以上预览内容，确认作为独立副本加入本课题
+      </label>
+      <div class="group-space">
+        <button type="button" class="link-btn" data-close="group-action">取消</button>
+        <button type="submit" id="result-add-submit" class="btn btn-primary" disabled>确认加入课题</button>
+      </div>
+    </form>
+
+    <form id="result-view-form" hidden>
+      <div id="result-view-body"></div>
+      <div class="group-space">
+        <div class="group-tools">
+          <button type="button" id="result-download-pdf" class="btn btn-secondary btn-sm">下载 PDF</button>
+          <button type="button" id="result-download-docx" class="btn btn-secondary btn-sm">下载 Word</button>
+          <button type="button" id="result-remove-btn" class="link-btn result-danger">移除成果</button>
+        </div>
+        <button type="button" class="link-btn" data-close="group-action">关闭</button>
+      </div>
     </form>
     <form id="ask-compose" hidden autocomplete="off">
       <label id="ask-paper-row">关联原页<select class="select" id="ask-paper"></select></label>
@@ -1326,6 +1409,7 @@
   <script defer src="./group-timeline.js"></script>
   <script defer src="./group-tasks.js"></script>
   <script defer src="./group-handover.js"></script>
+  <script defer src="./group-results.js"></script>
   <script defer src="./group-records.js"></script>
   <script defer src="./inquiry-contacts.js"></script>
   <script defer src="./inquiry.js"></script>

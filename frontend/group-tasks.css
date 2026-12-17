@@ -8,6 +8,7 @@
 .lab-tasks .lab-task:hover { border-left-color: #9bb7c3; }
 .lab-tasks .lab-task[open] { border-left-color: #145369; }
 .lab-tasks .lab-task.is-demo { border-left-color: #c79a5b; }
+.lab-tasks .lab-task.is-next { border-left-color: #145369; background: #fbfdfe; }
 .lab-tasks .lab-task.is-checked { border-left-color: #247252; }
 .lab-tasks .lab-task.is-checked[open] { border-left-color: #1c6044; }
 .lab-tasks .lab-task-summary { display: grid; grid-template-columns: 14px 26px minmax(0, 1fr) auto; gap: 4px 10px; align-items: start; padding: 10px 12px 10px 9px; list-style: none; cursor: pointer; user-select: none; background: transparent; transition: background-color 0.12s ease; }
@@ -28,6 +29,7 @@
 .lab-tasks .lab-task-assignee { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; color: #3a5264; }
 .lab-tasks .lab-task-meta-v { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .lab-tasks .lab-task-assignee.is-unassigned .lab-task-meta-v { color: #9a5218; font-weight: 500; }
+.lab-tasks .lab-task-next-badge { display: inline-block; padding: 0 5px; border: 1px solid #a9c5d0; border-radius: 2px; background: #eef5f8; color: #145369; font-size: 11px; font-weight: 600; line-height: 17px; white-space: nowrap; }
 .lab-tasks .lab-task-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: #556b7c; white-space: nowrap; flex-shrink: 0; }
 .lab-tasks .lab-task-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #9cb0be; flex-shrink: 0; }
 .lab-tasks .lab-task-status.is-checked { color: #1c6044; font-weight: 600; }

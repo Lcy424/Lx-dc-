@@ -5,6 +5,7 @@ import secrets
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
@@ -78,10 +79,19 @@ def exercise(page, other, urls, folder):
     def inspect(request):
         if not request.url.startswith((start + "/", target + "/", "blob:", "data:")):
             errors.append("External request")
-        if not request.url.endswith("/_ai/parse") and "authorization" in request.headers:
-            errors.append("unnecessary authorization")
         if key.encode() in (request.post_data_buffer or b"") or key in request.url:
             errors.append("key in URL or body")
+        path = urlsplit(request.url).path
+        if request.url == start + "/_ai/parse" and request.method == "POST":
+            if request.headers.get("authorization") != "Bearer " + key:
+                errors.append(f"unexpected authorization: {path}")
+        elif request.url == start + "/_ai/models" and request.method == "POST":
+            if request.headers.get(
+                "authorization"
+            ) != "Bearer " + key or request.post_data_json != {"provider": "gemini"}:
+                errors.append(f"unexpected model discovery request: {path}")
+        elif "authorization" in request.headers:
+            errors.append(f"unnecessary authorization: {path}")
 
     for tab in (page, other):
         tab.set_default_timeout(6500)
@@ -261,7 +271,8 @@ def main():
                     browser.new_page(viewport={"width": width, "height": height}) for _ in range(2)
                 ]
                 try:
-                    exercise(*tabs, (first, second), folder)
+                    with patch.object(ai_client, "list_models", return_value=[]):
+                        exercise(*tabs, (first, second), folder)
                     print("PASS", args.channel, width, height, flush=True)
                 except Exception:
                     if folder:

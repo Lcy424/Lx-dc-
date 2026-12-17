@@ -8,7 +8,7 @@
   const projectForm = $('group-project-form');
   const entryForm = $('group-entry-form');
   const uuid = () => crypto.randomUUID().replaceAll('-', '');
-  let bridge, current, editor, delivery, journal, handover, inquiry;
+  let bridge, current, editor, delivery, journal, handover, inquiry, sharedResults;
   let projects = [];
   let papers = [];
   let busy = false;
@@ -79,6 +79,7 @@
   let searchToken = 0;
   let searchTimer;
   let mode = 'all';
+  const ORIGIN_LABEL = { plan: '计划', simulated: '模拟', public: '公开', real: '实测' };
   const shortcuts = {
     pending: ['group-pending', '全组待接手'], caution: ['group-cautions', '注意事项'],
     unresolved: ['group-unresolved', '待跟进'], experience: ['group-experience', '全组经验'],
@@ -123,11 +124,22 @@
         for (const hit of results) {
           const button = document.createElement('button');
           button.type = 'button';
+          if (hit.result) button.dataset.resultId = hit.result;
           const where = document.createElement('small');
           where.textContent = [hit.archived ? '已归档' : '', hit.name, hit.page ? '第 ' + hit.page + ' 页' : '',
             hit.date, hit.kind, hit.status, hit.author, hit.successor, hit.entry ? (hit.checked ? '已接手' : '待接手') : ''].filter(Boolean).join(' · ');
           button.append(where);
-          if (hit.entry || hit.record) {
+          if (hit.result) {
+            const head = document.createElement('div');
+            head.className = 'group-hit-head';
+            const badge = document.createElement('span');
+            badge.className = 'result-origin is-' + (hit.origin || 'real');
+            badge.textContent = ORIGIN_LABEL[hit.origin] || hit.origin || '成果';
+            const title = document.createElement('strong');
+            title.textContent = (hit.demo && hit.origin !== 'simulated' ? '[模拟] ' : '') + (hit.title || '');
+            head.append(badge, title);
+            button.append(head);
+          } else if (hit.entry || hit.record) {
             const title = document.createElement('strong');
             title.textContent = (hit.demo ? '[模拟] ' : '') + hit.title;
             button.append(title);
@@ -140,6 +152,10 @@
             await selectProject(hit.id);
             if (hit.record) journal.show(next === 'experience' || next === 'failure' ? 'experience' : 'history', hit.record);
             if (hit.entry) focusRow(hit.entry, 'open');
+            if (hit.result) {
+              journal.show('results');
+              await sharedResults.openView(hit.result);
+            }
           }));
           hits.append(button);
         }
@@ -484,6 +500,40 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
+  function updateExportScope() {
+    const count = Object.keys(current.sources).length;
+    const missing = current.missing.length;
+    const present = count - missing;
+    const scope = $('group-export-scope');
+    const attach = $('group-attach').checked;
+    const selectedResults = sharedResults ? sharedResults.selectedCount() : 0;
+    if (!count) {
+      scope.textContent = selectedResults
+        ? '当前无关联文献，将导出课题信息、研究记录及 ' + selectedResults + ' 份实验成果。'
+        : '当前无关联文献，仅导出课题信息与研究记录。';
+      scope.classList.remove('is-missing');
+      return;
+    }
+    if (attach) {
+      scope.textContent = selectedResults
+        ? '将附带 ' + present + ' 篇 PDF 及 ' + selectedResults + ' 份实验成果' +
+          (missing ? '（另有 ' + missing + ' 篇缺原文，接收端需补入）。' : '。')
+        : (missing
+          ? '将附带 ' + present + ' 篇 PDF；另有 ' + missing + ' 篇缺原文，接收端需补入同版 PDF。'
+          : '将附带全部 ' + present + ' 篇 PDF 原文，接收端可离线定位原页。');
+      scope.classList.toggle('is-missing', Boolean(missing));
+    } else {
+      scope.textContent = selectedResults
+        ? (present
+          ? '不附带 PDF，将导出清单、记录及 ' + selectedResults + ' 份实验成果；定位原页需同版 PDF。'
+          : '本机缺 ' + count + ' 篇原文，将导出清单、记录及 ' + selectedResults + ' 份实验成果。')
+        : (present
+          ? '不附带 PDF，仅导出清单与记录；接收端需已有或补入同版 PDF。'
+          : '本机缺 ' + count + ' 篇原文，仅导出清单与记录；接收端需补入同版 PDF。');
+      scope.classList.toggle('is-missing', !present);
+    }
+  }
+
   function exportForm() {
     $('group-delivery').reset();
     $('group-rights-label').hidden = true;
@@ -492,12 +542,20 @@
     const present = count - current.missing.length;
     $('group-attach').disabled = !present;
     $('group-export-title').textContent = current.project.name + ' · ' + present + ' / ' + count +
-      ' 篇原文 · ' + (current.project.records?.length || 0) + ' 条记录';
+      ' 篇原文 · ' + (current.project.records?.length || 0) + ' 条记录' +
+      (current.results?.length ? ' · ' + current.results.length + ' 份成果' : '');
+    sharedResults.prepareExport();
+    updateExportScope();
     showForm($('group-delivery'), '导出交接包');
   }
 
   async function sendPackage() {
-    const data = {...version(), include_pdf: $('group-attach').checked, may_share: $('group-rights').checked};
+    const data = {
+      ...version(),
+      include_pdf: $('group-attach').checked,
+      may_share: $('group-rights').checked,
+      ...sharedResults.exportPayload()
+    };
     download(await request('export', data, true), '交接包.zip');
     action.close();
     status('交接包已生成，请保管好下载的文件。');
@@ -515,12 +573,17 @@
     const draft = await request('preview', upload(file));
     delivery = {file, digest: draft.digest};
     global.GroupHandover.preview(draft);
+    sharedResults.renderImportPreview(draft);
     $('group-preview-title').textContent = draft.name;
     $('group-preview-info').textContent = [draft.goal, (draft.lead || '待指定') + ' → ' +
       (draft.successor || '待指定') + ' · ' + draft.count + ' 项阅读', draft.record_count ? draft.record_count + ' 条研究记录 · ' + draft.unresolved + ' 项待跟进' : ''].filter(Boolean).join('\n');
     const list = $('group-preview-list');
     list.replaceChildren();
+    let addedPdf = 0, localPdf = 0, missingPdf = 0;
     for (const source of draft.sources) {
+      if (source.state === 'new') addedPdf++;
+      else if (source.state === 'local') localPdf++;
+      else if (source.state === 'missing') missingPdf++;
       const li = document.createElement('li');
       const tag = document.createElement('span');
       tag.textContent = {local:'复用原文', new:'新增 PDF', missing:'缺原文'}[source.state];
@@ -528,10 +591,24 @@
       li.append(tag, document.createTextNode((source.demo ? '[模拟] ' : '') + source.title));
       list.append(li);
     }
-    $('group-preview-mode').textContent = {
-      new: '将新增一个本机课题。原有文献和个人记录保持不变。',
-      existing: '这个版本已在本机。保留本机修改，只补齐缺少的 PDF。',
-      copy: '本机已有同一课题的其他版本。将另存副本，保留两个版本。'
+    const assets = $('group-preview-assets');
+    if (!draft.sources.length) {
+      assets.textContent = '本包不含关联 PDF。';
+      assets.classList.remove('is-missing');
+    } else {
+      assets.textContent = [
+        addedPdf ? '包内附带 ' + addedPdf + ' 篇新 PDF' : '包内未附带新 PDF',
+        localPdf ? '本机复用 ' + localPdf + ' 篇' : '',
+        missingPdf ? '缺 ' + missingPdf + ' 篇原文（导入后可补入）' : '原文齐全'
+      ].filter(Boolean).join(' · ');
+      assets.classList.toggle('is-missing', Boolean(missingPdf));
+    }
+    const modeNote = $('group-preview-mode');
+    modeNote.dataset.mode = draft.mode;
+    modeNote.textContent = {
+      new: '首次导入 · 将新增本机课题，不改动现有文献和个人记录。',
+      existing: '重复导入 · 该版本已在本机，保留本机修改（不覆盖），仅补齐缺少的 PDF。',
+      copy: '回传 / 另存副本 · 本机已有同课题其他版本，将另存副本，不覆盖原课题。'
     }[draft.mode];
     showForm($('group-preview'), '预览交接包');
   }
@@ -574,8 +651,12 @@
       locate:id => journal.show('history',id)});
     journal = global.GroupRecords.create({...handlers, persist, uuid, openSource, syncUrl:bridge.syncUrl,
       onAsk: (record, quote, line) => run(() => inquiry.compose({record,quote,line})),
-      renderHandover:() => handover.render()});
+      renderHandover:() => handover.render(),
+      renderResults:() => sharedResults.render()});
     handover = global.GroupHandover.create({...handlers, rows:taskRows, journal, download, graduate, actions:taskActions});
+    sharedResults = global.GroupResults.create({
+      ...handlers, request, version, download, refresh, status, onExportChange: updateExportScope
+    });
     for (const modal of [page, action]) {
       modal.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
     }
@@ -591,6 +672,9 @@
     on('btn-group-library', () => open());
     on('group-back', () => page.close());
     on('group-cancel', () => action.close());
+    for (const btn of action.querySelectorAll('[data-close="group-action"]')) {
+      btn.addEventListener('click', () => run(() => action.close()));
+    }
     on('group-refresh', () => refresh(current?.project.id));
     for (const id of ['group-create', 'group-start']) on(id, () => editProject(true));
     on('group-edit', () => editProject(false));
@@ -633,6 +717,7 @@
       $('group-rights-label').hidden = !include;
       $('group-rights').required = include;
       $('group-rights').checked = false;
+      updateExportScope();
     });
     form('group-delivery', sendPackage, '正在生成交接包…');
     on('group-import', () => $('group-file').click());

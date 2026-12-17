@@ -2,7 +2,10 @@
 #handover-progress, #handover-hint, #handover-summary, #handover-questions {
   color: var(--ink-secondary); font-size: .9rem; line-height: 1.6;
 }
-#handover-hint { margin: 5px 0 12px; }
+#handover-quick { margin: 4px 0 10px; gap: 6px 12px; }
+#handover-hint { margin: 0; min-width: 0; }
+#handover-quick .group-tools { gap: 10px; }
+#handover-quick .link-btn { padding: 2px 0; font-size: .88rem; }
 #handover-decision {
   text-align: left; max-width: 100%; padding: 4px 0; white-space: normal;
   color: var(--accent-primary); line-height: 1.55;

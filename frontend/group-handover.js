@@ -23,7 +23,7 @@
     const plan = $('handover-form');
     const root = $('handover-tasks');
     const decision = $('handover-decision');
-    let projectId, currentDecision;
+    let projectId, currentDecision, nextTaskId;
     const record = id => journal.show('history', id);
 
     function selection(all) {
@@ -70,10 +70,20 @@
       currentDecision = latest;
       decision.hidden = !latest;
       decision.textContent = latest ? latest.title + '　' + latest.action : '';
-      $('handover-hint').textContent = !tasks.length ? '还没有阅读任务。可在阅读清单添加文献。' :
-        pending.length && !ready ? '请先核对分工、原文和摘录。' : '接手仅确认分工，复核结果请另记。';
+      nextTaskId = ready?.id || '';
+      const nextBtn = $('handover-next-btn');
+      nextBtn.hidden = !ready;
+      if (ready) nextBtn.textContent = '定位下一项 #' + String(ready.order).padStart(2, '0');
+      const jumpIssues = $('handover-jump-issues');
+      jumpIssues.hidden = !issues.length;
+      if (issues.length) jumpIssues.textContent = '待跟进 (' + issues.length + ')';
+      $('handover-hint').textContent = !tasks.length ? '暂无阅读任务，可在阅读清单添加文献。' :
+        !pending.length ? '当前任务已全部接手，导出回传将另存副本，不覆盖原课题。' :
+        !ready ? '请先核对分工、补入原文或核对摘录后再接手。' :
+        '接手仅确认分工；复核请另记，回传另存副本。';
       for (const task of tasks) {
         task.expanded = preserve ? previous.has(task.id) : task === first;
+        task.isNext = task === ready;
         task.linked = records.filter(row => row.entry_ids.includes(task.id))
           .map(row => ({id:row.id, title:row.title, open:isOpen(row)}));
       }
@@ -223,6 +233,13 @@
     on('handover-new', newPlan);
     on('handover-download', sheet);
     on('handover-decision', () => record(currentDecision.id));
+    on('handover-next-btn', () => { if (nextTaskId) focus(nextTaskId, 'open'); });
+    on('handover-jump-issues', () => {
+      const box = $('handover-issues');
+      if (box.hidden) return;
+      box.scrollIntoView({block: 'nearest'});
+      box.querySelector('button')?.focus({preventScroll: true});
+    });
     return {render, focus};
   }
 
