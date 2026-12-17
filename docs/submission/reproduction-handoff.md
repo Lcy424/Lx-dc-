@@ -1,8 +1,8 @@
 # 研迹 Paper2Lab · H、I、K 开发交接
 
-2026 年 12 月 17 日　|　基于 `main` 的 `a8c1608`　|　[功能分支](https://github.com/Lcy424/Lx-dc-/tree/feature/reproduction-analysis-report)
+2026 年 12 月 17 日，[PR #21](https://github.com/Lcy424/Lx-dc-/pull/21) 已合入 `main`。见 [Windows 源码版验收记录](../validation/reproduction.md)。
 
-**代码和开发自测已完成，正式验收由接手组员负责。** 本次只交付源码与文档。当前安装的 0.3.0 不会自动出现新入口。请用本分支源码验证，或由发布负责人另行构建。
+**H、I、K 均已通过模拟论文验收。** 已发布的 0.3.0 没有这三个入口。请按下方步骤从主线启动，或由发布负责人另行构建。
 
 | 顺序 | 从哪里进入 | 已交付 | 组员重点复查 |
 |---|---|---|---|
@@ -15,13 +15,13 @@
 首次取代码可在空目录打开 PowerShell，安装 Git 和 [uv](https://github.com/astral-sh/uv) 后运行下面四行。新目录可避免影响已有开发分支和私人资料库。
 
 ```powershell
-git clone --branch feature/reproduction-analysis-report --single-branch https://github.com/Lcy424/Lx-dc-.git Paper2Lab-HIK
+git clone --branch main --single-branch https://github.com/Lcy424/Lx-dc-.git Paper2Lab-HIK
 Set-Location Paper2Lab-HIK
 uv sync --locked --python 3.12
 uv run --locked uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-打开 [本机工作台](http://127.0.0.1:8000)。若已经设置 `PAPER2LAB_DB`，启动前请确认它指向测试库。已有仓库也可先执行 `git fetch origin`，再用 `git worktree add --detach ../Paper2Lab-HIK origin/feature/reproduction-analysis-report` 建立独立目录。用 `git rev-parse --short HEAD` 记录待验收版本。
+打开 [本机工作台](http://127.0.0.1:8000)。若已经设置 `PAPER2LAB_DB`，启动前请确认它指向测试库。已有仓库也可先执行 `git fetch origin`，再用 `git worktree add --detach ../Paper2Lab-HIK origin/main` 建立独立目录。用 `git rev-parse --short HEAD` 记录版本。
 
 ## 建议先走一遍模拟论文
 
@@ -48,14 +48,15 @@ x,reference_mV,observed_mV,data_origin
 
 仅在有测试账号和选段分享权限时进行。在「AI 配置」设置模型，回到条件分析，展开「AI 复核条件与方案」。检查接收方和页码，改变页码后应重新确认。逐项定位模型引用，再选择是否采纳。**模拟服务自测不能说明真实模型的判断质量或账号权限。** 模型不可用时仍可离线完成主流程。
 
-## 开发自测与待验收项
+## 开发自测与集成验收
 
-| 项目 | 开发侧结果 |
+| 项目 | 结果 |
 |---|---|
 | Python 3.12 全量测试 | 858 通过，2 项 Windows DPAPI 测试在 Linux 跳过。含本次新增 25 项 |
 | 静态检查 | Ruff 检查与格式校验通过，修改的 JavaScript 通过语法检查 |
 | Chromium 自测 | 新流程在 1440 × 900、390 × 844、320 × 760 通过。另跑过基础流程、文献核验、AI 解析、组合图和跨学科研读脚本 |
-| 尚待组员验证 | Windows / WebView2 与 Office 显示、真实授权模型的证据质量、真实论文的分组与单位、实际实验判据 |
+| Windows 集成验收 | 860 项通过，无跳过。复现和跨学科两组 Edge 流程各通过 3 种窗口尺寸 |
+| 尚待组员验证 | WebView2 与 Office 显示、真实授权模型的证据质量、真实论文的分组与单位、实际实验判据 |
 
 按需复跑开发检查。浏览器脚本使用临时数据库和模拟服务，以下示例使用本机已安装的 Edge。
 
@@ -63,10 +64,11 @@ x,reference_mV,observed_mV,data_origin
 uv sync --locked --group browser --python 3.12
 uv run --locked --group browser python -m pytest -q -rs
 uv run --locked --group browser python -m scripts.check_reproduction_browser --channel msedge
+uv run --locked --group browser python -m scripts.check_workflow_browser --channel msedge
 ```
 
 ## 合并和数据边界
 
-- 本分支独立基于主线，未合入其他未发布的离线交接补丁。合并时重点检查 `frontend/index.html`、`frontend/app.js`、`frontend/ai.js` 和 `backend/main.py` 的入口。由集成人员决定合并并更新 [PROJECT_STATUS.md](../../PROJECT_STATUS.md)。
+- 合并提交 `ed9a9ca` 的文件树与验收提交 `23ea2ca` 一致。后续任务和桌面版范围见[项目状态](../../PROJECT_STATUS.md)。
 - 复现草稿保存在数据库旁的 `.reproduction` 目录，随本机资料库一起备份。没有改动课题交接 ZIP 格式。Git 同步源码和交接说明，跨设备查看实验报告请先核对授权与隐私，再另行分享导出件。
 - 反馈请注明提交号、系统、浏览器或 WebView2 版本、模拟或真实来源、操作步骤、预期与实际现象。只附脱敏材料。接口、算法和故障排查见[复现功能说明](../contracts/reproduction.md)。
