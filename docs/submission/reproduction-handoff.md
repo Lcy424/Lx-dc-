@@ -70,5 +70,5 @@ uv run --locked --group browser python -m scripts.check_workflow_browser --chann
 ## 合并和数据边界
 
 - 合并提交 `ed9a9ca` 的文件树与验收提交 `23ea2ca` 一致。后续任务和桌面版范围见[项目状态](../../PROJECT_STATUS.md)。
-- 复现草稿保存在数据库旁的 `.reproduction` 目录，随本机资料库一起备份。没有改动课题交接 ZIP 格式。Git 同步源码和交接说明，跨设备查看实验报告请先核对授权与隐私，再另行分享导出件。
+- 复现草稿保存在数据库旁的 `.reproduction` 目录，随本机资料库一起备份。原复现功能验收时使用 v1/v2。现在支持在「课题组 → 实验成果」逐项预览和选择[随 v3 包交出的内容](../contracts/group-results.md)。接收人可导出报告和原始坐标点，接收操作不会创建个人实验。原有 v1/v2 包仍可导入。
 - 反馈请注明提交号、系统、浏览器或 WebView2 版本、模拟或真实来源、操作步骤、预期与实际现象。只附脱敏材料。接口、算法和故障排查见[复现功能说明](../contracts/reproduction.md)。

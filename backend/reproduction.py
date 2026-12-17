@@ -86,6 +86,15 @@ def _load(file):
         raise ValueError("复现草稿无法读取，请保留原文件并检查备份。") from None
 
 
+def saved_draft(path: Path, scope: Scope) -> Draft | None:
+    """Read an explicitly selected draft without creating or auto-filling a plan."""
+    return _load(_file(path, scope))[0]
+
+
+def has_draft(path: Path, scope: Scope) -> bool:
+    return _file(path, scope).is_file()
+
+
 def _persist(file, draft, revision):
     with _lock:
         if _load(file)[1] != revision:

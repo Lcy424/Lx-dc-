@@ -20,6 +20,10 @@ Person = Annotated[str, Field(max_length=64)]
 Text = Annotated[str, Field(max_length=600)]
 MAX_ENTRIES = 150
 MAX_SOURCES = 80
+MAX_RESULTS = 24
+RunId = Annotated[str, Field(pattern=r"^EXP-[0-9a-f]{16}$")]
+PlotId = Annotated[str, Field(pattern=r"^PLOT-[0-9a-f]{16}$")]
+Origin = Literal["plan", "real", "simulated", "public"]
 KIND = {"intro": "入门", "method": "方法", "evidence": "证据", "debate": "争议"}
 
 
@@ -139,9 +143,31 @@ class Source(Fields):
     pages: int = Field(ge=1, le=MAX_PAGES)
 
 
+class ResultRef(Fields):
+    """Only public, bounded metadata travels with the editable project."""
+
+    id: Digest
+    paper_id: PaperId
+    run_id: RunId | Literal[""]
+    page: int = Field(ge=1, le=MAX_PAGES)
+    target: str = Field(max_length=200)
+    origin: Origin
+    has_plan: bool
+    has_report: bool
+    has_lesson: bool
+    has_next: bool
+    plot_count: int = Field(ge=0, le=24)
+    series_count: int = Field(ge=0, le=32)
+    point_count: int = Field(ge=0, le=320_000)
+
+
 class Document(Fields):
     project: Project
     sources: dict[PaperId, Source] = Field(max_length=MAX_SOURCES)
+    # A v1/v2 project must serialize exactly as before. Private drafts never live here.
+    results: list[ResultRef] = Field(
+        default_factory=list, max_length=MAX_RESULTS, exclude_if=lambda items: not items
+    )
 
     @model_validator(mode="after")
     def references(self):
@@ -155,6 +181,14 @@ class Document(Fields):
                 raise ValueError("摘录超出文献页码范围。")
             if item.checked != bool(item.accepted_at):
                 raise ValueError("请检查条目的接手记录。")
+        if len({item.id for item in self.results}) != len(self.results):
+            raise ValueError("请勿重复加入同一份实验成果。")
+        for result in self.results:
+            paper = self.sources.get(result.paper_id)
+            if not paper or result.page > paper.pages:
+                raise ValueError("实验成果须保留对应的阅读文献和有效页码。")
+            if paper.demo and result.origin not in ("simulated", "plan"):
+                raise ValueError("模拟文献只可附带模拟实验或计划。")
         return self
 
     def fingerprint(self):
@@ -186,6 +220,12 @@ def session(path: Path, *, write=False):
             )""")
             db.execute("""CREATE TABLE IF NOT EXISTS lab.received (
                 fingerprint TEXT PRIMARY KEY, local_id TEXT NOT NULL REFERENCES projects
+            )""")
+            # Only index approved prose. Searching must not load every point on every keypress.
+            db.execute("""CREATE TABLE IF NOT EXISTS lab.shared_results (
+                id TEXT PRIMARY KEY, payload BLOB NOT NULL,
+                terms TEXT GENERATED ALWAYS AS (json_extract(CAST(payload AS TEXT),
+                    '$.lesson', '$.next_step', '$.plan.objective', '$.report.conclusion')) STORED
             )""")
         yield db
 
@@ -323,6 +363,35 @@ def search(db, text, mode):
                             "status": STATES[record.status],
                             "date": record.date,
                             "author": record.author,
+                        }
+                    )
+                    if len(hits) > 80:
+                        return {"results": hits[:80], "limited": True}
+        if mode in {"all", "experience", "failure"}:
+            for ref in reversed(doc.results):
+                if mode != "all" and not ref.has_lesson:
+                    continue
+                terms = store.one(db, "SELECT terms FROM lab.shared_results WHERE id=?", ref.id)
+                paper = doc.sources[ref.paper_id]
+                fields = [
+                    (label, value or "")
+                    for label, value in zip(
+                        ("失败经验", "下一步", "方案目的", "结论"), json.loads(terms), strict=True
+                    )
+                ]
+                fields.extend([("目标", ref.target), ("文献", paper.title), ("课题", p.name)])
+                detail = find(fields)
+                if detail:
+                    hits.append(
+                        {
+                            **base,
+                            "result": ref.id,
+                            "title": paper.title,
+                            "page": ref.page,
+                            "kind": "失败经验" if ref.has_lesson else "实验成果",
+                            "origin": ref.origin,
+                            "demo": paper.demo or ref.origin == "simulated",
+                            "detail": detail,
                         }
                     )
                     if len(hits) > 80:
@@ -486,7 +555,10 @@ def save(db, project, revision):
         )
         item.checked = bool(stable and item.checked)
         item.accepted_at = (formerly.accepted_at or store.timestamp()) if item.checked else ""
-    doc = Document(project=project, sources=sources)
+    results = old.results if old else []
+    if any(item.paper_id not in sources for item in results):
+        raise store.Conflict("该文献关联了实验成果，请先移除关联成果或保留一条阅读任务。")
+    doc = Document(project=project, sources=sources, results=results)
     _, unmatched = verify_entries(db, doc)
     if unmatched:
         raise ValueError("摘录与指定页原文不一致，请重新选取原句。")

@@ -14,9 +14,9 @@
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   };
 
-  function create({read, persist, run, on, form, showForm, uuid, openSource, syncUrl, renderHandover, onAsk}) {
+  function create({read, persist, run, on, form, showForm, uuid, openSource, syncUrl, renderHandover, renderResults, onAsk}) {
     const root = $('group-records');
-    const panes = ['reading', 'history', 'experience', 'handover'];
+    const panes = ['reading', 'history', 'experience', 'handover', 'results'];
     const search = $('record-query');
     const filter = $('record-filter');
     const kind = $('record-kind');
@@ -73,6 +73,7 @@
     function render() {
       if (view === 'reading') return;
       if (view === 'handover') return renderHandover();
+      if (view === 'results') return renderResults();
       const rows = events(records());
       $('record-order').textContent = recent ? '最新在前 ↓' : '最早在前 ↑';
       $('record-open').setAttribute('aria-pressed', String(unresolved));
@@ -116,15 +117,16 @@
       }
       const notes = records();
       const counts = [project.entries.length, notes.length + notes.reduce((n,r) => n + r.updates.length,0),
-        notes.filter(isExperience).length, ''];
+        notes.filter(isExperience).length, '', (read().results || []).length];
       for (const [i, key] of panes.entries()) {
         const button = $('group-tab-' + key);
         button.setAttribute('aria-pressed', String(view === key));
         button.querySelector('span').textContent = counts[i];
       }
       $('group-reading-view').hidden = view !== 'reading';
-      $('group-records-view').hidden = view === 'reading' || view === 'handover';
+      $('group-records-view').hidden = view === 'reading' || view === 'handover' || view === 'results';
       $('group-handover-view').hidden = view !== 'handover';
+      $('group-shared-view').hidden = view !== 'results';
       render();
     }
 

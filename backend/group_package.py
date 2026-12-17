@@ -10,7 +10,7 @@ from zipfile import ZIP_STORED, BadZipFile, LargeZipFile, ZipFile
 
 from pydantic import Field, ValidationError
 
-from . import group_handover, store
+from . import group_handover, group_results, store
 from . import group_library as library
 from .literature import MAX_PDF_BYTES, extract_candidates, parse_pdf
 
@@ -21,16 +21,21 @@ MANIFEST = "manifest.json"
 REPORT = "交接清单.txt"
 CHECKSUMS = "SHA256SUMS"
 BASE_NAMES = {MANIFEST, REPORT, CHECKSUMS}
+MAX_MEMBERS = library.MAX_SOURCES + library.MAX_RESULTS + len(BASE_NAMES)
 
 
 class Manifest(library.Fields):
-    format: Literal["Paper2Lab/group-v1", "Paper2Lab/group-v2"]
+    format: Literal["Paper2Lab/group-v1", "Paper2Lab/group-v2", "Paper2Lab/group-v3"]
     document: library.Document
     attached: list[library.PaperId] = Field(max_length=library.MAX_SOURCES)
 
 
 def pdf_name(key):
     return f"papers/{key}.pdf"
+
+
+def result_name(ref):
+    return f"results/{ref.id}.json"
 
 
 def checksums(raw, text, manifest):
@@ -40,10 +45,14 @@ def checksums(raw, text, manifest):
     ]
     for key in manifest.attached:
         entries.append((manifest.document.sources[key].sha256, pdf_name(key)))
+    for ref in manifest.document.results:
+        entries.append((ref.id, result_name(ref)))
     return "".join(f"{sha}  {name}\n" for sha, name in entries).encode()
 
 
 def package_format(doc):
+    if doc.results:
+        return "Paper2Lab/group-v3"
     return "Paper2Lab/group-v2" if doc.project.records else "Paper2Lab/group-v1"
 
 
@@ -146,6 +155,32 @@ def report(doc, attached=None):
             )
         lines.append("SHA-256   " + ref.sha256)
     lines.extend(history_lines(project))
+    if doc.results:
+        origins = {"simulated": "模拟", "public": "公开", "real": "实测", "plan": "计划"}
+        lines.extend(["", f"已选实验成果  {len(doc.results)} 份（需支持 v3 的工作台）"])
+        for index, ref in enumerate(doc.results, 1):
+            parts = [
+                label
+                for label, present in [
+                    ("方案", ref.has_plan),
+                    ("单次报告", ref.has_report),
+                    ("失败经验", ref.has_lesson),
+                    ("下一步", ref.has_next),
+                ]
+                if present
+            ]
+            if ref.plot_count:
+                parts.append(
+                    f"{ref.plot_count} 图，共 {ref.series_count} 条曲线、{ref.point_count} 点"
+                )
+            lines.extend(
+                [
+                    f"{index:02d}  [{origins[ref.origin]}] {doc.sources[ref.paper_id].title}",
+                    f"第 {ref.page} 页　{ref.target}　{ref.run_id}",
+                    "交接内容  " + "、".join(parts),
+                    "SHA-256   " + ref.id,
+                ]
+            )
     return ("\ufeff" + "\r\n".join(lines) + "\r\n").encode()
 
 
@@ -166,6 +201,14 @@ def export(db, doc, include_pdf):
             pack.writestr(MANIFEST, raw)
             pack.writestr(REPORT, text)
             pack.writestr(CHECKSUMS, checksums(raw, text, manifest))
+            total = 0
+            for ref in doc.results:
+                data = group_results.payload(db, ref)
+                total += len(data)
+                if total > group_results.MAX_TOTAL:
+                    raise ValueError("成果超过 32 MiB，请分批交接。")
+                group_results.decode(data, ref, doc.sources[ref.paper_id])
+                pack.writestr(result_name(ref), data)
             for key in attached:
                 row = store.one(db, "SELECT rowid FROM papers WHERE id=?", key)
                 with db.blobopen("papers", "pdf", row, readonly=True) as src:
@@ -197,7 +240,7 @@ def validate(pack):
     entries = pack.infolist()
     names = {part.filename for part in entries}
     if (
-        not 3 <= len(entries) <= library.MAX_SOURCES + 3
+        not 3 <= len(entries) <= MAX_MEMBERS
         or len(names) != len(entries)
         or not BASE_NAMES <= names
         or sum(part.file_size for part in entries) > MAX_PACKAGE
@@ -205,6 +248,8 @@ def validate(pack):
         raise ValueError("交接包文件清单无效。")
     for part in entries:
         limit = MAX_INDEX if part.filename in BASE_NAMES else MAX_PDF_BYTES
+        if part.filename.startswith("results/"):
+            limit = group_results.MAX_BYTES
         if (
             part.flag_bits & 1
             or part.compress_type != ZIP_STORED
@@ -222,12 +267,20 @@ def validate(pack):
     if (
         len(attached) != len(manifest.attached)
         or not attached <= doc.sources.keys()
-        or names != BASE_NAMES | {pdf_name(k) for k in attached}
+        or names
+        != BASE_NAMES | {pdf_name(k) for k in attached} | {result_name(r) for r in doc.results}
     ):
         raise ValueError("文件与交接书目不一致。")
     text = report(doc, attached)
     if pack.read(REPORT) != text or pack.read(CHECKSUMS) != checksums(raw, text, manifest):
         raise ValueError("交接清单校验失败，请重新导出。")
+    if (
+        sum(pack.getinfo(result_name(ref)).file_size for ref in doc.results)
+        > group_results.MAX_TOTAL
+    ):
+        raise ValueError("交接包的实验成果超过 32 MiB。")
+    for ref in doc.results:
+        group_results.decode(pack.read(result_name(ref)), ref, doc.sources[ref.paper_id])
     for key in attached:
         with pack.open(pdf_name(key)) as src:
             if library.digest(src) != doc.sources[key].sha256:
@@ -252,7 +305,7 @@ def checked(stream, expected=""):
         or start
         or comment
         or count != total
-        or not 3 <= total <= library.MAX_SOURCES + 3
+        or not 3 <= total <= MAX_MEMBERS
         or length > 65536
         or offset + length + trailer.size != size
     ):
@@ -311,6 +364,7 @@ def preview(path, stream):
             "digest": digest,
             "mode": mode,
             "differences": differences,
+            **({"results": [r.model_dump() for r in doc.results]} if doc.results else {}),
             "name": doc.project.name,
             "goal": doc.project.goal,
             "count": len(doc.project.entries),
@@ -320,6 +374,7 @@ def preview(path, stream):
             "successor": doc.project.successor,
             "sources": [
                 {
+                    **({"paper_id": key} if doc.results else {}),
                     "title": source.title,
                     "demo": source.demo,
                     "state": "local"
@@ -361,6 +416,8 @@ def receive(path, stream, expected):
             raise ValueError("摘录与对应 PDF 原文不符，已取消导入。")
         fingerprint = doc.fingerprint()
         if mode != "existing":
+            for ref in doc.results:
+                group_results.remember(db, ref, pack.read(result_name(ref)))
             source_id = doc.project.id
             if mode == "copy":
                 doc.project.id = uuid4().hex
