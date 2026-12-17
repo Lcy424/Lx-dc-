@@ -26,6 +26,7 @@ from . import (
     method_drafts,
     openalex,
     pmc,
+    reproduction,
     sources,
     store,
 )
@@ -172,6 +173,8 @@ def create_app(database: Path | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
+        if request.url.path.startswith("/_reviews/reproduction/"):
+            return JSONResponse({"detail": "请检查文献、记录、页码、字段长度或引用格式。"}, 422)
         if request.url.path.startswith("/_groups/"):
             return JSONResponse({"detail": "请检查课题、文件和交接记录的格式。"}, 422)
         if request.url.path.startswith("/_ai/"):
@@ -463,6 +466,7 @@ def create_app(database: Path | None = None) -> FastAPI:
 
     app.include_router(ai_local.router(path))
     app.include_router(library_catalog.router(path, importing))
+    app.include_router(reproduction.router(path))
     app.include_router(group_local.router(path, importing))
     app.include_router(inquiry_local.router(path))
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

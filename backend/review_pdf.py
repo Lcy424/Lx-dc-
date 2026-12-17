@@ -15,7 +15,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from .review_report import MUTED, TEAL, Text, report_lines
 
@@ -85,12 +85,12 @@ def _markup(span):
     return f"<strike>{body}</strike>" if span.strike else body
 
 
-def _draw(paper, parameters):
+def _draw(paper_id, title, lines):
     out = io.BytesIO()
     doc = SimpleDocTemplate(
         out,
         pagesize=A4,
-        title="实验核验报告",
+        title=title,
         author="Paper2Lab",
         leftMargin=50,
         rightMargin=50,
@@ -105,13 +105,13 @@ def _draw(paper, parameters):
         canvas.setFont(face, 10)
         canvas.setFillColor(colors.HexColor("#" + TEAL))
         canvas.drawString(56, h - 42, "Paper2Lab")
-        canvas.drawRightString(w - 56, h - 42, "实验核验报告")
+        canvas.drawRightString(w - 56, h - 42, title)
         canvas.setStrokeColor(colors.HexColor("#AFC8CD"))
         canvas.setLineWidth(0.7)
         canvas.line(56, h - 51, w - 56, h - 51)
         canvas.setFillColor(colors.HexColor("#" + MUTED))
         canvas.setFont(face, 9)
-        canvas.drawString(56, 32, paper["paper_id"])
+        canvas.drawString(56, 32, paper_id)
         canvas.drawRightString(w - 56, 32, f"第 {canvas.getPageNumber()} 页")
 
     styles = {
@@ -140,7 +140,10 @@ def _draw(paper, parameters):
         ]
     )
     story = []
-    for line in report_lines(paper, parameters):
+    for line in lines:
+        if isinstance(line, bytes):
+            story.append(Image(io.BytesIO(line), width=450, height=135))
+            continue
         style = styles[line.kind]
         body = Paragraph("".join(_markup(s) for s in line.spans), style)
         if line.status:
@@ -159,8 +162,12 @@ def _draw(paper, parameters):
 
 
 def pdf_bytes(paper, parameters):
+    return structured_pdf(paper["paper_id"], "实验核验报告", report_lines(paper, parameters))
+
+
+def structured_pdf(paper_id, title, lines):
     with _rendering:
-        return _draw(paper, parameters)
+        return _draw(paper_id, title, lines)
 
 
 def document_pdf(title: str, authors: list[str], body: str) -> bytes:
