@@ -78,7 +78,7 @@ internal sealed class LocalService : IDisposable
     // Only the workbench's existing navigation fields survive a restart.
     private static readonly string BookmarkFile = Path.Combine(Root, "last-view.txt");
     private const string Route = @"\A(?:paper=PAPER-[a-f0-9]{24}|page=[1-9][0-9]{0,2}|" +
-        @"view=(?:library|evidence|compare)|tab=(?:methods|review|run|params)|section=(?:plot|trace)|" +
+        @"view=(?:library|evidence|compare)|tab=(?:methods|review|run|params|reading)|section=(?:plot|trace)|" +
         @"run=EXP-[a-f0-9]{16}|plot=PLOT-[a-f0-9]{16}|group=(?:[a-f0-9]{32}|library)|" +
         @"groupView=(?:reading|handover|history|experience))\z";
 

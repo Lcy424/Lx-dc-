@@ -26,5 +26,6 @@ data/raw/
 data/private/
 *.sqlite*
 *.db
+*.readings/
 *.reproduction/
 *.opju
