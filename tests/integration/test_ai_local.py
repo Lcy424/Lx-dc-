@@ -1,7 +1,9 @@
 """No vendor requests. Exercise the full local API, validation and SQLite boundaries."""
 
 import json
+import re
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +18,8 @@ from reportlab.pdfgen.canvas import Canvas
 
 from backend import ai_client
 from backend.main import create_app
+
+REAL_EXTRACT = ai_client.extract
 
 URL = "http://127.0.0.1"
 ORIGIN = {"Origin": URL}
@@ -626,3 +630,251 @@ def test_table_preview_is_local_and_scoped(client, paper, database):
     assert response.json() == {**scope, "charts": [], "limited": False}
     assert response.headers["cache-control"] == "no-store"
     assert old == database.read_bytes()
+
+
+def _upload_second_paper(client) -> str:
+    buf = BytesIO()
+    pdf = Canvas(buf, invariant=1)
+    pdf.drawString(30, 600, "Second paper page one.")
+    pdf.showPage()
+    pdf.drawString(30, 600, "Simulated voltage was 5.0 V.")
+    pdf.save()
+    return client.post("/api/papers", files={"file": ("second.pdf", buf.getvalue())}).json()[
+        "paper_id"
+    ]
+
+
+def _wait_task_done(client, paper_id: str, include_result: bool = True, timeout: float = 3.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        res = client.post(
+            "/_ai/parse/status",
+            json={"paper_id": paper_id, "include_result": include_result},
+            headers=ORIGIN,
+        )
+        assert res.status_code == 200 and res.headers["cache-control"] == "no-store"
+        task = res.json()["task"]
+        if task is not None and task["state"] != "running":
+            return res
+        time.sleep(0.01)
+    pytest.fail(f"Background task for {paper_id} did not finish within {timeout}s")
+
+
+def test_background_parse_lifecycle_concurrency_isolation_and_no_db_write(
+    client, paper, database, monkeypatch
+):
+    other_paper = _upload_second_paper(client)
+    original_db = database.read_bytes()
+    headers = auth()
+    key = headers["Authorization"].split()[1]
+    instruction = "只看转速"
+    started = Event()
+    release = Event()
+    calls = []
+
+    def simulated(provider, model, secret, lines, **kwargs):
+        calls.append((provider, model, lines, kwargs))
+        started.set()
+        assert release.wait(timeout=3.0)
+        return {
+            "items": [{"page": 2, "line": 2, "label": "speed", "value": "1430", "unit": "rpm"}],
+            "usage": {"total_tokens": 88},
+        }
+
+    monkeypatch.setattr(ai_client, "extract", simulated)
+    body = {
+        **args(paper),
+        "background": True,
+        "instruction": instruction,
+        "discipline": "materials",
+    }
+    first_res = client.post("/_ai/parse", json=body, headers=headers)
+    assert first_res.status_code == 202 and first_res.headers["cache-control"] == "no-store"
+    assert key not in first_res.text and instruction not in first_res.text
+    task = first_res.json()["task"]
+    first_id = task["task_id"]
+    assert re.fullmatch(r"[0-9a-f]{32}", first_id)
+    assert task["paper_id"] == paper
+    assert task["state"] == "running" and task["stage"] == "model"
+    assert isinstance(task["started_at"], int) and isinstance(task["elapsed_ms"], int)
+    assert task["elapsed_ms"] >= 0
+    assert (task["start_page"], task["end_page"]) == (2, 2)
+    assert task["purpose"] == "extract" and task["discipline"] == "materials"
+    assert task["provider"] == "gemini" and task["host"] == "generativelanguage.googleapis.com"
+    assert task["model"] == "chosen-model" and task["has_instruction"] is True
+    assert "result" not in task
+
+    assert started.wait(timeout=3.0)
+    # Polling while running returns running task without result, isolated across papers.
+    running_status = client.post(
+        "/_ai/parse/status", json={"paper_id": paper, "include_result": True}, headers=ORIGIN
+    )
+    assert running_status.status_code == 200
+    assert running_status.json()["task"]["state"] == "running"
+    assert "result" not in running_status.json()["task"]
+    other_status = client.post(
+        "/_ai/parse/status", json={"paper_id": other_paper, "include_result": True}, headers=ORIGIN
+    )
+    assert other_status.status_code == 200 and other_status.json() == {"task": None}
+
+    # Duplicate background, other paper background, sync parse, and reproduction all get 409.
+    assert client.post("/_ai/parse", json=body, headers=headers).status_code == 409
+    assert (
+        client.post(
+            "/_ai/parse", json={**args(other_paper), "background": True}, headers=headers
+        ).status_code
+        == 409
+    )
+    assert client.post("/_ai/parse", json=args(paper), headers=headers).status_code == 409
+    assert client.post("/_ai/reproduction", json=args(paper), headers=headers).status_code == 409
+    assert len(calls) == 1
+
+    # Running task cannot be cleared.
+    assert client.post(
+        "/_ai/parse/clear", json={"paper_id": paper, "task_id": first_id}, headers=ORIGIN
+    ).json() == {"cleared": False}
+
+    release.set()
+    done_res = _wait_task_done(client, paper, include_result=True)
+    assert key not in done_res.text and instruction not in done_res.text
+    done_task = done_res.json()["task"]
+    assert done_task["state"] == "completed" and done_task["stage"] == "done"
+    assert done_task["result"]["paper_id"] == paper
+    assert done_task["result"]["items"] == [{**selection(), "existing": False}]
+    assert done_task["result"]["usage"] == {"total_tokens": 88}
+
+    # Without include_result=True, result is omitted.
+    meta_only = client.post("/_ai/parse/status", json={"paper_id": paper}, headers=ORIGIN)
+    assert meta_only.status_code == 200 and "result" not in meta_only.json()["task"]
+    assert database.read_bytes() == original_db
+
+    # Re-submitting without replace_task_id is rejected with 409; with replace_task_id succeeds.
+    assert client.post("/_ai/parse", json=body, headers=headers).status_code == 409
+    assert len(calls) == 1
+    second_res = client.post(
+        "/_ai/parse", json={**body, "replace_task_id": first_id}, headers=headers
+    )
+    assert second_res.status_code == 202
+    second_id = second_res.json()["task"]["task_id"]
+    assert second_id != first_id
+    _wait_task_done(client, paper, include_result=False)
+    assert len(calls) == 2
+
+    # Old task_id cannot clear the newer task; matching task_id clears it.
+    assert client.post(
+        "/_ai/parse/clear", json={"paper_id": paper, "task_id": first_id}, headers=ORIGIN
+    ).json() == {"cleared": False}
+    assert client.post(
+        "/_ai/parse/clear", json={"paper_id": paper, "task_id": second_id}, headers=ORIGIN
+    ).json() == {"cleared": True}
+    assert client.post("/_ai/parse/status", json={"paper_id": paper}, headers=ORIGIN).json() == {
+        "task": None
+    }
+
+
+def test_background_parse_truncated_failure_sanitized_and_replaceable(
+    client, paper, database, monkeypatch
+):
+    original_db = database.read_bytes()
+    headers = auth()
+    key = headers["Authorization"].split()[1]
+    instruction = "只看转速"
+    calls = []
+
+    class TruncatedResponse(BytesIO):
+        status = 200
+
+    class FakeHTTPS:
+        def __init__(self, host, timeout):
+            self.host = host
+            self.closed = False
+
+        def request(self, method, path, body, headers):
+            calls.append((self.host, method, path))
+
+        def getresponse(self):
+            payload = {
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {"content": f'{{"items":[{{"label":"{key} {instruction}'},
+                    }
+                ]
+            }
+            return TruncatedResponse(json.dumps(payload).encode())
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(ai_client, "HTTPSConnection", FakeHTTPS)
+    monkeypatch.setattr(ai_client, "extract", REAL_EXTRACT)
+
+    body = {**args(paper), "background": True, "instruction": instruction}
+    res = client.post("/_ai/parse", json=body, headers=headers)
+    assert res.status_code == 202
+    failed_id = res.json()["task"]["task_id"]
+
+    status_res = _wait_task_done(client, paper, include_result=True)
+    task = status_res.json()["task"]
+    assert task["state"] == "failed" and task["stage"] == "done"
+    assert "result" not in task
+    assert "截断" in task["error"] and "输出长度上限" in task["error"]
+    assert key not in status_res.text and instruction not in status_res.text
+    assert len(calls) == 1
+    assert database.read_bytes() == original_db
+
+    # Failed task blocks duplicate submit unless replace_task_id is provided, and can be cleared.
+    assert client.post("/_ai/parse", json=body, headers=headers).status_code == 409
+    assert client.post(
+        "/_ai/parse/clear", json={"paper_id": paper, "task_id": failed_id}, headers=ORIGIN
+    ).json() == {"cleared": True}
+
+
+def test_background_task_endpoints_require_local_origin_and_forbid_credentials(client, paper):
+    fake_task_id = "0" * 32
+    for path, payload in (
+        ("/_ai/parse/status", {"paper_id": paper}),
+        ("/_ai/parse/clear", {"paper_id": paper, "task_id": fake_task_id}),
+    ):
+        assert client.post(path, json=payload).status_code == 403
+        assert (
+            client.post(
+                path, json=payload, headers={"Origin": "https://example.invalid"}
+            ).status_code
+            == 403
+        )
+        assert client.post(path, json=payload, headers=auth()).status_code == 400
+        assert (
+            client.post(
+                path, json=payload, headers={**ORIGIN, "x-api-key": "sk-test-12345678"}
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(path, json={**payload, "api_key": "nope"}, headers=ORIGIN).status_code
+            == 422
+        )
+
+    # replace_task_id is rejected on synchronous /_ai/parse.
+    assert (
+        client.post(
+            "/_ai/parse", json={**args(paper), "replace_task_id": fake_task_id}, headers=auth()
+        ).status_code
+        == 422
+    )
+    # Unauthorized / unconsented background submit never creates a task.
+    assert (
+        client.post(
+            "/_ai/parse", json={**args(paper), "background": True, "consent": False}, headers=auth()
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/_ai/parse", json={**args(paper), "background": True}, headers=ORIGIN
+        ).status_code
+        == 422
+    )
+    assert client.post("/_ai/parse/status", json={"paper_id": paper}, headers=ORIGIN).json() == {
+        "task": None
+    }

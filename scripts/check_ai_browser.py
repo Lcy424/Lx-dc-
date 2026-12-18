@@ -328,6 +328,13 @@ def exercise(page, url, path):
             errors.append("key in URL or body")
         if "/_ai/" in request.url:
             endpoint = request.url.split("/_ai/")[-1].split("?")[0]
+            if endpoint in {"parse/status", "parse/clear"}:
+                if "authorization" in request.headers:
+                    errors.append(f"unexpected authorization: {endpoint}")
+                body = request.post_data or ""
+                if "instruction" in body or "只看转速" in body or "退火温度" in body:
+                    errors.append(f"instruction in {endpoint}")
+                return
             if "/_ai/methods/" not in request.url:
                 requests.append(endpoint)
             if endpoint == "parse" and request.post_data and "本地对照批注" in request.post_data:
@@ -526,11 +533,14 @@ def exercise(page, url, path):
         try:
             send("delayed")
             assert entered.wait(timeout=4)
-            loc("#ai-abort").click()
-            loc("#ai-close").click()
+            expect(loc("#ai-abort")).to_have_count(0)
+            expect(loc(".ai-footer-actions button:visible")).to_have_count(1)
+            expect(loc("#ai-cancel-btn")).to_have_text("后台继续")
+            loc("#ai-cancel-btn").click()
         finally:
             release.set()
         expect(loc("#ai-dialog")).not_to_be_visible()
+        expect(loc("#ai-minimized-bar")).to_contain_text("完成")
         expect(loc("#count-param-pending")).to_have_text("2")
         loc("#btn-ai-settings").click()
         expect(loc("#ai-settings-page")).to_be_visible()

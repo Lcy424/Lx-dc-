@@ -1,6 +1,6 @@
 [project]
 name = "paper2lab"
-version = "0.4.0"
+version = "0.4.1"
 description = "Local literature review and experiment comparison workspace"
 requires-python = ">=3.12,<3.15"
 dependencies = [

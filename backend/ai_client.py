@@ -320,7 +320,10 @@ def extract(
         response_data = json.loads(data)
         choice = response_data["choices"][0]
         if choice.get("finish_reason") == "length":
-            raise InferenceError("模型回复被截断，请缩小页码范围。")
+            raise InferenceError(
+                "模型回复达到输出长度上限，内容被截断，本次未保存。"
+                "请缩小页码范围。如果只选了一页，请减少要提取的内容。"
+            )
         if choice.get("finish_reason") != "stop":
             raise InferenceError("模型没有正常结束，本次未导入数据。")
         content = choice["message"]["content"].strip()
