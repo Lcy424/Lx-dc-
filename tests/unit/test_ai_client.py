@@ -236,3 +236,23 @@ def test_selected_prompt_is_the_transmitted_system_message(transport, purpose):
     assert system == {"role": "system", "content": ai_client.prompts()[purpose]}
     assert system["content"] != ai_client.SYSTEM
     assert user["role"] == "user" and json.loads(user["content"]) == {"lines": lines}
+
+
+def test_truncated_length_reply_explains_and_never_retries(transport):
+    response, calls = transport
+    key = secrets.token_hex(20)
+    instruction_marker = "SYNTHETIC_PROMPT_MARKER"
+    response.write(answer(f'{{"items":[{{"label":"{key} {instruction_marker}', "length"))
+    response.seek(0)
+    with pytest.raises(ai_client.InferenceError) as exc:
+        ai_client.extract(
+            "gemini",
+            "chosen-model",
+            key,
+            [[2, 1, "Simulated power was 12 mW."]],
+            preferences=[{"label": "仅提取", "items": [instruction_marker]}],
+        )
+    message = str(exc.value)
+    assert "输出长度上限" in message and "截断" in message and "缩小页码范围" in message
+    assert key not in message and instruction_marker not in message
+    assert len(calls) == 1 and calls[0][0].closed and response.closed

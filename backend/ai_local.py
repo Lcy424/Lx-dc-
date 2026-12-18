@@ -23,6 +23,7 @@ from . import (
 )
 from .ai_evidence import Selection, existing_keys, preview, source_lines, validated
 from .ai_guide import MAX_INSTRUCTION, organize
+from .ai_tasks import ParseTasks
 from .local_request import require_local_json
 from .units import value_key
 
@@ -64,6 +65,16 @@ class Parse(SelectionRange, Target):
     instruction: str = Field(default="", max_length=MAX_INSTRUCTION)
     discipline: str = Field(default="", max_length=32)
     purpose: Literal["extract", "prelab", "plot", "humanities", "science"] = "extract"
+    background: bool = False
+    replace_task_id: str = Field(default="", pattern=r"^[0-9a-f]{32}$")
+
+
+class ParseStatus(LocalRequest):
+    include_result: bool = False
+
+
+class ClearTask(LocalRequest):
+    task_id: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
 class ReproductionReview(SelectionRange, Target):
@@ -128,7 +139,7 @@ def _credentials(body, request):
 
 def router(path: Path) -> APIRouter:
     routes = APIRouter(prefix="/_ai", include_in_schema=False)
-    running = Lock()
+    tasks = ParseTasks()
     listing = Lock()
 
     @routes.get("/config")
@@ -221,27 +232,41 @@ def router(path: Path) -> APIRouter:
         with store.transaction(path) as db:
             pages = json.loads(store.one(db, "SELECT pages FROM papers WHERE id=?", body.paper_id))
         lines = source_lines(pages, body.start_page, body.end_page)
-        if not running.acquire(blocking=False):
-            raise HTTPException(409, "已有解析任务正在进行，请稍后再试。")
         try:
-            result = ai_client.extract(
-                provider,
-                body.model,
-                key,
-                [[p, n, text] for (p, n), text in lines.items()],
-                purpose="reproduction",
-            )
+            with tasks.exclusive():
+                result = ai_client.extract(
+                    provider,
+                    body.model,
+                    key,
+                    [[p, n, text] for (p, n), text in lines.items()],
+                    purpose="reproduction",
+                )
         except ai_client.InferenceError as exc:
             raise HTTPException(502, str(exc)) from None
-        finally:
-            running.release()
         return reproduction_analysis.advice_preview(result, lines)
 
+    def local_task_request(request):
+        require_local_json(request)
+        if "authorization" in request.headers or "x-api-key" in request.headers:
+            raise HTTPException(400, "查看或清除本机任务无需密钥。")
+
+    @routes.post("/parse/status")
+    def parse_status(body: ParseStatus, request: Request):
+        local_task_request(request)
+        return {"task": tasks.status(body.paper_id, body.include_result)}
+
+    @routes.post("/parse/clear")
+    def clear_task(body: ClearTask, request: Request):
+        local_task_request(request)
+        return {"cleared": tasks.clear(body.paper_id, body.task_id)}
+
     @routes.post("/parse")
-    def parse(body: Parse, request: Request):
+    def parse(body: Parse, request: Request, response: Response):
         require_local_json(request)
         if not body.consent:
             raise HTTPException(403, "请先确认所选页和接收方。")
+        if body.replace_task_id and not body.background:
+            raise ValueError("仅后台任务可替换已有预览。")
         provider, key = _credentials(body, request)
 
         # Rebuild the guide independently of the preview. The user controls
@@ -258,9 +283,8 @@ def router(path: Path) -> APIRouter:
         with store.transaction(path) as db:
             pages, parameters = _read_paper(db, body.paper_id)
         lines = source_lines(pages, body.start_page, body.end_page)
-        if not running.acquire(blocking=False):
-            raise HTTPException(409, "已有解析任务正在进行，请稍后再试。")
-        try:
+
+        def run(review=None):
             result = ai_client.extract(
                 provider,
                 body.model,
@@ -268,10 +292,34 @@ def router(path: Path) -> APIRouter:
                 [[p, n, text] for (p, n), text in lines.items()],
                 **options,
             )
+            if review:
+                review()
+            return parse_preview(body, pages, lines, parameters, result, guide)
+
+        if body.background:
+            spec = provider if body.provider == "custom" else ai_client.PROVIDERS[provider]
+            metadata = {
+                "paper_id": body.paper_id,
+                "start_page": body.start_page,
+                "end_page": body.end_page,
+                "purpose": body.purpose,
+                "discipline": body.discipline,
+                "provider": body.provider,
+                "host": spec.host,
+                "model": body.model,
+                "has_instruction": bool(body.instruction),
+            }
+            task = tasks.start(metadata, body.replace_task_id, run)
+            response.status_code = 202
+            return {"task": task}
+
+        try:
+            with tasks.exclusive():
+                return run()
         except ai_client.InferenceError as exc:
             raise HTTPException(502, str(exc)) from None
-        finally:
-            running.release()
+
+    def parse_preview(body, pages, lines, parameters, result, guide):
         if body.purpose in reading.PROFILES:
             content = reading.preview(pages, lines, result, body.purpose)
             for note in content["passages"]:

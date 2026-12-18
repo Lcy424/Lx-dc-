@@ -1246,6 +1246,20 @@
           <button type="button" id="ai-reload-config" class="btn btn-secondary btn-xs" hidden>重新加载</button>
         </div>
 
+        <section id="ai-running-panel" class="ai-running-panel" aria-live="polite" hidden>
+          <div class="ai-running-head">
+            <span id="ai-running-spinner" class="ai-spinner" aria-hidden="true"></span>
+            <strong id="ai-running-stage">正在解析</strong>
+            <span id="ai-running-elapsed" class="mono-pill">已用 0 秒</span>
+          </div>
+          <dl class="ai-running-meta">
+            <div><dt>选页</dt><dd id="ai-running-pages">—</dd></div>
+            <div><dt>目的</dt><dd id="ai-running-purpose">—</dd></div>
+            <div class="ai-running-model-item"><dt>模型</dt><dd id="ai-running-model">—</dd></div>
+          </dl>
+          <p class="ai-running-note">收起后继续解析，结果在本机最多保留 30 分钟，退出研迹清空。</p>
+        </section>
+
         <form id="ai-parse-form" class="ai-parse-form" novalidate autocomplete="off" hidden>
           <div class="ai-connection">
             <strong id="ai-connection-name"></strong>
@@ -1302,9 +1316,9 @@
           </label>
 
           <p class="ai-consent-note">仅发送可分享的内容，服务商可能收费。</p>
-
-          <div id="ai-parse-error" class="form-error" role="alert" hidden></div>
         </form>
+
+        <div id="ai-parse-error" class="form-error" role="alert" hidden></div>
 
         <section id="ai-results-section" class="ai-results-section" aria-label="解析结果预览" hidden>
           <div class="ai-results-head">
@@ -1325,13 +1339,13 @@
 
       <footer class="ai-dialog-footer">
         <div id="ai-parse-status" class="ai-parse-status" role="status" aria-live="polite" hidden>
-          <span class="ai-spinner" aria-hidden="true"></span>
+          <span id="ai-parse-spinner" class="ai-spinner" aria-hidden="true"></span>
           <span id="ai-parse-status-text"></span>
+          <button type="button" id="ai-retry-status" class="btn btn-secondary btn-xs" hidden>重新查询</button>
         </div>
         <span id="ai-footer-summary" class="ai-footer-summary"></span>
         <div class="ai-footer-actions">
           <button type="button" id="ai-cancel-btn" class="btn btn-ghost btn-sm">关闭</button>
-          <button type="button" id="ai-abort" class="btn btn-secondary btn-sm" hidden>中止等待</button>
           <button type="button" id="ai-submit" class="btn btn-primary btn-sm" disabled>发送所选页并解析</button>
           <button type="button" id="ai-save-btn" class="btn btn-primary btn-sm" hidden disabled>加入待核验</button>
         </div>
