@@ -30,6 +30,7 @@
   <link rel="stylesheet" href="./method-table.css">
   <link rel="stylesheet" href="./catalog.css">
   <link rel="stylesheet" href="./bibliography.css">
+  <link rel="stylesheet" href="./reading-layout.css">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳至主工作区</a>
@@ -40,15 +41,14 @@
       <button
         type="button"
         id="btn-toggle-sidebar"
-        class="icon-btn mobile-only"
+        class="icon-btn"
         aria-label="展开文献库"
         aria-expanded="false"
         aria-controls="library-sidebar"
       >
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <line x1="3" y1="6" x2="21" y2="6"></line>
-          <line x1="3" y1="12" x2="21" y2="12"></line>
-          <line x1="3" y1="18" x2="21" y2="18"></line>
+          <rect x="2.5" y="4" width="19" height="16" rx="2"/>
+          <path d="M9 4v16"/>
         </svg>
       </button>
 
@@ -69,7 +69,7 @@
     <!-- Single Workflow Navigation -->
     <nav class="workflow-nav" aria-label="工作流导航">
       <button type="button" class="workflow-step is-active" data-nav-view="evidence" data-nav-tab="params" id="nav-step-evidence" aria-current="page">
-        <span class="step-label">核验</span>
+        <span class="step-label">阅读</span>
         <span class="step-count" id="nav-meta-params"></span>
       </button>
       <button type="button" class="workflow-step" data-nav-view="evidence" data-nav-tab="run" id="nav-step-run">
@@ -233,10 +233,14 @@
           <article class="panel page-viewer-panel" aria-label="论文原页">
             <header class="panel-header viewer-header">
               <div class="pager-group" role="group" aria-label="翻页">
-                <button type="button" id="btn-prev-page" class="btn btn-secondary btn-xs" aria-label="上一页">上一页</button>
+                <button type="button" id="btn-prev-page" class="icon-btn" aria-label="上一页" title="上一页">
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg>
+                </button>
                 <label class="sr-only" for="page-select">选择页码</label>
                 <select id="page-select" class="select select-xs" aria-label="页码"></select>
-                <button type="button" id="btn-next-page" class="btn btn-secondary btn-xs" aria-label="下一页">下一页</button>
+                <button type="button" id="btn-next-page" class="icon-btn" aria-label="下一页" title="下一页">
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+                </button>
                 <button type="button" id="btn-jump-demo-fig1" class="btn btn-amber btn-xs" hidden>第 2 页 Fig.1</button>
               </div>
 
@@ -250,8 +254,13 @@
                   <button type="button" id="btn-zoom-out" class="btn btn-ghost btn-xs" aria-label="缩小">−</button>
                   <span id="zoom-level-label" class="mono-text">100%</span>
                   <button type="button" id="btn-zoom-in" class="btn btn-ghost btn-xs" aria-label="放大">+</button>
-                  <button type="button" id="btn-open-lightbox" class="btn btn-secondary btn-xs">全屏</button>
+                  <button type="button" id="btn-open-lightbox" class="icon-btn" aria-label="全屏" title="全屏">
+                    <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg>
+                  </button>
                 </div>
+                <button type="button" id="btn-toggle-inspector" class="icon-btn" aria-expanded="true" aria-controls="reader-inspector" title="收起阅读侧栏" aria-label="收起阅读侧栏">
+                  <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M12.5 3v14"/></svg>
+                </button>
               </div>
             </header>
 
@@ -287,7 +296,7 @@
           </article>
 
           <!-- Right: Verification OR Run Creation (Controlled directly by Top Nav) -->
-          <article class="panel workbench-panel" aria-label="文献信息、核验与建档">
+          <article id="reader-inspector" class="panel workbench-panel" aria-label="文献信息、核验与建档">
             <header class="reader-side-head" id="reader-side-head">
               <div class="reader-tabs" role="tablist" aria-label="阅读侧栏">
                 <button id="reader-reading-tab" role="tab" aria-selected="false" aria-controls="reading-panel" tabindex="-1" type="button">AI 研读<span id="reader-reading-count" class="rr-tab-count" hidden></span></button>

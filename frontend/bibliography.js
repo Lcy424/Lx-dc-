@@ -123,12 +123,12 @@
     const preview = p && !p.is_demo && data.origin !== '自建 PDF' ? hints(data.front) : {};
     root.replaceChildren();
     section(root, '条目信息', [
-      ['条目类型', p?.is_demo ? '教学示例' : meta.kind],
+      ['条目类型', p?.is_demo ? '' : meta.kind],
       ['作者', authors], ['年份', meta.year],
       ...publication.map(([key, label]) => [label, meta[key]]),
-      ['来源', p?.is_demo ? '模拟文献' : data.source?.name || data.origin || 'PDF'],
+      ['来源', p?.is_demo ? '模拟文献' : data.source?.name || (data.origin === '手工录入' ? '' : data.origin) || (p ? 'PDF' : '')],
       ['来源编号', data.source?.identifier], ['版本', data.source?.version], ['许可', data.source?.license],
-      ['篇幅', p?.page_count ? p.page_count + ' 页' : '暂未附 PDF'],
+      ['篇幅', p?.page_count ? p.page_count + ' 页' : ''],
       ['大小', data.size ? (data.size < 1048576 ? Math.ceil(data.size / 1024) + ' KB'
         : (data.size / 1048576).toFixed(1) + ' MB') : ''],
       ['分类', folders.filter(f => data.folders.includes(f.folder_id)).map(f => f.name).join(' · ')],

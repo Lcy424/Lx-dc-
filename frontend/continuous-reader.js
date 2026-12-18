@@ -204,6 +204,7 @@
     const centerX = root.scrollLeft + root.clientWidth / 2;
     zoom = percent;
     stack.style.width = zoom + '%';
+    stack.style.setProperty('--reader-scale', zoom / 100);
     place();
     if (previousWidth && root.clientWidth && stack.offsetWidth > previousWidth)
       root.scrollLeft = centerX * stack.offsetWidth / Math.max(previousWidth, root.clientWidth) - root.clientWidth / 2;

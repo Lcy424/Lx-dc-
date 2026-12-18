@@ -32,6 +32,7 @@
     showInfo: false,
     showMethods: false,
     showReading: false,
+    inspectorCollapsed: false,
     hasMethods: false,
     pageZoom: 100,
     highlightedQuote: '',
@@ -611,6 +612,7 @@
     }
     var isSamePaper = state.activePaperId !== null && String(state.activePaperId) === String(paperId);
     if (!isSamePaper) {
+      state.inspectorCollapsed = false;
       clearStagedCsv(true);
     }
     clearQuote();
@@ -836,6 +838,12 @@
     dom.viewCompare.hidden = !isCompare;
     dom.viewEvidence.classList.toggle('is-run-panel', state.evidencePanel === 'run');
     const params = state.evidencePanel === 'params';
+    const collapsed = params && state.inspectorCollapsed;
+    dom.viewEvidence.classList.toggle('reading-only', collapsed);
+    $('reader-inspector').hidden = collapsed;
+    const toggle = $('btn-toggle-inspector');
+    toggle.hidden = !params;
+    setPanelToggle(toggle, !collapsed, '阅读侧栏');
     $('reader-side-head').hidden = !params;
     $('paper-info').hidden = !params || !state.showInfo;
     $('method-panel').hidden = !params || !state.showMethods;
@@ -987,7 +995,7 @@
     var hasAi = state.hasMethods || getParameters().some(function (param) { return param.name === 'ai'; });
     dom.activePaperBadges.appendChild(createBadge(
       hasAi ? '含 AI 提取' : '本地规则识别',
-      'badge-rule',
+      hasAi ? 'badge-rule has-ai' : 'badge-rule',
       hasAi ? 'AI 摘录保留原句和页码，需人工核对' : '导入时只在本机提取，AI 解析需手动发起'
     ));
 
@@ -1009,7 +1017,7 @@
 
   function renderCitation(paper) {
     dom.activePaperTitle.textContent = paper.title || '未命名文献';
-    dom.activePaperTitle.title = '文献编号：' + String(paper.paper_id || '');
+    dom.activePaperTitle.title = dom.activePaperTitle.textContent + '\n' + String(paper.paper_id || '');
     if (desktop && !desktop.library) document.title = dom.activePaperTitle.textContent;
     clearEl(dom.activePaperMeta);
     var metaItems = [];
@@ -2904,6 +2912,7 @@
 
   function openEvidencePanel(panel, shouldScroll) {
     state.viewMode = 'evidence';
+    state.inspectorCollapsed = false;
     state.showInfo = false;
     state.showReading = panel === 'reading';
     state.showMethods = panel === 'methods';
@@ -2964,16 +2973,29 @@
     }
   }
 
-  function openMobileSidebar() {
-    dom.librarySidebar.classList.add('is-open');
-    dom.sidebarBackdrop.hidden = false;
-    dom.btnToggleSidebar.setAttribute('aria-expanded', 'true');
+  function setPanelToggle(button, open, label) {
+    button.title = (open ? '收起' : '展开') + label;
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-expanded', String(open));
+  }
+
+  const narrowLibrary = global.matchMedia('(max-width: 1040px)');
+  let libraryPinned = !desktop;
+
+  function showLibrary(open) {
+    const drawer = narrowLibrary.matches;
+    const returnFocus = !open && dom.librarySidebar.contains(document.activeElement);
+    if (!drawer) libraryPinned = open;
+    dom.librarySidebar.hidden = !open;
+    dom.librarySidebar.classList.toggle('is-open', drawer && open);
+    dom.sidebarBackdrop.hidden = !drawer || !open;
+    setPanelToggle(dom.btnToggleSidebar, open, '文献库');
+    if (returnFocus) dom.btnToggleSidebar.focus({ preventScroll: true });
+    if (drawer && open) dom.paperSearchInput.focus({ preventScroll: true });
   }
 
   function closeMobileSidebar() {
-    dom.librarySidebar.classList.remove('is-open');
-    dom.sidebarBackdrop.hidden = true;
-    dom.btnToggleSidebar.setAttribute('aria-expanded', 'false');
+    if (narrowLibrary.matches) showLibrary(false);
   }
 
   function openLightbox(imageUrl, subtitle, triggerEl) {
@@ -3263,9 +3285,13 @@
   }
 
   function bindEvents() {
-    dom.btnToggleSidebar.addEventListener('click', function () {
-      if (dom.librarySidebar.classList.contains('is-open')) closeMobileSidebar();
-      else openMobileSidebar();
+    const syncLibrary = () => showLibrary(!narrowLibrary.matches && libraryPinned);
+    syncLibrary();
+    narrowLibrary.addEventListener('change', syncLibrary);
+    dom.btnToggleSidebar.addEventListener('click', () => showLibrary(dom.librarySidebar.hidden));
+    $('btn-toggle-inspector').addEventListener('click', () => {
+      state.inspectorCollapsed = !state.inspectorCollapsed;
+      renderViewVisibility();
     });
     dom.btnCloseSidebar.addEventListener('click', closeMobileSidebar);
     dom.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
@@ -3664,6 +3690,7 @@
         if (String(state.activePaperId || '') !== String(paperId || '')) return;
         state.viewMode = 'evidence';
         state.evidencePanel = 'params';
+        state.inspectorCollapsed = false;
         state.showInfo = state.showMethods = state.showReading = false;
         state.paramFilter = 'pending_review';
         state.paramCurrentPageOnly = false;

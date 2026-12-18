@@ -1,0 +1,145 @@
+/* The Windows tabs already identify the library. Put the paper and its
+   workflow in one strip and leave the canvas flush with the inspector. */
+.desktop-reader .brand,
+.desktop-reader .topbar-actions,
+.desktop-reader .paper-meta-row,
+.desktop-reader .paper-badges .badge-rule:not(.has-ai),
+.desktop-reader .step-count,
+.desktop-reader:has(#workspace-content[hidden]) .paper-header-bar,
+.desktop-reader:has(#view-evidence:not([hidden]):not(.is-run-panel)) #btn-paper-info {
+  display: none;
+}
+.desktop-reader .topbar {
+  padding: 0 12px;
+  gap: 12px;
+  height: var(--topbar-height);
+  flex-wrap: nowrap;
+}
+.desktop-reader .paper-header-bar { display: contents; }
+.desktop-reader .paper-header-actions { order: 3; width: auto; }
+.desktop-reader .workflow-nav {
+  order: 2;
+  display: flex;
+  width: auto;
+  gap: 2px;
+  padding: 0;
+}
+.desktop-reader .workflow-step { padding: 6px 12px; }
+.desktop-reader .workflow-step.is-active {
+  background: var(--accent-primary-soft);
+  border-color: transparent;
+  color: var(--accent-primary);
+}
+.desktop-reader .paper-header-info { margin-right: auto; }
+.desktop-reader .workspace-main { padding: 0; }
+.desktop-reader .paper-title { font-family: inherit; font-size: .97rem; font-weight: 600; }
+.desktop-reader .paper-header-actions { border-left: 1px solid var(--border-subtle); padding-left: 12px; }
+.desktop-reader #view-evidence:not(.is-run-panel) { gap: 0; }
+.desktop-reader #view-evidence:not(.is-run-panel) > .panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.desktop-reader #view-evidence:not(.is-run-panel) > .workbench-panel {
+  border-left: 1px solid var(--border-default);
+}
+.desktop-reader #view-compare, .desktop-reader #view-evidence.is-run-panel {
+  margin: 10px 12px;
+}
+.desktop-reader #view-evidence:not(.is-run-panel) .page-viewer-panel {
+  position: relative;
+  top: auto;
+}
+@media (min-width: 740px) {
+  .desktop-reader #view-evidence:not(.is-run-panel) {
+    --reader-height: max(360px, calc(100dvh - var(--topbar-height)));
+  }
+}
+@media (max-width: 739px) {
+  .desktop-reader { --topbar-height: 84px; }
+  .desktop-reader .topbar {
+    flex-wrap: wrap;
+    gap: 3px 6px;
+    padding: 6px 8px;
+  }
+  .desktop-reader .paper-header-actions { order: 1; padding-left: 0; border: 0; }
+  .desktop-reader .workflow-nav { flex-basis: 100%; }
+  .desktop-reader .workflow-step { flex: 1; }
+  .desktop-reader .paper-title { font-size: .88rem; }
+  .desktop-reader .paper-header-actions .btn { padding-inline: 5px; }
+  .desktop-reader #btn-ai-parse svg { display: none; }
+  .desktop-reader .paper-title-line { gap: 4px; }
+}
+.paper-title-line { flex-wrap: nowrap; }
+.paper-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.paper-badges { flex: none; }
+.paper-header-actions .btn-secondary,
+.topbar-actions .btn-secondary,
+.viewer-tools .icon-btn, .pager-group .icon-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+}
+#btn-ai-parse:not(:disabled) { color: var(--accent-primary); background: var(--accent-primary-soft); }
+#active-paper-pdf-link:hover, .topbar-actions .btn-secondary:hover, #btn-ai-parse:not(:disabled):hover,
+.viewer-tools .icon-btn:hover, .pager-group .icon-btn:not(:disabled):hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+#btn-toggle-sidebar[aria-expanded=true], #btn-toggle-inspector[aria-expanded=true] {
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+}
+.viewer-header {
+  padding: 6px 10px;
+  gap: 4px;
+  background: white;
+  min-height: 44px;
+}
+.viewer-tools, .pager-group, .zoom-group { gap: 3px; }
+.viewer-tools { margin-left: auto; }
+.viewer-header .icon-btn { width: 28px; height: 28px; padding: 0; }
+.pager-group .icon-btn:disabled { opacity: .35; cursor: default; }
+#page-select { border-color: transparent; background-color: var(--bg-subtle); }
+.reader-side-head { min-height: 44px; flex-wrap: wrap; }
+.reader-tabs { flex-wrap: wrap; gap: 3px 12px; min-height: 43px; }
+.reader-tabs button { min-height: 36px; font-size: .88rem; }
+#view-evidence.reading-only:not(.is-run-panel) { grid-template-columns: minmax(0, 1fr); }
+/* Keep the reading measure comfortable on wide monitors without limiting zoom. */
+#view-evidence.reading-only #page-stack {
+  max-width: calc(1060px * var(--reader-scale, 1));
+}
+@media (max-width: 739px) {
+  #view-evidence.reading-only #page-image-stage,
+  #view-evidence.reading-only .page-text-section {
+    max-height: calc(100dvh - 208px);
+  }
+  .paper-header-bar { padding: 6px 10px; gap: 5px; }
+  .paper-header-info { max-width: 100%; }
+  .paper-title { font-size: 1rem; }
+  .paper-meta-row { display: none; }
+  .paper-title-line { max-width: 100%; }
+  .paper-badges .badge-rule:not(.has-ai) { display: none; }
+  .paper-header-actions { justify-content: flex-start; }
+}
+@media (min-width: 740px) {
+  body:not(.desktop-reader) .paper-header-bar {
+    border: none;
+    background: transparent;
+    padding: 2px 4px;
+  }
+  body:not(.desktop-reader) .paper-meta-row { max-height: 1.65em; overflow: hidden; }
+  body:not(.desktop-reader) #view-evidence:not(.is-run-panel) {
+    --reader-height: max(400px, calc(100dvh - 135px));
+  }
+}
+@media (min-width: 740px) and (max-width: 1040px) {
+  body:not(.desktop-reader) #view-evidence:not(.is-run-panel) {
+    --reader-height: max(380px, calc(100dvh - 176px));
+  }
+}

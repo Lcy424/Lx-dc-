@@ -66,6 +66,57 @@ def routed(page, trigger):
     return req.value.url
 
 
+def check_reader_geometry(rdr, label, narrow=False):
+    metrics = rdr.evaluate(
+        """() => {
+            const tb = document.querySelector('.topbar').getBoundingClientRect();
+            const vh = document.querySelector('.viewer-header').getBoundingClientRect();
+            const vp = document.querySelector('.page-viewer-panel').getBoundingClientRect();
+            const shEl = document.getElementById('reader-side-head');
+            const sh = shEl ? shEl.getBoundingClientRect() : null;
+            const tabs = shEl
+                ? [...shEl.querySelectorAll('button, [role="tab"]')].map(el => {
+                      const r = el.getBoundingClientRect();
+                      return {
+                          id: el.id || el.textContent.trim(),
+                          visible: r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden',
+                          top: r.top,
+                          bottom: r.bottom,
+                      };
+                  })
+                : [];
+            const img = [...document.querySelectorAll('[aria-label="PDF 连续阅读"] img')].find(
+                i => i.complete && i.naturalWidth > 0
+            );
+            const ir = img ? img.getBoundingClientRect() : null;
+            return {
+                gap: vh.top - tb.bottom,
+                vpBottom: vp.bottom,
+                vpCenterX: (vp.left + vp.right) / 2,
+                shTop: sh ? sh.top : null,
+                shHeight: sh ? sh.height : 0,
+                tabs,
+                imgWidth: ir ? ir.width : null,
+                imgCenterX: ir ? (ir.left + ir.right) / 2 : null,
+            };
+        }"""
+    )
+    gap = metrics["gap"]
+    assert 0 <= gap <= 3, f"{label}: viewer-header.top - topbar.bottom = {gap:.2f}px"
+    if narrow:
+        assert metrics["shTop"] is not None and metrics["shHeight"] > 0, (
+            f"{label}: missing #reader-side-head"
+        )
+        assert metrics["shTop"] >= metrics["vpBottom"] - 1, (
+            f"{label}: #reader-side-head occluded (top={metrics['shTop']:.2f}, vpBottom={metrics['vpBottom']:.2f})"
+        )
+        assert metrics["tabs"] and all(t["visible"] for t in metrics["tabs"]), (
+            f"{label}: verification tabs not visible: {metrics['tabs']}"
+        )
+    print(f"GEOM {label}: gap={gap:.2f}px imgW={metrics['imgWidth']}", flush=True)
+    return metrics
+
+
 def exercise_desktop(lib, rdr, url, folder):
     loc, rloc, w = lib.locator, rdr.locator, lib.viewport_size["width"]
     narrow = w <= 920
@@ -98,7 +149,7 @@ def exercise_desktop(lib, rdr, url, folder):
     expect(row.locator(".pc-title-text")).to_have_text(TAG_TITLE.strip())
     snap(lib, folder, f"library-{w}")
     for filt, n in (("real", 1), ("demo", 1), ("all", 2)):
-        loc(f'[data-filter="{filt}"]').click()
+        loc(f'#paper-catalog [data-filter="{filt}"]').click()
         expect(loc("tr.pc-row")).to_have_count(n)
     loc(".pc-search-input").fill("Long synthetic")
     expect(loc("tr.pc-row")).to_have_count(1)
@@ -134,20 +185,66 @@ def exercise_desktop(lib, rdr, url, folder):
     assert lib.evaluate("k => window.PaperDesktop.takeQuote(k)", key) == EXCERPT
     assert lib.evaluate("k => window.PaperDesktop.takeQuote(k)", key) == ""
     rdr.goto(f"{url}/#paper={demo_id}", wait_until="networkidle")
+    rdr.wait_for_function(
+        "() => [...document.querySelectorAll('[aria-label=\"PDF 连续阅读\"] img')]"
+        ".some(i => i.complete && i.naturalWidth > 0)"
+    )
     expect(rloc("#paper-catalog")).to_be_hidden()
     expect(rloc("#btn-refresh-all")).to_be_hidden()
+    expect(rloc("#btn-toggle-sidebar")).to_be_visible()
+    expect(rloc("#btn-toggle-sidebar")).to_have_attribute("aria-expanded", "false")
+    assert rdr.evaluate(
+        "() => { const s = document.getElementById('library-sidebar');"
+        " const r = s.getBoundingClientRect();"
+        " return getComputedStyle(s).display === 'none' || r.width === 0 || r.right <= 0; }"
+    )
     rloc("#btn-prev-page").click()
+    if not narrow:
+        expect(rloc("#reader-inspector")).to_be_visible()
+        check_reader_geometry(rdr, f"reader-open-{w}")
+        snap(rdr, folder, f"reader-inspector-open-{w}")
+        rloc("#btn-toggle-inspector").click()
+        expect(rloc("#reader-inspector")).to_be_hidden()
+        expect(rloc("#page-select")).to_have_value("1")
+        closed_m = check_reader_geometry(rdr, f"reader-closed-{w}")
+        assert closed_m["imgWidth"] is not None and 950 <= closed_m["imgWidth"] <= 1160, closed_m
+        assert abs(closed_m["imgCenterX"] - closed_m["vpCenterX"]) <= 20, closed_m
+        snap(rdr, folder, f"reader-inspector-closed-{w}")
+        rloc("#btn-zoom-in").click()
+        rdr.wait_for_timeout(200)
+        zoomed_w = rdr.evaluate(
+            "() => ([...document.querySelectorAll('[aria-label=\"PDF 连续阅读\"] img')]"
+            ".find(i => i.complete && i.naturalWidth > 0)?.getBoundingClientRect().width) ?? 0"
+        )
+        assert zoomed_w > closed_m["imgWidth"], (closed_m["imgWidth"], zoomed_w)
+        expect(rloc("#page-select")).to_have_value("1")
+        print(f"ZOOM closed-{w}: {closed_m['imgWidth']:.1f}px -> {zoomed_w:.1f}px", flush=True)
+        rloc("#btn-zoom-out").click()
+        rloc("#btn-toggle-inspector").click()
+        expect(rloc("#reader-inspector")).to_be_visible()
+        expect(rloc("#page-select")).to_have_value("1")
+    else:
+        check_reader_geometry(rdr, f"reader-{w}", narrow=True)
+        snap(rdr, folder, f"reader-{w}")
     rloc("#nav-step-run").click()
     rloc("#run-target-figure").fill("Draft Figure 9")
-    snap(rdr, folder, f"reader-{w}")
-    if w <= 1040:
-        rloc("#btn-toggle-sidebar").click()
+    rloc("#btn-toggle-sidebar").click()
     card = rloc(".paper-card").filter(has_text="Long synthetic title")
     assert urlsplit(routed(rdr, card.click)).path == f"/_desktop/tab/{imp_id}"
     expect(rloc("#active-paper-title")).to_have_text("Light response of a model sensor")
     expect(rloc("#page-select")).to_have_value("1")
     expect(rloc("#run-target-figure")).to_have_value("Draft Figure 9")
     assert f"paper={demo_id}" in rdr.url
+    if w == 1440:
+        rdr.set_viewport_size({"width": 1366, "height": 768})
+        rdr.goto("about:blank")
+        rdr.goto(f"{url}/#paper={imp_id}", wait_until="networkidle")
+        rdr.wait_for_function(
+            "() => [...document.querySelectorAll('[aria-label=\"PDF 连续阅读\"] img')]"
+            ".some(i => i.complete && i.naturalWidth > 0)"
+        )
+        expect(rloc("#active-paper-title")).to_have_text(TAG_TITLE.strip())
+        snap(rdr, folder, "reader-long-title-1366")
 
 
 def main():

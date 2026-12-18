@@ -13,7 +13,12 @@
     refreshList = refresh;
     // The native strip already supplies a refresh button in both views.
     document.getElementById('btn-refresh-all').hidden = true;
-    if (!library) return;
+    if (!library) {
+      // The native menu already exposes import, search, settings and groups.
+      document.body.classList.add('desktop-reader');
+      document.querySelector('.workflow-nav').before(document.querySelector('.paper-header-bar'));
+      return;
+    }
     const root = document.getElementById('paper-catalog');
     document.querySelector('.app-shell').hidden = true;
     document.querySelector('.topbar').hidden = true;
