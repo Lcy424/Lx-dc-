@@ -173,6 +173,15 @@ def _ensure_reading_panel(page):
     expect(loc("#reading-panel")).to_be_visible()
 
 
+def _click_more_action(card, action):
+    more = card.locator(".rr-more")
+    if more.get_attribute("aria-expanded") != "true":
+        more.click()
+    btn = card.locator(f'[data-action="{action}"]')
+    expect(btn).to_be_visible()
+    btn.click()
+
+
 def scenario_main_reading_flow(page, url, shots):
     key, calls = secrets.token_hex(18), []
     with (
@@ -246,10 +255,8 @@ def scenario_main_reading_flow(page, url, shots):
         card_ok.locator('[data-action="save"]').click()
         expect(card_ok).to_have_attribute("data-status", "pending_review")
         expect(card_ok.locator(".rr-summary")).to_have_text(REVISED_OK)
-        expect(card_ok.locator('[data-action="reset"]')).to_be_visible()
-
         # Reset restores original AI point and clears manual edit.
-        card_ok.locator('[data-action="reset"]').click()
+        _click_more_action(card_ok, "reset")
         expect(card_ok.locator(".rr-summary")).to_have_text(POINT_OK)
         expect(card_ok.locator(".rr-badge-edited")).to_have_count(0)
         expect(card_ok).to_have_attribute("data-status", "pending_review")
@@ -257,7 +264,7 @@ def scenario_main_reading_flow(page, url, shots):
         # Verify item 1 again, then reject and reopen item 2.
         card_ok.locator('[data-action="verify"]').click()
         expect(card_ok).to_have_attribute("data-status", "verified")
-        card_need_edit.locator('[data-action="reject"]').click()
+        _click_more_action(card_need_edit, "reject")
         expect(card_need_edit).to_have_attribute("data-status", "rejected")
         expect(card_need_edit.locator(".rr-rejected-hint")).to_be_visible()
         expect(card_need_edit.locator('[data-action="edit"]')).to_have_count(0)
@@ -292,7 +299,7 @@ def scenario_main_reading_flow(page, url, shots):
         expect(loc("#group-name")).to_have_text("钙钛矿研读核验")
         loc("#group-back").click()
         _ensure_reading_panel(page)
-        cards.nth(1).locator('[data-action="add-group"]').click()
+        _click_more_action(cards.nth(1), "add-group")
         expect(loc("#entry-why")).to_have_value(EDITED_SUMMARY)
         expect(loc("#entry-excerpt")).to_have_value(ROWS[2])
         loc("#entry-save").click()
@@ -611,7 +618,7 @@ def scenario_ten_items_scroll_and_direct_group(page, url, shots):
         check_layout(page, shots, "ten_items_verified_locate")
 
         # Directly click "加入课题" when no group exists -> create group -> verify carry-over, not auto-saved.
-        card9.locator('[data-action="add-group"]').click()
+        _click_more_action(card9, "add-group")
         expect(loc("#group-project-form")).to_be_visible()
         loc('#group-project-form [name="name"]').fill("十条研读直达课题")
         loc("#group-project-save").click()

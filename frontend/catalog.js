@@ -309,7 +309,7 @@
     searchWrap.appendChild(createIcon("search", "pc-search-icon"));
     var searchInput = el("input", "pc-search-input");
     searchInput.type = "search";
-    searchInput.placeholder = "题名、作者、标签、DOI…";
+    searchInput.placeholder = "搜索题名、作者、标签或 DOI";
     searchInput.setAttribute("aria-label", "筛选当前文献列表");
     searchInput.autocomplete = "off";
     searchInput.spellcheck = false;
@@ -790,7 +790,7 @@
       var openBtn = el("button", "pc-btn pc-btn-primary", "打开");
       openBtn.type = "button";
       openBtn.setAttribute("data-detail-action", "open");
-      var detachBtn = el("button", "pc-btn pc-btn-secondary", "新窗口打开");
+      var detachBtn = el("button", "pc-btn pc-btn-ghost", "新窗口打开");
       detachBtn.type = "button";
       detachBtn.setAttribute("data-detail-action", "detach");
       actionBar.appendChild(openBtn);

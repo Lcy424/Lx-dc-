@@ -540,6 +540,18 @@
         actions.append(editBtn);
       }
 
+      const more = el('button', 'rr-btn rr-more', '更多');
+      more.type = 'button';
+      more.setAttribute('aria-label', '更多操作');
+      more.setAttribute('aria-expanded', 'false');
+      const extra = el('div', 'rr-extra');
+      extra.hidden = true;
+      more.addEventListener('click', () => {
+        extra.hidden = !extra.hidden;
+        more.setAttribute('aria-expanded', String(!extra.hidden));
+      });
+      actions.append(more, extra);
+
       if (note.edited) {
         const hasOrigPoint = Boolean(typeof note.point === 'string' && note.point.trim());
         const resetBtn = el('button', 'rr-btn', '恢复 AI');
@@ -554,7 +566,7 @@
           resetBtn.title = '无原始 AI 摘要，点击将清空人工解读';
         }
         resetBtn.addEventListener('click', () => runUpdate(note.id, 'reset'));
-        actions.append(resetBtn);
+        extra.append(resetBtn);
       }
 
       const rejectBtn = el('button', 'rr-btn rr-btn-danger', '剔除');
@@ -564,7 +576,7 @@
       rejectBtn.dataset.id = note.id;
       rejectBtn.setAttribute('aria-label', '剔除条目');
       rejectBtn.addEventListener('click', () => runUpdate(note.id, 'reject'));
-      actions.append(rejectBtn);
+      extra.append(rejectBtn);
 
       const groupBtn = el('button', 'rr-btn', '加入课题');
       groupBtn.type = 'button';
@@ -582,10 +594,10 @@
           quote: buildSelectedQuote(note, includeContext)
         });
       });
-      actions.append(groupBtn);
+      extra.prepend(groupBtn);
     }
 
-    card.append(actions);
+    if (!isEditing) card.append(actions);
     return card;
   }
 
@@ -617,19 +629,19 @@
 
     // Header
     const header = el('div', 'rr-header');
-    const titleRow = el('div', 'rr-title-row');
     const countParts = ['已核验 ' + verifiedCount, '待核验 ' + pendingCount];
     if (rejectedCount > 0) countParts.push('已剔除 ' + rejectedCount);
-    const countsEl = el('span', 'rr-counts', countParts.join(' · '));
+    const countsEl = el('span', 'sr-only', countParts.join(' · '));
     countsEl.id = 'reading-counts';
     const localHint = el('span', 'rr-local-hint', '仅存本机');
-    titleRow.append(countsEl, localHint);
+    const counts = {pending_review: pendingCount, verified: verifiedCount, rejected: rejectedCount};
 
     const filterBar = el('div', 'rr-filters');
     filterBar.setAttribute('role', 'group');
     filterBar.setAttribute('aria-label', '筛选研读条目');
     for (const f of FILTERS) {
       const btn = el('button', 'rr-filter-btn', f.label);
+      if (counts[f.key]) btn.append(el('span', 'rr-filter-count', String(counts[f.key])));
       btn.type = 'button';
       btn.dataset.filter = f.key;
       btn.setAttribute('aria-pressed', String(state.filter === f.key));
@@ -641,7 +653,7 @@
       filterBar.append(btn);
     }
 
-    header.append(titleRow, filterBar);
+    header.append(countsEl, filterBar, localHint);
     root.append(header);
 
     // Error / conflict banner
