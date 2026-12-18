@@ -50,6 +50,9 @@
     taskBaseElapsedMs: 0,
     taskBaseMonoMs: 0,
     seenTaskId: '',
+    autoHandledReadingTasks: new Set(),
+    syncedReadingTasks: new Set(),
+    enteredReadingTasks: new Set(),
     statusCheckedPaperId: '',
     statusLoading: false,
     statusError: '',
@@ -1043,6 +1046,12 @@
     var range = evaluateRange();
     purpose.setContext(paper?.title || '', range.pageEntries, range.valid);
     guide.setPurpose(purpose.value());
+    var consentNote = $('ai-consent-note');
+    if (consentNote) {
+      consentNote.textContent = ['humanities', 'science'].includes(purpose.value())
+        ? '仅发送可分享的内容，服务商可能收费。研读结果仅保存在本机，不会自动分享给课题组。'
+        : '仅发送可分享的内容，服务商可能收费。';
+    }
     if (range.valid) {
       els.scopeSummary.textContent = formatRangeLabel(range.startPage, range.endPage) +
         ' · ' + formatInt(range.charCount) + ' / ' + formatInt(range.maxChars) + ' 字符';
@@ -1247,6 +1256,53 @@
         className: 'ai-notice-line is-warn',
         text: res.notice
       }));
+    }
+    if (res.reading && res.passages.length > 0 && res.readingReview) {
+      if (res.readingReview.saved === false) {
+        var retryRow = createEl('div', { className: 'ai-notice-line is-warn' });
+        retryRow.appendChild(createEl('span', {
+          text: '本机保存失败：' + (res.readingReview.error || '未能写入本机研读记录，可仅重试本机保存（不会重新调用模型）。')
+        }));
+        var retryBtn = createEl('button', {
+          type: 'button',
+          className: 'btn btn-primary btn-xs',
+          text: '仅重试本机保存',
+          attrs: { 'data-action': 'retry-reading-save', 'data-task-id': res.taskId || '' },
+          onClick: async function () {
+            if (!global.ReadingReview || !res.taskId) return;
+            retryBtn.disabled = true;
+            retryBtn.textContent = '正在重试…';
+            var reply = await global.ReadingReview.retryLocalSave(res.paperId, res.taskId);
+            if (res !== state.parseResult || !isSameActivePaper(res.paperId)) return;
+            if (reply && reply.ok) {
+              res.readingReview = { saved: true, ids: [], error: '' };
+              if (state.activeTask && String(state.activeTask.task_id || '') === String(res.taskId)) {
+                state.activeTask.reading_saved = true;
+              }
+              state.seenTaskId = String(res.taskId);
+              collapseToReadingPanel(res.paperId, res.taskId, reply.snapshot, true);
+            } else {
+              res.readingReview.error = (reply && reply.error) ? reply.error : '本机保存重试失败，请稍后再试。';
+              renderResultsSection();
+            }
+          }
+        });
+        retryRow.appendChild(retryBtn);
+        els.resultsNotices.appendChild(retryRow);
+      } else if (res.readingReview.saved === true) {
+        var savedRow = createEl('div', { className: 'ai-notice-line' });
+        savedRow.appendChild(createEl('span', { text: '已自动保存到本机，可在右侧「AI 研读」核验与编辑。' }));
+        savedRow.appendChild(createEl('button', {
+          type: 'button',
+          className: 'btn btn-secondary btn-xs',
+          text: '打开右侧 AI 研读',
+          attrs: { 'data-action': 'open-reading-panel' },
+          onClick: function () {
+            collapseToReadingPanel(res.paperId, res.taskId, null, false);
+          }
+        }));
+        els.resultsNotices.appendChild(savedRow);
+      }
     }
     els.resultsNotices.hidden = els.resultsNotices.childNodes.length === 0;
 
@@ -1517,6 +1573,13 @@
     var fieldObj = discId ? (state.disciplinesById[discId] || null) : null;
     var notice = sanitizeServerDetail(typeof task.error === 'string' ? task.error : '');
 
+    var rawReview = (data.reading_review && typeof data.reading_review === 'object') ? data.reading_review : null;
+    var readingReview = rawReview ? {
+      saved: Boolean(rawReview.saved),
+      ids: Array.isArray(rawReview.ids) ? rawReview.ids.slice() : [],
+      error: typeof rawReview.error === 'string' ? sanitizeServerDetail(rawReview.error) : ''
+    } : null;
+
     return {
       taskId: String(task.task_id || ''),
       paperId: reqPaperId,
@@ -1534,6 +1597,7 @@
       },
       items: normalizedItems,
       reading: reading,
+      readingReview: readingReview,
       passages: passages,
       hasTable: reading && global.AiReading.hasTable(pageEntries),
       clues: reading ? global.AiReading.clues(pageEntries, fieldObj, passages) : [],
@@ -1593,8 +1657,31 @@
     }
   }
 
+  function collapseToReadingPanel(paperId, taskId, snapshot, notifySaved) {
+    if (taskId) {
+      var tid = String(taskId);
+      state.autoHandledReadingTasks.add(tid);
+      state.syncedReadingTasks.add(tid);
+      state.enteredReadingTasks.add(tid);
+    }
+    if (state.dialogOpen) {
+      clearCredentialsAndTrust();
+      state.dialogOpen = false;
+      closeDialogModal(els.dialog);
+    }
+    if (notifySaved && bridge && typeof bridge.onReadingSaved === 'function') {
+      bridge.onReadingSaved(paperId, taskId, snapshot || null, { openPanel: true });
+    } else if (bridge && typeof bridge.openReadingPanel === 'function') {
+      bridge.openReadingPanel(paperId);
+    }
+    syncTriggerButton();
+    renderMinimizedBar();
+  }
+
   function applyTaskSnapshot(task) {
     var ctx = getContext();
+    var prevTask = state.activeTask;
+    var wasParsingInDialog = Boolean(state.dialogOpen && (state.isParsing || (prevTask && prevTask.state === 'running')));
     if (!task) {
       state.activeTask = null;
       state.taskBaseElapsedMs = 0;
@@ -1646,9 +1733,33 @@
         if (state.dialogOpen) {
           state.seenTaskId = String(task.task_id || '');
         }
+        var resObj = state.parseResult;
+        var tid = String(task.task_id || '');
+        var isSavedReading = task.reading_saved === true || Boolean(
+          resObj && !resObj.local && resObj.reading && resObj.passages.length > 0 &&
+          resObj.readingReview && resObj.readingReview.saved === true
+        );
+        if (isSavedReading) {
+          var shouldAutoOpen = wasParsingInDialog && tid && !state.autoHandledReadingTasks.has(tid);
+          if (shouldAutoOpen) {
+            collapseToReadingPanel(paperId, tid, null, true);
+            return;
+          } else if (tid && !state.syncedReadingTasks.has(tid)) {
+            state.syncedReadingTasks.add(tid);
+            if (bridge && typeof bridge.onReadingSaved === 'function') {
+              bridge.onReadingSaved(paperId, tid, null, { openPanel: false });
+            }
+          }
+        }
       } else if (state.dialogOpen) {
         checkTaskStatus(paperId, { includeResult: true });
         return;
+      } else if (task.reading_saved === true && task.task_id &&
+          !state.syncedReadingTasks.has(String(task.task_id))) {
+        state.syncedReadingTasks.add(String(task.task_id));
+        if (bridge && typeof bridge.onReadingSaved === 'function') {
+          bridge.onReadingSaved(paperId, String(task.task_id), null, { openPanel: false });
+        }
       }
     } else if (task.state === 'failed') {
       state.isParsing = false;
@@ -1782,10 +1893,28 @@
       btnHandler = restoreFromMinimized;
       showClose = true;
     } else if (task && task.state === 'completed') {
-      key = 'completed:' + currentPaperId + ':' + (task.task_id || '');
-      text = 'AI 解析完成 · ' + formatRangeLabel(Number(task.start_page), Number(task.end_page));
-      btnLabel = '查看结果';
-      btnHandler = function () { openDialog(bridge && bridge.triggerBtn); };
+      var tid = String(task.task_id || '');
+      if (task.reading_saved === true) {
+        if (!tid || !state.enteredReadingTasks.has(tid)) {
+          key = 'completed:' + currentPaperId + ':' + tid + ':reading-saved';
+          text = 'AI 研读完成 · ' + formatRangeLabel(Number(task.start_page), Number(task.end_page));
+          btnLabel = '查看 AI 研读';
+          btnHandler = function () {
+            collapseToReadingPanel(currentPaperId, tid, null, false);
+          };
+        }
+      } else if (task.reading_saved === false) {
+        key = 'completed:' + currentPaperId + ':' + tid + ':reading-failed';
+        text = 'AI 研读本机保存失败 · ' + formatRangeLabel(Number(task.start_page), Number(task.end_page));
+        btnLabel = '查看预览/重试';
+        btnClass = 'btn btn-secondary btn-xs';
+        btnHandler = function () { openDialog(bridge && bridge.triggerBtn); };
+      } else {
+        key = 'completed:' + currentPaperId + ':' + tid + ':other';
+        text = 'AI 解析完成 · ' + formatRangeLabel(Number(task.start_page), Number(task.end_page));
+        btnLabel = '查看结果';
+        btnHandler = function () { openDialog(bridge && bridge.triggerBtn); };
+      }
     } else if (task && task.state === 'failed') {
       key = 'failed:' + currentPaperId + ':' + (task.task_id || '');
       text = 'AI 解析失败 · ' + formatRangeLabel(Number(task.start_page), Number(task.end_page));

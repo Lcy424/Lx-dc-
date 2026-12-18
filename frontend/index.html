@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="./reproduction.css">
   <link rel="stylesheet" href="./review-report.css">
   <link rel="stylesheet" href="./reader.css">
+  <link rel="stylesheet" href="./reading-review.css">
   <link rel="stylesheet" href="./method-table.css">
   <link rel="stylesheet" href="./catalog.css">
   <link rel="stylesheet" href="./bibliography.css">
@@ -289,12 +290,14 @@
           <article class="panel workbench-panel" aria-label="文献信息、核验与建档">
             <header class="reader-side-head" id="reader-side-head">
               <div class="reader-tabs" role="tablist" aria-label="阅读侧栏">
+                <button id="reader-reading-tab" role="tab" aria-selected="false" aria-controls="reading-panel" tabindex="-1" type="button">AI 研读<span id="reader-reading-count" class="rr-tab-count" hidden></span></button>
                 <button id="reader-method-tab" role="tab" aria-selected="false" aria-controls="method-panel" tabindex="-1" type="button">操作报告</button>
                 <button id="reader-review-tab" role="tab" aria-selected="true" aria-controls="tab-panel-params" type="button">实验核验</button>
                 <button id="reader-info-tab" role="tab" aria-selected="false" aria-controls="paper-info" tabindex="-1" type="button">文献信息</button>
               </div>
               <div id="review-export-slot"></div>
             </header>
+            <section id="reading-panel" role="tabpanel" aria-labelledby="reader-reading-tab" hidden></section>
             <section id="method-panel" role="tabpanel" aria-labelledby="reader-method-tab" hidden>
               <div class="method-toolbar">
                 <div class="method-toolbar-info">
@@ -1257,7 +1260,7 @@
             <div><dt>目的</dt><dd id="ai-running-purpose">—</dd></div>
             <div class="ai-running-model-item"><dt>模型</dt><dd id="ai-running-model">—</dd></div>
           </dl>
-          <p class="ai-running-note">收起后继续解析，结果在本机最多保留 30 分钟，退出研迹清空。</p>
+          <p class="ai-running-note">收起后继续解析。弹窗预览保留 30 分钟，研读要点自动存到本机。</p>
         </section>
 
         <form id="ai-parse-form" class="ai-parse-form" novalidate autocomplete="off" hidden>
@@ -1315,7 +1318,7 @@
             </span>
           </label>
 
-          <p class="ai-consent-note">仅发送可分享的内容，服务商可能收费。</p>
+          <p id="ai-consent-note" class="ai-consent-note">仅发送可分享的内容，服务商可能收费。</p>
         </form>
 
         <div id="ai-parse-error" class="form-error" role="alert" hidden></div>
@@ -1417,6 +1420,7 @@
   <script defer src="./continuous-reader.js"></script>
   <script defer src="./bibliography.js"></script>
   <script defer src="./reader.js"></script>
+  <script defer src="./reading-review.js"></script>
   <script defer src="./method-table.js"></script>
   <script defer src="./methods.js"></script>
   <script defer src="./group-list.js"></script>

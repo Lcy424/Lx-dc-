@@ -17,6 +17,7 @@ from . import (
     method_drafts,
     methods,
     reading,
+    reading_drafts,
     reproduction_analysis,
     review_docx,
     store,
@@ -75,6 +76,13 @@ class ParseStatus(LocalRequest):
 
 class ClearTask(LocalRequest):
     task_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+class ReadingUpdate(LocalRequest):
+    revision: str = Field(pattern=r"^(?:[0-9a-f]{64})?$")
+    id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    action: Literal["edit", "verify", "reopen", "reject", "reset"]
+    text: str | None = Field(default=None, min_length=1, max_length=reading_drafts.MAX_TEXT)
 
 
 class ReproductionReview(SelectionRange, Target):
@@ -248,7 +256,7 @@ def router(path: Path) -> APIRouter:
     def local_task_request(request):
         require_local_json(request)
         if "authorization" in request.headers or "x-api-key" in request.headers:
-            raise HTTPException(400, "查看或清除本机任务无需密钥。")
+            raise HTTPException(400, "本机任务和研读稿无需密钥。")
 
     @routes.post("/parse/status")
     def parse_status(body: ParseStatus, request: Request):
@@ -259,6 +267,41 @@ def router(path: Path) -> APIRouter:
     def clear_task(body: ClearTask, request: Request):
         local_task_request(request)
         return {"cleared": tasks.clear(body.paper_id, body.task_id)}
+
+    def reading_pages(body, request):
+        local_task_request(request)
+        with store.transaction(path) as db:
+            return json.loads(store.one(db, "SELECT pages FROM papers WHERE id=?", body.paper_id))
+
+    @routes.post("/reading/read")
+    def read_readings(body: LocalRequest, request: Request):
+        return reading_drafts.read(path, body.paper_id, reading_pages(body, request))
+
+    @routes.post("/reading/update")
+    def update_reading(body: ReadingUpdate, request: Request):
+        pages = reading_pages(body, request)
+        if body.action == "edit" and body.text is None:
+            raise ValueError("请填写研读解读。")
+        if body.action != "edit" and "text" in body.model_fields_set:
+            raise ValueError("仅编辑研读时需填写解读。")
+        return reading_drafts.update(path, pages, body)
+
+    @routes.post("/reading/retry")
+    def retry_reading(body: ClearTask, request: Request):
+        pages = reading_pages(body, request)
+        task = tasks.status(body.paper_id, True)
+        if not task or task["task_id"] != body.task_id or task["state"] != "completed":
+            raise store.Conflict("本次预览已失效，请检查已保存的研读。")
+        result = task["result"]
+        if not result.get("reading_review") or task["purpose"] not in reading.PROFILES:
+            raise store.Conflict("此任务没有可保存的研读。")
+        if result["reading_review"]["saved"]:
+            return reading_drafts.read(path, body.paper_id, pages)
+        snapshot, ids = reading_drafts.record(
+            path, body.paper_id, pages, task["purpose"], result["passages"]
+        )
+        tasks.reading_saved(body.paper_id, body.task_id, ids)
+        return snapshot
 
     @routes.post("/parse")
     def parse(body: Parse, request: Request, response: Response):
@@ -323,11 +366,16 @@ def router(path: Path) -> APIRouter:
         if body.purpose in reading.PROFILES:
             content = reading.preview(pages, lines, result, body.purpose)
             for note in content["passages"]:
-                note["highlights"] = {
-                    part: marks
-                    for part in ("quote", "before", "after")
-                    if part in note and len(marks := methods.highlights(note[part])) > 1
-                }
+                note["highlights"] = reading_drafts.highlights(note)
+            if body.background and content["passages"]:
+                try:
+                    _, ids = reading_drafts.record(
+                        path, body.paper_id, pages, body.purpose, content["passages"]
+                    )
+                    content["reading_review"] = {"saved": True, "ids": ids}
+                except ValueError as exc:
+                    # Keep the short-lived preview usable and retry locally without a model call.
+                    content["reading_review"] = {"saved": False, "error": str(exc)}
         elif body.purpose == "prelab":
             content = methods.preview(pages, body.start_page, body.end_page, result)
         else:

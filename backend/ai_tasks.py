@@ -41,6 +41,9 @@ class _Task:
         }
         if self.error:
             data["error"] = self.error
+        if self.result and "reading_review" in self.result:
+            # A minimized reader can route to the correct view without fetching any excerpts.
+            data["reading_saved"] = self.result["reading_review"]["saved"]
         if include_result and self.result is not None:
             data["result"] = self.result
         return data
@@ -83,6 +86,14 @@ class ParseTasks:
         task = self._tasks.pop(paper_id)
         if task.expiry:
             task.expiry.cancel()
+
+    def reading_saved(self, paper_id, task_id, ids):
+        """A local retry may finish after the user has replaced or cleared this task."""
+        with self._lock:
+            task = self._tasks.get(paper_id)
+            if task and task.task_id == task_id and task.result:
+                review = {"saved": True, "ids": ids}
+                task.result = {**task.result, "reading_review": review}
 
     def clear(self, paper_id, task_id):
         with self._lock:

@@ -151,8 +151,19 @@ def custom_form(page, path, key):
     expect(loc("#ai-base-url-hint")).to_have_text("请求路径 /api/v1/chat/completions")
     loc("#ai-model").fill("org/model:tag")
     loc("#ai-key").fill(key)
+    page.evaluate(
+        """() => {
+            window.__aiSettingsClosed = false;
+            document.getElementById('ai-settings-page').addEventListener(
+                'close',
+                () => { window.__aiSettingsClosed = true; },
+                { once: true },
+            );
+        }"""
+    )
     loc("#ai-settings-save").click()
     expect(loc("#ai-settings-page")).to_be_hidden()
+    page.wait_for_function("() => window.__aiSettingsClosed === true")
     expect(loc("#ai-parse-service")).to_be_visible()
     expect(loc("#ai-parse-model")).to_have_value("org/model:tag")
     expect(loc("#ai-target-host")).to_have_text("gateway.example.com/api/v1/chat/completions")
@@ -334,6 +345,22 @@ def exercise(page, url, path):
                 body = request.post_data or ""
                 if "instruction" in body or "只看转速" in body or "退火温度" in body:
                     errors.append(f"instruction in {endpoint}")
+                return
+            if endpoint == "reading/read":
+                if "authorization" in request.headers or "x-api-key" in request.headers:
+                    errors.append(f"unexpected auth header: {endpoint}")
+                try:
+                    payload = request.post_data_json
+                except (ValueError, TypeError):
+                    payload = None
+                if (
+                    request.method != "POST"
+                    or not isinstance(payload, dict)
+                    or set(payload.keys()) != {"paper_id"}
+                    or not isinstance(payload.get("paper_id"), str)
+                    or not payload["paper_id"]
+                ):
+                    errors.append(f"invalid payload: {endpoint}")
                 return
             if "/_ai/methods/" not in request.url:
                 requests.append(endpoint)

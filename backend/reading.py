@@ -172,6 +172,40 @@ def _review(note, quote, adjacent, broad):
     return {"point": "" if missing else note.point}
 
 
+def passage(note, page_lines, lines, profile):
+    """Resolve one original anchor for both the preview and a reopened private note."""
+    if not 0 <= note.last - note.first < MAX_LINES:
+        return None
+    if (note.page, note.first) not in lines or (note.page, note.last) not in lines:
+        return None
+    selected = page_lines[note.first - 1 : note.last]
+    if any(
+        s.strip() and lines.get((note.page, n)) != s.strip()
+        for n, s in enumerate(selected, note.first)
+    ):
+        return None
+    quote = "\n".join(selected).strip()
+    if not quote or len(quote) > MAX_QUOTE:
+        return None
+    # A support span may still be useful when the paraphrase changes a number.
+    broad = note.last - note.first >= SHORT_LINES or len(quote) > SHORT_CHARS
+    adjacent = dict(context(note, page_lines, lines, quote))
+    if len(quote) + sum(map(len, adjacent.values())) > MAX_QUOTE:
+        adjacent = {}
+    label = "研究发现" if note.kind == "claim" and profile == "science" else LABELS[note.kind]
+    return {
+        "page": note.page,
+        "first": note.first,
+        "last": note.last,
+        "kind": note.kind,
+        **adjacent,
+        **_review(note, quote, adjacent, broad),
+        "quote": quote,
+        "label": label,
+        "broad": broad,
+    }
+
+
 def preview(pages, lines, response, profile):
     """Keep only bounded passages in the actual selection. Never accept model-supplied quotes."""
     notes = []
@@ -181,42 +215,13 @@ def preview(pages, lines, response, profile):
             note = Note.model_validate(raw)
         except ValueError:
             continue
-        if not 0 <= note.last - note.first < MAX_LINES:
-            continue
         key = (note.page, note.first, note.last, note.kind)
-        if (
-            key in seen
-            or (note.page, note.first) not in lines
-            or (note.page, note.last) not in lines
-        ):
+        if key in seen or note.page > len(pages):
             continue
-        page_lines = pages[note.page - 1].splitlines()
-        selected = page_lines[note.first - 1 : note.last]
-        if any(
-            s.strip() and lines.get((note.page, n)) != s.strip()
-            for n, s in enumerate(selected, note.first)
-        ):
-            continue
-        quote = "\n".join(selected).strip()
-        if not quote or len(quote) > MAX_QUOTE:
-            continue
-        # A support span may still be useful when the paraphrase changes a number.
-        broad = note.last - note.first >= SHORT_LINES or len(quote) > SHORT_CHARS
-        adjacent = dict(context(note, page_lines, lines, quote))
-        if len(quote) + sum(map(len, adjacent.values())) > MAX_QUOTE:
-            adjacent = {}
-        seen.add(key)
-        label = "研究发现" if note.kind == "claim" and profile == "science" else LABELS[note.kind]
-        notes.append(
-            {
-                **note.model_dump(),
-                **adjacent,
-                **_review(note, quote, adjacent, broad),
-                "quote": quote,
-                "label": label,
-                "broad": broad,
-            }
-        )
+        row = passage(note, pages[note.page - 1].splitlines(), lines, profile)
+        if row:
+            seen.add(key)
+            notes.append(row)
     notes.sort(key=lambda row: (row["page"], row["first"]))
     return {
         "items": [],
