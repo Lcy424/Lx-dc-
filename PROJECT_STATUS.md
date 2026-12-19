@@ -24,7 +24,7 @@
 | 服务配置、跨窗口凭据与模型选择 | 项目集成人 | 已合并。目录与选模使用模拟服务验收 | [配置与授权](docs/contracts/ai-preview.md) |
 | AI 解析恢复与研读核验 | 项目集成人 | 已合并。运行中可找回任务，临时预览最多保留 30 分钟。按篇保存的研读稿重启可用，修改后恢复待核验，加入课题需另行确认 | [解析恢复](docs/validation/ai-parse-resume.md)与[研读核验](docs/validation/ai-reading-review.md) |
 | 实验成果分享、断网复算与回传 | 项目集成人 | 已完成同机隔离演练。支持逐项确认、补原文、对照差异和另存副本 | [演练证据](docs/validation/offline-results.md) |
-| 产品演示视频 | 项目集成人 | 0.4.3 工作台实录，AI 研读采用已标注的本地模型结果回放。已核对同机双文库交接及回查 | [《第几次？》](docs/submission/研迹Paper2Lab-第几次-产品演示.mp4) |
+| 产品演示视频 | 项目集成人 | 0.4.3 工作台实录，AI 研读采用已标注的本地模型结果回放。已核对同机双文库交接及回查 | [《第几次？》](docs/submission/研迹Paper2Lab-第几次-产品演示.mp4) · [制作说明](docs/submission/video-production.md) |
 
 ## 最近已合并的内容
 
@@ -32,8 +32,8 @@
 - 2026 年 12 月 16 日，PR #19 合入桌面交互、模型选择与本机文库。835 项自动检查及 5 组 Edge 浏览器检查通过。Windows 11 实装 3,022 个程序文件与本次构建逐一相符。详见[范围与结果](docs/validation/catalog-models.md)。
 - 2026 年 12 月 17 日，[PR #21](https://github.com/Lcy424/Lx-dc-/pull/21) 合入 H、I、K。860 项自动测试全部通过。复现及跨学科两组流程各在 3 种 Edge 窗口尺寸下通过。模型服务使用模拟响应。
 - 2026 年 12 月 18 日，[PR #23](https://github.com/Lcy424/Lx-dc-/pull/23) 的功能提交随 0.4.0 集成。865 项源码回归通过。两篇公开论文和一份模拟文献组成新版交接演示，内含 5 项阅读、11 条研究记录、3 份成果。未勾选成果时仍生成旧版可读的包。
-- 2026 年 12 月 18 日，[PR #25](https://github.com/Lcy424/Lx-dc-/pull/25) 与 [PR #26](https://github.com/Lcy424/Lx-dc-/pull/26) 依次合入。合并提交 [c5291cb](https://github.com/Lcy424/Lx-dc-/commit/c5291cbc6eb92cb63272a9f6f61ad1a6412166ef) 的文件树与 0.4.2 验收版本一致。反重力在该版本通过 881 项后端测试、6 个研读场景、11 个进度恢复场景和 Windows 重启复核。测试使用模拟响应，未评估实际模型的研读准确率。
-- 2026 年 12 月 18 日，[PR #28](https://github.com/Lcy424/Lx-dc-/pull/28) 合入 [0535170](https://github.com/Lcy424/Lx-dc-/commit/0535170df3f96cdfc706bd508f249330086fa004)。文库突出搜索和题名，桌面阅读合并题名与导航，AI 研读把次要操作收进「更多」。反重力通过 Edge 文库、宽窄窗阅读和 6 个模拟研读场景，复核了工具栏间距、核验页签及离线包清单。范围见[界面验收记录](docs/validation/reading-layout.md)。
+- 2026 年 12 月 18 日，[PR #25](https://github.com/Lcy424/Lx-dc-/pull/25) 与 [PR #26](https://github.com/Lcy424/Lx-dc-/pull/26) 依次合入。合并提交 [c5291cb](https://github.com/Lcy424/Lx-dc-/commit/c5291cbc6eb92cb63272a9f6f61ad1a6412166ef) 的文件树与 0.4.2 验收版本一致。该版本通过了 881 项后端测试、6 个研读场景、11 个进度恢复场景和 Windows 重启复核。测试使用模拟响应，未评估实际模型的研读准确率。
+- 2026 年 12 月 18 日，[PR #28](https://github.com/Lcy424/Lx-dc-/pull/28) 合入 [0535170](https://github.com/Lcy424/Lx-dc-/commit/0535170df3f96cdfc706bd508f249330086fa004)。文库突出搜索和题名，桌面阅读合并题名与导航，AI 研读把次要操作收进「更多」。Edge 文库检查、宽窄窗口阅读检查和 6 个模拟研读场景均通过。工具栏间距、核验页签及离线包清单也已复核。详见[界面验收记录](docs/validation/reading-layout.md)。
 
 ## 当前阻塞与已知问题
 

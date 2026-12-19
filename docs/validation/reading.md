@@ -1,6 +1,6 @@
 # 文献研读实测与 AI 使用记录
 
-2026 年 12 月 15 日。目标是区分人文社科与理工科的阅读需要，并检验要点是否能回到原文。测试使用第三方兼容接口，模型请求名 `qwen3.6-flash`，不使用本机模型。完整提示词见 [reading.py](../../backend/reading.py)，发送结构见 [ai_client.py](../../backend/ai_client.py)。
+2026 年 12 月 15 日。目标是区分人文社科与理工科的阅读需要，并检验要点是否能回到原文。测试通过第三方兼容接口请求通义千问，模型 ID 为 `qwen3.6-flash`，不使用本机模型。完整提示词见 [reading.py](../../backend/reading.py)，发送结构见 [ai_client.py](../../backend/ai_client.py)。
 
 ## 首次请求和复核
 

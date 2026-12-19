@@ -6,7 +6,7 @@
 
 ## 验收结果
 
-2026 年 12 月 17 日，Windows 11，Edge 159，Docker Engine 29.9.3，Python 3.12。反重力编写界面及测试，执行本地回归并复核结果。Windows 宿主按其要求启动隔离的 Edge 和 Linux 容器。资料库和浏览器会话均与日常工作环境分开。
+2026 年 12 月 17 日，Windows 11，Edge 159，Docker Engine 29.9.3，Python 3.12。AI 编程助手参与了界面开发、测试编写、本地回归和结果复核。Windows 宿主启动了隔离的 Edge 和 Linux 容器。资料库和浏览器会话均与日常工作环境分开。
 
 | 范围 | 结果 |
 |---|---|
@@ -53,7 +53,7 @@ Get-FileHash -LiteralPath $demo -Algorithm SHA256
 pwsh -NoProfile -File scripts\offline_sandbox.ps1 -Demo $demo
 ```
 
-[宿主脚本](../../scripts/offline_sandbox.ps1)在 `tmp/offline-<随机编号>` 下创建两个资料目录，只读挂载 API 源码及[反重力编写的演练脚本](../../scripts/check_offline_exchange.py)。四个阶段每次启动全新容器，网络关闭，根文件系统只读，用户为 65532。发送和接收仅分别挂载各自的资料目录。宿主仅将两个交付 ZIP 从发送端复制给接收端，再将一个回传 ZIP 复制给发送端。无用户文库、模型密钥、邮件配置或 Docker 控制套接字挂载。
+[宿主脚本](../../scripts/offline_sandbox.ps1)在 `tmp/offline-<随机编号>` 下创建两个资料目录，只读挂载 API 源码及[离线交接演练脚本](../../scripts/check_offline_exchange.py)。四个阶段每次启动全新容器，网络关闭，根文件系统只读，用户为 65532。发送和接收仅分别挂载各自的资料目录。宿主仅将两个交付 ZIP 从发送端复制给接收端，再将一个回传 ZIP 复制给发送端。无用户文库、模型密钥、邮件配置或 Docker 控制套接字挂载。
 
 | 阶段 | 核对内容 | 本地证据 |
 |---|---|---|

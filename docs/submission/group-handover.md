@@ -41,6 +41,6 @@ uv run --offline --locked python -m scripts.launch_offline --receiver
 ## 适用范围
 
 - 每人独立使用自己的本机资料库。没有账号、共享服务器、多人实时同步或自动处理分歧。
-- 演示无需模型。若要展示 AI 研读，在独立的 **AI 配置** 页面填入自己的密钥，先核对发送范围。已保存的交接内容离线可读。
+- 演示无需模型。若要现场展示 AI 研读，可在 **AI 配置** 中选择通义千问（北京）或 DeepSeek，填入对应服务的密钥。核对接收方和授权页码后再发送。使用已保存的结果时，请标明回放。已保存的交接内容离线可读。
 - 检索范围是主动写入组库的内容。个人实验数据、其他课题、API 配置及未复制的批注留在本机。
 - 复测结果见[课题交接验证](../validation/group-handover.md)，复测入口见[双库浏览器检查](../../scripts/check_group_browser.py)和[交接格式](../contracts/group-library.md)。

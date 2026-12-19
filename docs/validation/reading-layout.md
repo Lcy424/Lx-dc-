@@ -1,6 +1,6 @@
 # 研迹 0.4.3 文库与阅读界面验收
 
-2026 年 12 月 18 日，反重力在隔离目录使用示例论文、合成题录和模拟研读响应运行 Edge 浏览器检查。桌面阅读通过 `window.__paperPane` 指定容器。未使用个人文库、外部解析服务或真实密钥。
+2026 年 12 月 18 日，本轮在隔离目录中使用示例论文、合成题录和模拟研读响应运行 Edge 浏览器检查。桌面阅读通过 `window.__paperPane` 指定容器。未使用个人文库、外部解析服务或真实密钥。
 
 ## 界面变化
 
@@ -28,4 +28,4 @@ python -m scripts.check_tabs_browser --channel msedge --screenshots tmp/reader-0
 python -m scripts.check_ai_reading_browser --channel msedge --screenshots tmp/ai-reading-043
 ```
 
-反重力还离线核对了安装程序和便携包的 SHA-256，便携包中 3,035 个文件与构建目录清单一致。未进行 Windows 原生窗口全流程回归、后端全量测试或真实模型质量评估。
+本轮还离线核对了安装程序和便携包的 SHA-256，便携包中 3,035 个文件与构建目录清单一致。未进行 Windows 原生窗口全流程回归、后端全量测试或真实模型质量评估。

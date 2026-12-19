@@ -10,12 +10,12 @@
 - 查询目录只向确认的服务商提交获取模型所需的认证信息。服务商能看到请求来源和时间。论文、用户要求与实验记录均不参与查询。工作台不将密钥写入 URL、文献库、课题包、使用记录或应用日志。不要分享带请求头的调试记录。
 - 官方服务使用固定 HTTPS 地址。第三方服务须明确确认域名。工作台不跟随重定向，不使用环境代理，不自动重试或转交其他服务商。服务商的留存规则和费用由用户所选服务决定。收起窗口后任务继续运行。退出研迹也无法撤回服务商已收到的请求。
 
+下面列出研迹 0.4.3 中两种国产模型的配置示例。预填值来自该版本源码，实际可用型号以账号返回的目录为准。
+
 | 服务商与文档 | HTTPS 接收地址 | 预填模型 |
 | --- | --- | --- |
 | [DeepSeek](https://api-docs.deepseek.com/) | `api.deepseek.com/chat/completions` | `deepseek-flash` |
-| [通义千问（北京）](https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions/) | `dashscope.aliyuncs.com/compatible-mode/v1/chat/completions` | `qwen-plus` |
-| [OpenAI](https://developers.openai.com/api/docs/models/gpt-5-mini) | `api.openai.com/v1/chat/completions` | `gpt-5-mini` |
-| [Gemini](https://ai.google.dev/gemini-api/docs/openai) | `generativelanguage.googleapis.com/v1beta/openai/chat/completions` | `gemini-4-hydrogen` |
+| [通义千问（北京）](https://help.aliyun.com/zh/model-studio/list-models) | `dashscope.aliyuncs.com/compatible-mode/v1/chat/completions` | `qwen-plus` |
 
 用户可以修改模型 ID。需要同一服务商、匹配地域和权限、支持非流式 Chat Completions 与 JSON 输出的模型。服务商型号和参数支持可能变化。代码以 [ai_client.py](../../backend/ai_client.py) 为准。
 
@@ -28,26 +28,25 @@
 5. 网页版在本机同源 IndexedDB 存储 AES-GCM 密文、随机 IV 和不可导出的 CryptoKey。它可防止把密钥直接作为明文保存，但同源代码仍能使用密钥。请使用可信浏览器和本机服务。更换浏览器配置、站点主机或端口后不会共享。清理站点数据或退出隐私模式会丢失配置。
 6. 单个服务点 **清除密钥**。多个服务可选择 **清除此服务** 或 **清除全部密钥**。删除本机记录不会吊销平台密钥，也无法撤回已发送的请求。网页和桌面版的配置分别管理，不能用复制文库来迁移密钥。
 
-兼容列表的设计参考 [OpenAI 模型目录](https://developers.openai.com/api/reference/resources/models/methods/list/)、[DeepSeek 模型列表](https://api-docs.deepseek.com/api/list-models/) 和 [Gemini 的 OpenAI 兼容接口](https://ai.google.dev/gemini-api/docs/openai)。[阿里云百炼](https://help.aliyun.com/zh/model-studio/list-models)使用独立的目录格式。对于识别出的百炼官方与[工作空间域名](https://help.aliyun.com/zh/model-studio/base-url)，从同一域名的 `/api/v1/models` 按页读取 `output.models[].model`，每页请求 100 个，最多 10 页，沿用同一总时限和字节上限。对话走 `/compatible-mode/v1/chat/completions`。不使用返回结果中的链接或其他域名重试。
+查询 DeepSeek 的可用型号时，参照 [DeepSeek 模型列表](https://api-docs.deepseek.com/api/list-models/)。通义千问使用[阿里云百炼的模型目录](https://help.aliyun.com/zh/model-studio/list-models)，其返回格式不同。对于识别出的百炼官方与[工作空间域名](https://help.aliyun.com/zh/model-studio/base-url)，从同一域名的 `/api/v1/models` 按页读取 `output.models[].model`，每页请求 100 个，最多 10 页，沿用同一总时限和字节上限。对话走 `/compatible-mode/v1/chat/completions`。不使用返回结果中的链接或其他域名重试。
 
 ## 第三方兼容服务
 
-选择 **第三方（OpenAI 兼容）**，输入服务地址和该服务商的模型 ID。核对显示的域名、请求路径及页码后再勾选确认。密钥和选中文字都会送给该第三方。使用它签发的密钥，避免把其他平台密钥交给中转服务。编辑服务商或地址会清空正在输入的密钥。新地址不能沿用其他地址的密钥。取消配置不会更改当前接收方。每次发送第三方请求前都要重新确认。
+在服务商列表中选择第三方兼容服务，输入服务地址和该平台提供的模型 ID。核对显示的域名、请求路径及页码后再勾选确认。密钥和选中文字都会送给该第三方。使用它签发的密钥，避免把其他平台密钥交给中转服务。编辑服务商或地址会清空正在输入的密钥。新地址不能沿用其他地址的密钥。取消配置不会更改当前接收方。每次发送第三方请求前都要重新确认。
 
 | 输入形式 | 实际请求路径 |
 | --- | --- |
 | 仅 HTTPS 域名 | `/v1/chat/completions` |
-| [OpenRouter](https://openrouter.ai/docs/api/reference/overview) 的 `https://openrouter.ai/api/v1` | `/api/v1/chat/completions` |
 | [硅基流动](https://docs.siliconflow.cn/cn/api-reference/chat-completions/chat-completions) 的 `https://api.siliconflow.cn/v1` | `/v1/chat/completions` |
 | 其他基础路径或完整接口地址 | 已以 `/chat/completions` 结尾时原样使用，否则在路径后追加该后缀 |
 
-仅支持 HTTPS 域名与 443 端口。不能包含账号、IP 字面量、转义符、查询、片段或相对路径。只在提交时解析域名，校验全部地址后固定连接到一次解析得到的地址，并按原域名验证 TLS 证书。自定义接口限公网。部分网络软件使用[虚拟 DNS 地址](https://wiki.metacubex.one/en/config/dns/)，只有上表两组预置域名和完整路径允许解析到 `198.18.0.0/15`。其他路径和内网地址仍会被拒绝。地址规则见 [ai_gateway.py](../../backend/ai_gateway.py)。
+仅支持 HTTPS 域名与 443 端口。不能包含账号、IP 字面量、转义符、查询、片段或相对路径。只在提交时解析域名，校验全部地址后固定连接到一次解析得到的地址，并按原域名验证 TLS 证书。自定义接口限公网。部分网络软件使用[虚拟 DNS 地址](https://wiki.metacubex.one/en/config/dns/)，只有[网关配置](../../backend/ai_gateway.py)中预置的域名和完整路径组合允许解析到 `198.18.0.0/15`。其他路径和内网地址仍会被拒绝。
 
 第三方请求采用 Bearer 鉴权，发送 `model`、`messages` 和 `max_tokens`，不要求服务商实现 `response_format`。必须返回 `finish_reason=stop` 和可解析为 JSON 对象的消息正文，可带单个 JSON 代码块。原生 Responses、Messages 和流式接口不在此模式内。没有支持的证据时不保存候选。
 
 ## 解析目的
 
-选页后选择解析目的，点 **系统提示词** 可查看服务端给这个模式的完整指令。每次提交只请求一次结构化结果。更换目的会清空旧预览。原文、模型输出和人工偏好都没有执行权限。
+选页后选择解析目的，点 **系统提示词** 可查看服务端给这个模式的完整指令。参赛材料单独收录了[各模式的指令和国产模型复核示例](../submission/prompts.md)。每次提交只请求一次结构化结果。更换目的会清空旧预览。原文、模型输出和人工偏好都没有执行权限。
 
 | 目的 | 工作台输出 | 限制 |
 | --- | --- | --- |
@@ -145,4 +144,4 @@
 3. 对照 PDF 原页，确认条件、单位、列名与数值含义后再核验。提取层可能错码，模型也可能漏读、误读或忽略上下文。程序只能检查片段是否得到文字支持。表头不清、跨页、同页重行、无文字层等情况需要人工复查。
 4. 记录引用了已核验的 AI 参数时，导出的 JSON 使用 `ai_assisted_extraction_with_human_verification`，Markdown 标出对应参数。预览结果本身不会进入记录或导出。
 
-[测试命令](../../README.md#验证代码)使用模拟响应检查四个官方服务和第三方接口的请求与错误处理，并用本机浏览器验证选页、地址确认、密钥清除、预览、核验、绘图和导出。真实服务可用性与账户计费需要用户自己的账号验证。
+[测试命令](../../README.md#验证代码)使用模拟响应检查程序内置的四个官方服务和第三方接口的请求与错误处理，并用本机浏览器验证选页、地址确认、密钥清除、预览、核验、绘图和导出。真实服务可用性与账户计费需要用户自己的账号验证。

@@ -1,5 +1,7 @@
 # 研迹 Paper2Lab
 
+**参赛材料**　[阅读索引](docs/submission/competition.md) · [AI 辅助设计](docs/submission/ai-design.md) · [视频制作说明](docs/submission/video-production.md) · [提示词与复核示例](docs/submission/prompts.md) · [下载文档包](https://github.com/Lcy424/Lx-dc-/raw/refs/heads/Competition-Submission-Materials/Competition%20Submission%20Materials.zip)
+
 将论文页码、原文引句、人工核验、实验记录和结果图保存在同一个本地工作台。可以从一张图回查数据文件、实验改动和论文证据。
 
 **先读什么、前人遇到什么问题、下一位该做什么**，可以整理成一条带原文依据的阅读路径。通过[课题组文献库](#课题组文献库)在电脑之间交接，断网也可使用。每台电脑独立保存数据。需要额外研读或提取时，可自选 [AI 服务](#用自己的模型解析)。
@@ -122,7 +124,7 @@ uv run --locked python -m scripts.setup_experiment_tools origin
 ## 用自己的模型解析
 
 1. 在顶部打开 **AI 配置**。在窄屏上点击滑杆图标，也可以从解析页进入。
-2. 官方服务可选 DeepSeek、通义千问（北京）、OpenAI 或 Gemini。使用其他服务时选 **第三方（OpenAI 兼容）**，填入服务商提供的模型 ID 和 HTTPS 接口地址，例如 `https://openrouter.ai/api/v1` 或 `https://api.siliconflow.cn/v1`。服务须支持非流式 Chat Completions 和 JSON 回复。
+2. 本版以 **通义千问（北京）** 和 **DeepSeek** 为国产模型配置示例。若通过硅基流动接入，请在服务商列表中选择第三方兼容服务，输入该平台提供的模型 ID 和 HTTPS 接口地址 `https://api.siliconflow.cn/v1`。服务须支持非流式 Chat Completions 和 JSON 回复。
 3. 填入该服务商签发的密钥。官方服务在粘贴或离开输入框后查询模型，第三方还需勾选 **允许向此域名查询模型**。查询不带论文内容。选默认模型后点 **应用配置**。列表不可用时可手填模型 ID。
 4. 打开文献，点击 **AI 解析**，选择本次服务、**本次模型**、页码和 **解析目的**。只有一个服务时直接显示名称。本次选择不改默认配置。展开 **系统提示词** 可查看指令。可在 **提取要求** 输入“只看退火温度和时间，略过参考文献”。工作台按规则拆分，先展示 **整理后发送** 的内容。意思有偏差时可改写或清空。
 5. 核对接收域名、选页原文和整理后的要求，确认有权分享。使用第三方时还要勾选接收确认。点击 **发送所选页并解析** 后，本机服务会发送选中文字、页码、行号和整理后的要求，每次最多选取 48,000 个字符。PDF 文件、其他页和实验记录留在本机。
